@@ -1,0 +1,16 @@
+# Secrets
+.env
+
+# Personal data: never committed (public repository)
+reference material/
+*:Zone.Identifier
+profile/
+components/resume_parts.csv
+components/llm_cache.jsonl
+components/status_overrides.json
+
+# Local tooling
+.venv/
+__pycache__/
+.pytest_cache/
+.superpowers/

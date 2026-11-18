@@ -1,0 +1,715 @@
+"""LLM clients (Gemini, Groq, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+from tools.keywords import CATEGORIES
+
+MODEL = "anthropic.claude-opus-5-5"          # Bedrock (unavailable on Lior's AWS account as of 2026-11-18)
+GEMINI_MODEL = "gemini-3.5-flash"  # Pro models have no free-tier quota on Lior's key (2026-11-18)
+FALLBACK_MODEL = "anthropic.claude-opus-4-8"
+EFFORT = "medium"
+PROMPT_VERSION = "v1"
+
+
+class LLMUnavailable(RuntimeError):
+    """No usable Bedrock credentials/region in this process."""
+
+
+class LLMRefused(RuntimeError):
+    """The model (and its fallback) declined the request."""
+
+
+class LLMTruncated(RuntimeError):
+    """The reply hit max_tokens before the JSON was complete."""
+
+
+class LLMMalformed(RuntimeError):
+    """The reply had no text block or was not valid JSON."""
+
+
+class LLMStop(RuntimeError):
+    """Stop the whole run: bad credentials, missing model, or an exhausted quota."""
+
+
+class LLMRequestError(RuntimeError):
+    """One request failed after retries; only that batch is affected."""
+
+
+class _DailyQuota(LLMStop):
+    """One model's (daily) free-tier quota is used up; the client may rotate to its next model."""
+
+
+GEMINI_FREE_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
+                      "gemini-3-flash-preview", "gemini-flash-latest", "gemini-2.5-flash"]
+
+
+class GeminiClient:
+    """Minimal Gemini generateContent client (stdlib only) with structured JSON output.
+
+    With several `models`, a model whose quota is exhausted is skipped for the rest of the run."""
+
+    BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+    BLOCK_FINISH = {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "LANGUAGE"}
+
+    def __init__(self, api_key: str, model: str = GEMINI_MODEL, timeout: int = 600, max_retries: int = 6,
+                 opener=None, sleep=time.sleep, min_interval: float = 0.0, clock=time.monotonic,
+                 models: list[str] | None = None):
+        self.api_key, self.timeout, self.max_retries = api_key, timeout, max_retries
+        self.models = list(models) if models else [model]
+        self._model_index = 0
+        self._rotate_lock = threading.Lock()
+        self.opener = opener or urllib.request.urlopen
+        self.sleep, self.clock, self.min_interval = sleep, clock, min_interval
+        self._pace_lock = threading.Lock()
+        self._last_request = None
+
+    @property
+    def model(self) -> str:
+        return self.models[self._model_index]
+
+    def _pace(self) -> None:
+        """Free-tier friendly: keep at least min_interval seconds between request starts (across threads)."""
+        with self._pace_lock:
+            if self._last_request is not None and self.min_interval > 0:
+                wait = self.min_interval - (self.clock() - self._last_request)
+                if wait > 0:
+                    self.sleep(wait)
+            self._last_request = self.clock()
+
+    def _post(self, body: dict, model: str) -> dict:
+        url = f"{self.BASE}/{model}:generateContent"
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        for attempt in range(self.max_retries + 1):
+            self._pace()
+            req = urllib.request.Request(url, data=payload, method="POST",
+                                         headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key})
+            try:
+                with self.opener(req, timeout=self.timeout) as resp:
+                    return json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                full = e.read().decode("utf-8", "replace")
+                detail = full[:400]
+                if e.code == 429 and re.search(r"per\s?day", full, re.I):
+                    raise _DailyQuota(f"{model}: daily quota exhausted") from None
+                if e.code == 404:  # model retired or unknown: move on to the next model (stops if it was the last)
+                    raise _DailyQuota(f"{model}: HTTP 404: {detail}") from None
+                if e.code in (401, 403):
+                    raise LLMStop(f"Gemini HTTP {e.code}: {detail}") from None
+                if e.code not in (429, 500, 502, 503, 504):
+                    raise LLMRequestError(f"Gemini HTTP {e.code}: {detail}") from None
+                if attempt == self.max_retries:
+                    if e.code in (429, 503):  # quota used up, or the model stays overloaded: try the next model
+                        raise _DailyQuota(f"{model}: HTTP {e.code} after retries: {detail}") from None
+                    raise LLMRequestError(f"Gemini HTTP {e.code} after retries: {detail}") from None
+            except (urllib.error.URLError, TimeoutError) as e:
+                if attempt == self.max_retries:
+                    raise LLMRequestError(f"Gemini connection failed: {e}") from None
+            self.sleep(min(60, 2 ** (attempt + 1)))
+        raise LLMRequestError("unreachable")
+
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
+                                 "maxOutputTokens": max(max_tokens, 32768)},
+        }
+        while True:
+            model = self.model
+            try:
+                data = self._post(body, model)
+                break
+            except _DailyQuota:
+                with self._rotate_lock:
+                    if self.model == model:
+                        if self._model_index + 1 >= len(self.models):
+                            raise
+                        self._model_index += 1
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise LLMRefused(data.get("promptFeedback", {}).get("blockReason", "no candidates"))
+        cand = candidates[0]
+        finish = cand.get("finishReason", "")
+        if finish == "MAX_TOKENS":
+            raise LLMTruncated("reply hit maxOutputTokens")
+        if finish in self.BLOCK_FINISH:
+            raise LLMRefused(finish)
+        meta = data.get("usageMetadata", {})
+        cached = int(meta.get("cachedContentTokenCount", 0) or 0)
+        usage = {"input_tokens": int(meta.get("promptTokenCount", 0) or 0) - cached,
+                 "output_tokens": int(meta.get("candidatesTokenCount", 0) or 0) + int(meta.get("thoughtsTokenCount", 0) or 0),
+                 "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0, "model": model}
+        text = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", []) if not p.get("thought"))
+        try:
+            return json.loads(text), usage
+        except ValueError as e:
+            raise LLMMalformed(f"reply was not valid JSON: {e}") from e
+
+
+# Free tier: 8K tokens/min per model, separate quotas. qwen/qwen3.8-27b is not used: it ignores the JSON schema.
+GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+
+def _retry_wait(message: str, headers) -> float:
+    """Seconds to wait before retrying a per-minute rate limit (Retry-After header or 'try again in 1m2.5s')."""
+    m = re.search(r"try again in\s+(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s|([\d.]+)ms)?", message)
+    if m and any(m.groups()):
+        return (int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + float(m.group(3) or 0)
+                + float(m.group(4) or 0) / 1000)
+    try:
+        return float((headers or {}).get("retry-after") or 10)
+    except (TypeError, ValueError):
+        return 10.0
+
+
+class GroqClient:
+    """Minimal Groq (OpenAI-compatible) chat-completions client, stdlib only, with strict JSON-schema output.
+
+    Requests alternate between `models` (each has its own per-minute limit); a model whose daily limit is reached is
+    dropped for the rest of the run."""
+
+    URL = "https://api.groq.com/openai/v1/chat/completions"
+
+    def __init__(self, api_key: str, models: list[str] | None = None, timeout: int = 300, max_retries: int = 5,
+                 opener=None, sleep=time.sleep, max_completion_tokens: int = 6000, max_waits: int = 30):
+        self.api_key, self.timeout, self.max_retries, self.max_waits = api_key, timeout, max_retries, max_waits
+        self.models = list(models or GROQ_MODELS)
+        self.max_completion_tokens = max_completion_tokens
+        self.opener = opener or urllib.request.urlopen
+        self.sleep = sleep
+        self._exhausted: set[str] = set()
+        self._next = 0
+        self._lock = threading.Lock()
+
+    @property
+    def model(self) -> str:
+        return next((m for m in self.models if m not in self._exhausted), self.models[0])
+
+    def _pick(self) -> str:
+        with self._lock:
+            alive = [m for m in self.models if m not in self._exhausted]
+            if not alive:
+                raise _DailyQuota("every Groq model has reached its daily limit")
+            model = alive[self._next % len(alive)]
+            self._next += 1
+            return model
+
+    def _post(self, body: dict) -> dict:
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        attempts = waits = 0
+        while True:
+            req = urllib.request.Request(self.URL, data=payload, method="POST", headers={
+                "Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "resume-tools/1.0"})
+            try:
+                with self.opener(req, timeout=self.timeout) as resp:
+                    return json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                full = e.read().decode("utf-8", "replace")
+                detail = full[:400]
+                if e.code == 429:
+                    if re.search(r"per day|\((?:TPD|RPD)\)", full, re.I):
+                        raise _DailyQuota(f"{body['model']}: daily limit reached") from None
+                    waits += 1
+                    if waits > self.max_waits:
+                        raise LLMRequestError(f"Groq HTTP 429 after {self.max_waits} waits: {detail}") from None
+                    wait = _retry_wait(full, e.headers) + 0.5
+                    if wait > 60:
+                        reason = re.sub(r"\s+", " ", json.loads(full).get("error", {}).get("message", full)
+                                        if full.startswith("{") else full)[:300]
+                        print(f"Groq {body['model']}: waiting {wait:.0f}s: {reason}", file=sys.stderr, flush=True)
+                    self.sleep(wait)
+                    continue
+                if e.code == 400 and "json_validate_failed" in full:
+                    raise LLMMalformed(f"Groq reply failed schema validation: {detail}") from None
+                if e.code == 413:
+                    raise LLMTruncated(f"request too large for the per-minute limit: {detail}") from None
+                if e.code in (401, 403, 404):
+                    raise LLMStop(f"Groq HTTP {e.code}: {detail}") from None
+                if e.code < 500 or attempts >= self.max_retries:
+                    raise LLMRequestError(f"Groq HTTP {e.code}: {detail}") from None
+            except (urllib.error.URLError, TimeoutError) as e:
+                if attempts >= self.max_retries:
+                    raise LLMRequestError(f"Groq connection failed: {e}") from None
+            attempts += 1
+            self.sleep(min(60, 2 ** attempts))
+
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
+        while True:
+            model = self._pick()
+            body = {"model": model,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    "response_format": {"type": "json_schema",
+                                        "json_schema": {"name": "reply", "schema": schema, "strict": True}},
+                    "max_completion_tokens": self.max_completion_tokens}
+            if model.startswith("openai/gpt-oss"):
+                body["reasoning_effort"] = "medium"
+            try:
+                data = self._post(body)
+                break
+            except _DailyQuota:
+                with self._lock:
+                    self._exhausted.add(model)
+        choice = (data.get("choices") or [{}])[0]
+        if choice.get("finish_reason") == "length":
+            raise LLMTruncated("reply hit max_completion_tokens")
+        text = (choice.get("message") or {}).get("content") or ""
+        if not text.strip():
+            raise LLMRefused(choice.get("finish_reason") or "empty reply")
+        meta = data.get("usage", {})
+        cached = int((meta.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0)
+        usage = {"input_tokens": int(meta.get("prompt_tokens", 0) or 0) - cached,
+                 "output_tokens": int(meta.get("completion_tokens", 0) or 0),
+                 "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0, "model": model}
+        try:
+            return json.loads(text), usage
+        except ValueError as e:
+            raise LLMMalformed(f"reply was not valid JSON: {e}") from e
+
+
+def client_model(client) -> str:
+    return getattr(client, "model", None) or MODEL
+
+
+def load_env_file(path) -> list[str]:
+    """Load KEY=VALUE lines into os.environ without overriding existing variables. Returns the names it set."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    loaded = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$", line)
+        if not m or line.strip().startswith("#"):
+            continue
+        name, value = m.group(1), m.group(2)
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if name not in os.environ:
+            os.environ[name] = value
+            loaded.append(name)
+    return loaded
+
+
+def groq_models() -> list[str]:
+    return [m.strip() for m in os.environ.get("GROQ_MODELS", "").split(",") if m.strip()] or list(GROQ_MODELS)
+
+
+def make_client(provider: str = "bedrock"):
+    if provider == "groq":
+        if not os.environ.get("GROQ_API_KEY"):
+            raise LLMUnavailable("Groq is not configured: set GROQ_API_KEY (e.g. in the project's .env file).")
+        return GroqClient(api_key=os.environ["GROQ_API_KEY"], models=groq_models())
+    if provider == "gemini":
+        if not os.environ.get("GEMINI_API_KEY"):
+            raise LLMUnavailable("Gemini is not configured: set GEMINI_API_KEY (e.g. in the project's .env file).")
+        first = os.environ.get("GEMINI_MODEL", GEMINI_MODEL)
+        models = [m.strip() for m in os.environ.get("GEMINI_MODELS", "").split(",") if m.strip()] or \
+            [first] + [m for m in GEMINI_FREE_MODELS if m != first]
+        return GeminiClient(api_key=os.environ["GEMINI_API_KEY"], models=models,
+                            min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "0") or 0))
+    if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK") or not os.environ.get("AWS_REGION"):
+        raise LLMUnavailable(
+            "Bedrock is not configured for this process: set AWS_BEARER_TOKEN_BEDROCK (a short-term Bedrock API key) "
+            "and AWS_REGION (the region the key was minted in) where this session can read them, then restart it.")
+    from anthropic import AnthropicBedrockMantle, BetaRefusalFallbackMiddleware
+    return AnthropicBedrockMantle(aws_region=os.environ["AWS_REGION"], max_retries=5,
+                                  middleware=[BetaRefusalFallbackMiddleware([{"model": FALLBACK_MODEL}])])
+
+
+class JsonlCache:
+    """Append-only cache: one JSON object per line; the latest line for a key wins."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self._data: dict = {}
+        self._lock = threading.Lock()
+        if self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    rec = json.loads(line)
+                    self._data[rec["key"]] = rec["value"]
+
+    def get(self, key):
+        return self._data.get(key)
+
+    def __contains__(self, key):
+        return key in self._data
+
+    def put(self, key, value) -> None:
+        with self._lock:
+            self._data[key] = value
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"key": key, "value": value}, ensure_ascii=False) + "\n")
+                f.flush()
+
+
+def cache_key(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000) -> tuple[dict, dict]:
+    if hasattr(client, "complete_json"):
+        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
+    resp = client.beta.messages.create(
+        model=client_model(client),
+        max_tokens=max_tokens,
+        system=system,
+        messages=[{"role": "user", "content": user}],
+        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
+        cache_control={"type": "ephemeral"},
+    )
+    if resp.stop_reason == "refusal":
+        raise LLMRefused(getattr(resp, "stop_details", None))
+    if resp.stop_reason == "max_tokens":
+        raise LLMTruncated("reply hit max_tokens")
+    usage = {k: int(getattr(resp.usage, k, 0) or 0) for k in
+             ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+    try:
+        data = json.loads(next(b.text for b in resp.content if getattr(b, "type", "") == "text"))
+    except (StopIteration, ValueError) as e:
+        raise LLMMalformed(f"reply was not valid JSON: {e}") from e
+    return data, usage
+
+
+_CURATE_SYSTEM = f"""You build a keyword dictionary for matching resumes against job postings.
+You receive skill tokens extracted from the skills sections of one person's resumes (with frequencies),
+plus a list of duty/domain terms. Produce canonical keywords:
+- Use the common industry spelling as the canonical name (e.g. PostgreSQL, Node.js, MS SQL Server, CI/CD).
+- Merge synonyms, spelling variants and fragments of the same thing into one keyword; list every surface form
+  you merged in "aliases" (aliases are matched as whole words, case-insensitively).
+- For each keyword, "tokens" lists exactly which input tokens it covers. Every input token must appear in
+  exactly one keyword's "tokens" or in "noise" (fragments with no skill meaning).
+- Do not create a keyword for a whole sentence; extract the skill it names, or mark it noise.
+- For duty/domain and soft-skill keywords, add common Hebrew aliases too.
+- category must be one of: {", ".join(CATEGORIES)}."""
+
+_CURATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "keywords": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "category": {"type": "string", "enum": list(CATEGORIES)},
+                "aliases": {"type": "array", "items": {"type": "string"}},
+                "tokens": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["name", "category", "aliases", "tokens"],
+            "additionalProperties": False,
+        }},
+        "noise": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["keywords", "noise"],
+    "additionalProperties": False,
+}
+
+
+def curate_keywords(client, token_counts: Counter, domain_terms: list[str], cache) -> tuple[dict, list[str]]:
+    tokens = sorted(token_counts)
+    key = cache_key("curate_keywords", client_model(client), PROMPT_VERSION, tokens, sorted(domain_terms))
+    record = cache.get(key)
+    if record is None:
+        user = json.dumps({"tokens": [{"token": t, "count": token_counts[t]} for t in tokens],
+                           "domain_terms": domain_terms}, ensure_ascii=False)
+        reply, usage = call_json(client, system=_CURATE_SYSTEM, user=user, schema=_CURATE_SCHEMA, max_tokens=64000)
+        record = {"reply": reply, "usage": usage}
+        cache.put(key, record)
+    reply = record["reply"]
+    draft = {k["name"]: {"category": k["category"], "aliases": k["aliases"]} for k in reply["keywords"]}
+    covered = {t for k in reply["keywords"] for t in k["tokens"]} | set(reply["noise"])
+    return draft, [t for t in tokens if t not in covered]
+
+
+def factsheet(profile: dict) -> str:
+    """Redacted, status-free view of the profile given to the LLM (no name, contact, location or assessments)."""
+    lines = ["FACT SHEET — the only source of truth about the candidate's background.", ""]
+
+    def block(entity: dict, header: str) -> None:
+        lines.append(f"[{entity['id']}] {header}")
+        lines.extend(f"  - {f['id']}: {f['text']}" for f in entity.get("facts", []))
+
+    lines.append("## Jobs")
+    for w in profile["work"]:
+        also = f" (also written: {', '.join(w['aliases'])})" if w.get("aliases") else ""
+        note = f" ({w['dateNote']})" if w.get("dateNote") else ""
+        block(w, f"{w['position']} — {w['name']}{also}, {w['startDate']}–{w['endDate']}{note}")
+    lines.append("## Military service")
+    for m in profile["military"]:
+        also = f" (also written: {', '.join(m['positionVariants'])})" if m.get("positionVariants") else ""
+        block(m, f"{m['position']}{also} — {m['unit']}, {m['startDate']}–{m['endDate']}")
+    lines.append("## Education")
+    for e in profile["education"]:
+        block(e, f"{e['studyType']} in {e['area']} ({e['specialization']}) — {e['institution']}, "
+                 f"{e['startDate']}–{e['endDate']}; GPA {e['score']}; {', '.join(e['honors'])}")
+        lines.append("  courses: " + "; ".join(f"{c['name']} ({c['grade']})" for c in e["coursesDetailed"]))
+    lines.append("## Certificates and courses")
+    for c in profile["certificates"]:
+        block(c, f"{c['name']} — {c['issuer']}, {c['date']} ({c['type']}; {c['note']})")
+    lines.append("## Projects")
+    for p in profile["projects"]:
+        dates = "–".join(x for x in (p.get("startDate"), p.get("endDate")) if x) or "dates not stated"
+        block(p, f"{p['name']} ({p['type']}; {dates})")
+    rejected = profile.get("meta", {}).get("rejectedClaims", [])
+    if rejected:
+        lines.append("## Claims the candidate says are NOT true (fragments making them contradict the fact sheet)")
+        lines.extend(f"  - [{c['entity']}] {c['text']}" for c in rejected)
+    lines.append("## Skills named across the resumes (claims; not all are proven)")
+    lines.append(", ".join(s["name"] for s in profile["skillInventory"]))
+    lines.append("## Spoken languages")
+    lines.append(", ".join(f"{lang['language']} ({lang['fluency']})" for lang in profile["languages"]))
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ part classification
+import math  # noqa: E402
+import re  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
+from dataclasses import asdict, dataclass  # noqa: E402
+
+import anthropic  # noqa: E402
+
+PROBLEMS = ("none", "overstated", "no_basis", "contradicts")
+PRICES = {  # USD per million tokens; approximate list prices — check the provider's pricing page
+    "anthropic.claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
+    "gemini": {"input": 2.00, "output": 12.00, "cache_read": 0.20, "cache_write": 2.00},
+    "groq-free": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+}
+_STOP_ERRORS = (LLMUnavailable, LLMStop, anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+                anthropic.NotFoundError)
+
+
+def prices_for(model: str) -> dict:
+    if model in GROQ_MODELS or model.startswith(("openai/", "qwen/")):
+        return PRICES["groq-free"]
+    return PRICES["gemini"] if model.startswith("gemini") else PRICES.get(model, PRICES["anthropic.claude-opus-5-5"])
+
+
+@dataclass
+class Verdict:
+    facts: list[str]
+    keywords: list[str]
+    problem: str
+    claim: str
+    note: str
+
+
+CLASSIFY_SCHEMA = {
+    "type": "object",
+    "properties": {"results": {"type": "array", "items": {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "facts": {"type": "array", "items": {"type": "string"}},
+            "keywords": {"type": "array", "items": {"type": "string"}},
+            "problem": {"type": "string", "enum": list(PROBLEMS)},
+            "claim": {"type": "string"},
+            "note": {"type": "string"},
+        },
+        "required": ["id", "facts", "keywords", "problem", "claim", "note"],
+        "additionalProperties": False,
+    }}},
+    "required": ["results"],
+    "additionalProperties": False,
+}
+
+_CLASSIFY_INSTRUCTIONS = """You fact-check fragments of one candidate's job-tailored resumes against the FACT SHEET below.
+The candidate generated many resumes with tailoring tools; some fragments are accurate, some reworded, some inflated,
+and some copied from job postings. Your verdicts decide which fragments may be reused in future resumes.
+
+Each input item is one fragment:
+- section: where it appeared — title, summary, summary_expertise, summary_responsibilities, summary_achievements,
+  key_achievement, exp_header, exp_group, exp_bullet, edu_line, coursework, cert, military_header, military_desc,
+  project_header, project_desc, skills_line, languages, cover_letter.
+- entity: the fact-sheet id of the job, project, degree or service it was written under ("" = general).
+- group_heading / label: the sub-heading and bold lead-in, when present. text: the fragment itself.
+
+For every item return:
+- facts: ids of fact-sheet facts the fragment expresses or relies on (only ids that appear in the fact sheet; empty if none).
+  For a job or project header, give that entity's 1–3 most relevant fact ids.
+- keywords: exact names from CANONICAL KEYWORDS for the skills, technologies, duties and domains the fragment
+  demonstrates, including meaning-level matches ("diagnosing and resolving issues" -> Troubleshooting).
+- problem:
+  - "none": everything stated is supported by the fact sheet. Paraphrase and reasonable generalization are fine.
+  - "overstated": grounded in real facts but inflated: years of experience beyond the dated roles, leading or managing
+    people or teams, seniority, ownership or scope the facts do not show, invented metrics or impact.
+  - "no_basis": a claim the fact sheet does not support at all, e.g. duties placed under an entity whose facts do not
+    include them (API, microservices or UI development under a teaching-assistant job), or tools/work never mentioned.
+  - "contradicts": conflicts with the fact sheet — wrong dates, employer, title, degree, grade or other facts.
+- claim: a short English label (at most 8 words) for the underlying claim, worded so that paraphrases of the same
+  claim get the same label (e.g. "SQL system troubleshooting", "API development", "years of experience").
+- note: at most 25 words saying exactly what is unsupported, inflated or contradicting; empty when problem is "none".
+
+Rules:
+- Judge each fragment on its own merits. Hebrew fragments are judged the same way; always answer in English.
+- section "title" is the target job title, not a claim of employment: flag only seniority words (senior, lead,
+  architect, principal, manager) as "overstated".
+- skills_line and languages fragments: "none" unless they claim seniority or years; skills listed there are judged
+  separately, so do not mark them "no_basis" for naming skills from the skills list.
+- Job and project dates must match the fact sheet; a different year range "contradicts".
+- The military role may be written "Administrator" or "Manager"; both match the fact sheet.
+- Judge substance, not style."""
+
+
+def fact_ids(profile: dict) -> set[str]:
+    return {f["id"] for key in ("work", "military", "education", "certificates", "projects")
+            for e in profile.get(key, []) for f in e.get("facts", [])}
+
+
+def factsheet_hash(profile: dict) -> str:
+    return hashlib.sha256(factsheet(profile).encode("utf-8")).hexdigest()[:16]
+
+
+def part_cache_key(row, fhash: str, model: str = MODEL) -> str:
+    return cache_key("classify", model, PROMPT_VERSION, fhash, row.section, row.entity, row.lang, row.norm or row.text)
+
+
+def _system_prompt(profile: dict, keyword_names: list[str]) -> str:
+    return (f"{_CLASSIFY_INSTRUCTIONS}\n\n{factsheet(profile)}\n\n"
+            f"CANONICAL KEYWORDS (use these exact names):\n{', '.join(keyword_names)}")
+
+
+def _user_message(batch) -> str:
+    return json.dumps([{"id": r.part_id, "section": r.section, "entity": r.entity, "lang": r.lang,
+                        "group_heading": r.group_heading, "label": r.label, "text": r.text} for r in batch],
+                      ensure_ascii=False)
+
+
+def _cached_verdict(cache, row, fhash: str, models: list[str]):
+    for m in dict.fromkeys(models):
+        rec = cache.get(part_cache_key(row, fhash, m))
+        if rec is not None:
+            return rec
+    return None
+
+
+def make_batches(rows, batch_size: int = 40, char_budget: int | None = None) -> list[list]:
+    char_budget = char_budget or batch_size * 225
+    batches, current, chars = [], [], 0
+    for r in sorted(rows, key=lambda r: (r.entity, r.section, r.part_id)):
+        size = len(r.text) + len(r.label) + 120
+        if current and (r.entity != current[-1].entity or len(current) >= batch_size or chars + size > char_budget):
+            batches.append(current)
+            current, chars = [], 0
+        current.append(r)
+        chars += size
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _validate(item: dict, valid_facts: set[str], valid_kw: set[str]) -> Verdict:
+    problem = item.get("problem") if item.get("problem") in PROBLEMS else "none"
+    return Verdict(facts=[f for f in item.get("facts", []) if f in valid_facts],
+                   keywords=[k for k in item.get("keywords", []) if k in valid_kw],
+                   problem=problem, claim=str(item.get("claim", ""))[:80], note=str(item.get("note", ""))[:300])
+
+
+def _classify_batch(ctx: dict, batch: list, retry_missing: bool = True) -> dict:
+    try:
+        reply, used = call_json(ctx["client"], system=ctx["system"], user=_user_message(batch), schema=CLASSIFY_SCHEMA)
+    except (LLMRefused, LLMTruncated, LLMMalformed) as e:
+        if len(batch) == 1:
+            ctx["log"](f"  left unreviewed: {batch[0].part_id} ({type(e).__name__})")
+            return {}
+        mid = len(batch) // 2
+        out = _classify_batch(ctx, batch[:mid], retry_missing)
+        out.update(_classify_batch(ctx, batch[mid:], retry_missing))
+        return out
+    model_used = used.pop("model", None) or ctx["model"]
+    if ctx["usage"] is not None:
+        with ctx["lock"]:
+            ctx["usage"].update(used)
+    by_id = {r.part_id: r for r in batch}
+    out: dict = {}
+    for item in reply.get("results", []):
+        r = by_id.get(item.get("id"))
+        if r is None or r.part_id in out:
+            continue
+        verdict = _validate(item, ctx["facts"], ctx["keywords"])
+        out[r.part_id] = verdict
+        ctx["cache"].put(part_cache_key(r, ctx["fhash"], model_used), asdict(verdict))
+    missing = [r for r in batch if r.part_id not in out]
+    if missing and retry_missing:
+        out.update(_classify_batch(ctx, missing, retry_missing=False))
+    elif missing:
+        ctx["log"](f"  {len(missing)} part(s) missing from the reply after a retry; left unreviewed")
+    return out
+
+
+def classify_parts(rows, profile, keywords, client, cache, batch_size: int = 40, concurrency: int = 4,
+                   usage: Counter | None = None, log=print, model: str | None = None,
+                   accept_models: list[str] | None = None, reverse: bool = False) -> tuple[dict, bool]:
+    fhash = factsheet_hash(profile)
+    model = model or (client_model(client) if client is not None else MODEL)
+    verdicts: dict = {}
+    pending = []
+    for r in rows:
+        rec = _cached_verdict(cache, r, fhash, [model, *(accept_models or [])])
+        if rec is not None:
+            verdicts[r.part_id] = Verdict(**rec)
+        else:
+            pending.append(r)
+    if not pending or client is None:
+        return verdicts, True
+    names = sorted(k.name for k in keywords)
+    ctx = {"client": client, "system": _system_prompt(profile, names), "cache": cache, "fhash": fhash,
+           "facts": fact_ids(profile), "keywords": set(names), "usage": usage, "lock": threading.Lock(), "log": log,
+           "model": model}
+    stop = threading.Event()
+
+    def run(batch):
+        if stop.is_set():
+            return {}
+        try:
+            return _classify_batch(ctx, batch)
+        except _STOP_ERRORS as e:
+            stop.set()
+            log(f"Stopping the LLM run: {type(e).__name__}: {e}")
+        except (anthropic.APIError, LLMRequestError) as e:
+            log(f"  batch of {len(batch)} left unreviewed after retries: {type(e).__name__}: {e}")
+        return {}
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        batches = make_batches(pending, batch_size)
+        if reverse:  # lets a second provider work from the other end of the queue without overlapping
+            batches.reverse()
+        for result in pool.map(run, batches):
+            verdicts.update(result)
+    return verdicts, not stop.is_set()
+
+
+def estimate(rows, profile, keywords, cache, batch_size: int = 40, model: str = MODEL,
+             accept_models: list[str] | None = None) -> dict:
+    fhash = factsheet_hash(profile)
+    price = prices_for(model)
+    pending = [r for r in rows if _cached_verdict(cache, r, fhash, [model, *(accept_models or [])]) is None]
+    batches = make_batches(pending, batch_size)
+    system_tokens = len(_system_prompt(profile, sorted(k.name for k in keywords))) / 3.2
+    input_tokens = sum(len(_user_message(b)) for b in batches) / 3.0
+    output_tokens = sum(len(b) * 90 + 1500 for b in batches)
+    usd = 0.0
+    if batches:
+        usd = (input_tokens * price["input"] + system_tokens * price["cache_write"]
+               + system_tokens * (len(batches) - 1) * price["cache_read"] + output_tokens * price["output"]) / 1e6
+    return {"uncached": len(pending), "batches": len(batches), "input_tokens": int(input_tokens + system_tokens * len(batches)),
+            "output_tokens": int(output_tokens), "usd": round(usd, 2) if batches else 0.0}
+
+
+def spend_usd(usage: Counter, model: str = MODEL) -> float:
+    price = prices_for(model)
+    return round((usage.get("input_tokens", 0) * price["input"]
+                  + usage.get("cache_creation_input_tokens", 0) * price["cache_write"]
+                  + usage.get("cache_read_input_tokens", 0) * price["cache_read"]
+                  + usage.get("output_tokens", 0) * price["output"]) / 1e6, 2)

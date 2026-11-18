@@ -1,0 +1,1996 @@
+{
+ "Python": {
+  "category": "Languages",
+  "aliases": [
+   "Python",
+   "Python3",
+   "פייתון"
+  ]
+ },
+ "Java": {
+  "category": "Languages",
+  "aliases": [
+   "Java",
+   "ג'אווה"
+  ]
+ },
+ "C#": {
+  "category": "Languages",
+  "aliases": [
+   "C#",
+   "C-Sharp",
+   "C Sharp",
+   "סי שארפ"
+  ]
+ },
+ "C": {
+  "category": "Languages",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.\\-/])C(?![\\w#+])"
+ },
+ "C++": {
+  "category": "Languages",
+  "aliases": [
+   "C++",
+   "CPP"
+  ]
+ },
+ "JavaScript": {
+  "category": "Languages",
+  "aliases": [
+   "JavaScript",
+   "JS",
+   "ES6"
+  ]
+ },
+ "TypeScript": {
+  "category": "Languages",
+  "aliases": [
+   "TypeScript"
+  ]
+ },
+ "SQL": {
+  "category": "Languages",
+  "aliases": [
+   "SQL",
+   "T-SQL",
+   "TSQL"
+  ]
+ },
+ "Bash": {
+  "category": "Languages",
+  "aliases": [
+   "Bash",
+   "Bash scripting",
+   "shell scripting",
+   "shell scripts",
+   "Shell"
+  ]
+ },
+ "PowerShell": {
+  "category": "Languages",
+  "aliases": [
+   "PowerShell"
+  ]
+ },
+ "Groovy": {
+  "category": "Languages",
+  "aliases": [
+   "Groovy"
+  ]
+ },
+ "YAML": {
+  "category": "Languages",
+  "aliases": [
+   "YAML",
+   "YML"
+  ]
+ },
+ "XML": {
+  "category": "Languages",
+  "aliases": [
+   "XML"
+  ]
+ },
+ "JSON": {
+  "category": "Languages",
+  "aliases": [
+   "JSON"
+  ]
+ },
+ "HTML": {
+  "category": "Languages",
+  "aliases": [
+   "HTML",
+   "HTML5"
+  ]
+ },
+ "CSS": {
+  "category": "Languages",
+  "aliases": [
+   "CSS",
+   "CSS3"
+  ]
+ },
+ "SCSS": {
+  "category": "Languages",
+  "aliases": [
+   "SCSS",
+   "Sass"
+  ]
+ },
+ "LESS": {
+  "category": "Languages",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])LESS(?![\\w#+])"
+ },
+ "React": {
+  "category": "Frontend",
+  "aliases": [],
+  "pattern": "(?i:(?<![\\w#+.])React(?:\\.js|JS)?(?!\\s*Native)(?![\\w#+]))"
+ },
+ "Next.js": {
+  "category": "Frontend",
+  "aliases": [
+   "Next.js",
+   "NextJS"
+  ]
+ },
+ "Webpack": {
+  "category": "Frontend",
+  "aliases": [
+   "Webpack"
+  ]
+ },
+ "Babel": {
+  "category": "Frontend",
+  "aliases": [
+   "Babel"
+  ]
+ },
+ "TanStack": {
+  "category": "Frontend",
+  "aliases": [
+   "TanStack"
+  ]
+ },
+ "Figma": {
+  "category": "Frontend",
+  "aliases": [
+   "Figma"
+  ]
+ },
+ "Responsive Design": {
+  "category": "Frontend",
+  "aliases": [
+   "responsive design",
+   "responsive web",
+   "responsive UI",
+   "responsive"
+  ]
+ },
+ "UI/UX Design": {
+  "category": "Frontend",
+  "aliases": [
+   "UI/UX",
+   "UX/UI",
+   "UI",
+   "UX",
+   "UI design",
+   "UX design",
+   "user interface",
+   "user interfaces",
+   "user experience",
+   "usability",
+   "ממשק משתמש",
+   "חווית משתמש",
+   "חוויית משתמש"
+  ]
+ },
+ "Accessibility": {
+  "category": "Frontend",
+  "aliases": [
+   "accessibility",
+   "accessible",
+   "WCAG",
+   "a11y",
+   "נגישות",
+   "נגיש",
+   "נגישה"
+  ]
+ },
+ "Frontend Development": {
+  "category": "Frontend",
+  "aliases": [
+   "frontend",
+   "front-end",
+   "front end",
+   "client-side",
+   "client side",
+   "צד לקוח"
+  ]
+ },
+ ".NET": {
+  "category": "Backend",
+  "aliases": [],
+  "pattern": "(?i:\\.NET(?![\\w#+])|(?<![\\w.])NET\\s+Core\\b|\\bdotnet\\b)"
+ },
+ "ASP.NET Core": {
+  "category": "Backend",
+  "aliases": [
+   "ASP.NET Core",
+   "ASP.NET",
+   "ASP .NET Core"
+  ]
+ },
+ "Entity Framework": {
+  "category": "Backend",
+  "aliases": [
+   "Entity Framework",
+   "EF Core"
+  ]
+ },
+ "LINQ": {
+  "category": "Backend",
+  "aliases": [
+   "LINQ"
+  ]
+ },
+ "WCF": {
+  "category": "Backend",
+  "aliases": [
+   "WCF"
+  ]
+ },
+ "WinForms": {
+  "category": "Backend",
+  "aliases": [
+   "WinForms",
+   "Windows Forms"
+  ]
+ },
+ "Node.js": {
+  "category": "Backend",
+  "aliases": [
+   "Node.js",
+   "NodeJS",
+   "Node JS"
+  ]
+ },
+ "Flask": {
+  "category": "Backend",
+  "aliases": [
+   "Flask"
+  ]
+ },
+ "Spring": {
+  "category": "Backend",
+  "aliases": [
+   "Spring",
+   "Spring Boot"
+  ]
+ },
+ "SQLAlchemy": {
+  "category": "Backend",
+  "aliases": [
+   "SQLAlchemy"
+  ]
+ },
+ "REST APIs": {
+  "category": "Backend",
+  "aliases": [
+   "REST",
+   "RESTful",
+   "REST API",
+   "REST APIs",
+   "RESTful API",
+   "RESTful APIs",
+   "Web API"
+  ]
+ },
+ "API Development": {
+  "category": "Backend",
+  "aliases": [
+   "API",
+   "APIs",
+   "API development",
+   "API engineering",
+   "API design",
+   "API maintenance"
+  ]
+ },
+ "OpenAPI/Swagger": {
+  "category": "Backend",
+  "aliases": [
+   "OpenAPI",
+   "Swagger",
+   "OpenAPI/Swagger"
+  ]
+ },
+ "AsyncAPI": {
+  "category": "Backend",
+  "aliases": [
+   "AsyncAPI"
+  ]
+ },
+ "OAuth2": {
+  "category": "Backend",
+  "aliases": [
+   "OAuth2",
+   "OAuth",
+   "OAuth 2.0"
+  ]
+ },
+ "Webhooks": {
+  "category": "Backend",
+  "aliases": [
+   "webhooks",
+   "webhook"
+  ]
+ },
+ "Microservices": {
+  "category": "Backend",
+  "aliases": [
+   "microservices",
+   "microservice",
+   "micro-services",
+   "microservices architecture",
+   "מיקרו-שירותים",
+   "מיקרוסרוויסים"
+  ]
+ },
+ "Client-Server Architecture": {
+  "category": "Backend",
+  "aliases": [
+   "client-server",
+   "client server",
+   "קליינט-סרבר",
+   "לקוח-שרת",
+   "שרת-לקוח"
+  ]
+ },
+ "Distributed Systems": {
+  "category": "Backend",
+  "aliases": [
+   "distributed systems",
+   "distributed system"
+  ]
+ },
+ "Concurrency/Multithreading": {
+  "category": "Backend",
+  "aliases": [
+   "concurrency",
+   "multithreading",
+   "multi-threading",
+   "multithreaded"
+  ]
+ },
+ "Backend Development": {
+  "category": "Backend",
+  "aliases": [
+   "backend",
+   "back-end",
+   "back end",
+   "server-side",
+   "server side",
+   "צד שרת"
+  ]
+ },
+ "OOP": {
+  "category": "Backend",
+  "aliases": [
+   "OOP",
+   "object-oriented",
+   "object oriented",
+   "object-oriented programming",
+   "מונחה עצמים"
+  ]
+ },
+ "Design Patterns": {
+  "category": "Backend",
+  "aliases": [
+   "design patterns",
+   "design pattern"
+  ]
+ },
+ "Clean Code": {
+  "category": "Backend",
+  "aliases": [
+   "clean code"
+  ]
+ },
+ "Functional Programming": {
+  "category": "Backend",
+  "aliases": [
+   "functional programming"
+  ]
+ },
+ "React Native": {
+  "category": "Mobile",
+  "aliases": [
+   "React Native",
+   "Expo"
+  ]
+ },
+ "Mobile Development": {
+  "category": "Mobile",
+  "aliases": [
+   "mobile",
+   "mobile app",
+   "mobile apps",
+   "mobile application",
+   "mobile applications",
+   "iOS",
+   "Android",
+   "מובייל",
+   "אפליקציית מובייל"
+  ]
+ },
+ "Cross-Platform": {
+  "category": "Mobile",
+  "aliases": [
+   "cross-platform",
+   "cross platform",
+   "חוצת-פלטפורמות",
+   "חוצת פלטפורמות"
+  ]
+ },
+ "Databases": {
+  "category": "Databases",
+  "aliases": [
+   "database",
+   "databases",
+   "DB",
+   "DBMS",
+   "data management",
+   "מסדי נתונים",
+   "מסד נתונים",
+   "בסיסי נתונים",
+   "בסיס נתונים"
+  ]
+ },
+ "MS SQL Server": {
+  "category": "Databases",
+  "aliases": [
+   "MS SQL Server",
+   "SQL Server",
+   "MSSQL",
+   "MS SQL",
+   "Microsoft SQL Server"
+  ]
+ },
+ "PostgreSQL": {
+  "category": "Databases",
+  "aliases": [
+   "PostgreSQL",
+   "Postgres"
+  ]
+ },
+ "MySQL": {
+  "category": "Databases",
+  "aliases": [
+   "MySQL"
+  ]
+ },
+ "MongoDB": {
+  "category": "Databases",
+  "aliases": [
+   "MongoDB",
+   "Mongo"
+  ]
+ },
+ "DynamoDB": {
+  "category": "Databases",
+  "aliases": [
+   "DynamoDB",
+   "Dynamo DB"
+  ]
+ },
+ "NoSQL": {
+  "category": "Databases",
+  "aliases": [
+   "NoSQL",
+   "non-relational",
+   "non relational"
+  ]
+ },
+ "Firebase": {
+  "category": "Databases",
+  "aliases": [
+   "Firebase"
+  ]
+ },
+ "Supabase": {
+  "category": "Databases",
+  "aliases": [
+   "Supabase"
+  ]
+ },
+ "Database Design": {
+  "category": "Databases",
+  "aliases": [
+   "database design",
+   "schema design",
+   "data modeling",
+   "data modelling",
+   "normalization",
+   "תכנון מסדי נתונים",
+   "תכנון בסיסי נתונים",
+   "עיצוב מסדי נתונים"
+  ]
+ },
+ "Stored Procedures": {
+  "category": "Databases",
+  "aliases": [
+   "stored procedures",
+   "stored procedure",
+   "פרוצדורות מאוחסנות"
+  ]
+ },
+ "Query Optimization": {
+  "category": "Databases",
+  "aliases": [
+   "query optimization",
+   "SQL query optimization",
+   "אופטימיזציה של שאילתות"
+  ]
+ },
+ "Big Data": {
+  "category": "Databases",
+  "aliases": [
+   "big data",
+   "נתוני עתק"
+  ]
+ },
+ "Data Engineering": {
+  "category": "Databases",
+  "aliases": [
+   "data engineering",
+   "data engineer",
+   "ETL",
+   "data pipelines",
+   "data pipeline"
+  ]
+ },
+ "Data Analysis": {
+  "category": "Databases",
+  "aliases": [
+   "data analysis",
+   "data analytics",
+   "analytics",
+   "ניתוח נתונים"
+  ]
+ },
+ "Data Visualization": {
+  "category": "Databases",
+  "aliases": [
+   "visualization",
+   "data visualization",
+   "ויזואליזציה"
+  ]
+ },
+ "AWS": {
+  "category": "Cloud",
+  "aliases": [
+   "AWS",
+   "Amazon Web Services",
+   "AWS Cloud",
+   "AWS services",
+   "aws-cli",
+   "AWS CLI"
+  ]
+ },
+ "AWS EC2": {
+  "category": "Cloud",
+  "aliases": [
+   "EC2",
+   "AWS EC2"
+  ]
+ },
+ "AWS Lambda": {
+  "category": "Cloud",
+  "aliases": [
+   "Lambda",
+   "AWS Lambda"
+  ]
+ },
+ "AWS S3": {
+  "category": "Cloud",
+  "aliases": [
+   "S3",
+   "AWS S3"
+  ]
+ },
+ "AWS IAM": {
+  "category": "Cloud",
+  "aliases": [
+   "IAM",
+   "AWS IAM"
+  ]
+ },
+ "AWS VPC": {
+  "category": "Cloud",
+  "aliases": [
+   "VPC",
+   "AWS VPC"
+  ]
+ },
+ "AWS API Gateway": {
+  "category": "Cloud",
+  "aliases": [
+   "API Gateway",
+   "AWS API Gateway"
+  ]
+ },
+ "AWS ALB": {
+  "category": "Cloud",
+  "aliases": [
+   "ALB",
+   "AWS ALB",
+   "Application Load Balancer"
+  ]
+ },
+ "AWS ECR": {
+  "category": "Cloud",
+  "aliases": [
+   "ECR",
+   "AWS ECR"
+  ]
+ },
+ "CloudFormation": {
+  "category": "Cloud",
+  "aliases": [
+   "CloudFormation"
+  ]
+ },
+ "GCP": {
+  "category": "Cloud",
+  "aliases": [
+   "GCP",
+   "Google Cloud",
+   "Google Cloud Platform"
+  ]
+ },
+ "Cloud Run": {
+  "category": "Cloud",
+  "aliases": [
+   "Cloud Run"
+  ]
+ },
+ "Azure": {
+  "category": "Cloud",
+  "aliases": [
+   "Azure",
+   "Microsoft Azure"
+  ]
+ },
+ "Cloud Computing": {
+  "category": "Cloud",
+  "aliases": [
+   "cloud",
+   "cloud computing",
+   "cloud-native",
+   "cloud native",
+   "מחשוב ענן",
+   "ענן"
+  ]
+ },
+ "Serverless": {
+  "category": "Cloud",
+  "aliases": [
+   "serverless"
+  ]
+ },
+ "DevOps": {
+  "category": "DevOps",
+  "aliases": [
+   "DevOps",
+   "Dev Ops",
+   "SRE",
+   "site reliability",
+   "site reliability engineering"
+  ]
+ },
+ "Docker": {
+  "category": "DevOps",
+  "aliases": [
+   "Docker",
+   "דוקר"
+  ]
+ },
+ "Docker Compose": {
+  "category": "DevOps",
+  "aliases": [
+   "Docker Compose",
+   "Docker-compose"
+  ]
+ },
+ "Kubernetes": {
+  "category": "DevOps",
+  "aliases": [
+   "Kubernetes",
+   "K8s"
+  ]
+ },
+ "Containers": {
+  "category": "DevOps",
+  "aliases": [
+   "containers",
+   "container",
+   "containerization",
+   "containerized",
+   "container images",
+   "קונטיינרים"
+  ]
+ },
+ "Jenkins": {
+  "category": "DevOps",
+  "aliases": [
+   "Jenkins",
+   "Jenkinsfile",
+   "Multibranch Pipelines"
+  ]
+ },
+ "GitHub Actions": {
+  "category": "DevOps",
+  "aliases": [
+   "GitHub Actions"
+  ]
+ },
+ "GitLab CI/CD": {
+  "category": "DevOps",
+  "aliases": [
+   "GitLab CI/CD",
+   "GitLab CI"
+  ]
+ },
+ "CI/CD": {
+  "category": "DevOps",
+  "aliases": [
+   "CI/CD",
+   "CI / CD",
+   "CICD",
+   "continuous integration",
+   "continuous delivery",
+   "continuous deployment",
+   "software delivery pipelines",
+   "delivery pipelines"
+  ]
+ },
+ "Terraform": {
+  "category": "DevOps",
+  "aliases": [
+   "Terraform"
+  ]
+ },
+ "Infrastructure as Code": {
+  "category": "DevOps",
+  "aliases": [
+   "infrastructure as code",
+   "IaC"
+  ]
+ },
+ "Artifactory": {
+  "category": "DevOps",
+  "aliases": [
+   "Artifactory",
+   "JFrog"
+  ]
+ },
+ "Maven": {
+  "category": "DevOps",
+  "aliases": [
+   "Maven"
+  ]
+ },
+ "Gradle": {
+  "category": "DevOps",
+  "aliases": [
+   "Gradle"
+  ]
+ },
+ "NGINX": {
+  "category": "DevOps",
+  "aliases": [
+   "NGINX"
+  ]
+ },
+ "Configuration Management": {
+  "category": "DevOps",
+  "aliases": [
+   "configuration management",
+   "system configuration"
+  ]
+ },
+ "Monitoring": {
+  "category": "DevOps",
+  "aliases": [
+   "monitoring",
+   "health monitoring",
+   "health-monitoring",
+   "observability",
+   "ניטור"
+  ]
+ },
+ "Release Automation": {
+  "category": "DevOps",
+  "aliases": [
+   "release automation",
+   "release management",
+   "semantic versioning",
+   "Git tagging",
+   "release protocols"
+  ]
+ },
+ "Deployment": {
+  "category": "DevOps",
+  "aliases": [
+   "deployment",
+   "deployments",
+   "deploy",
+   "deployed",
+   "deploying",
+   "פריסה"
+  ]
+ },
+ "Git": {
+  "category": "DevOps",
+  "aliases": [
+   "Git",
+   "version control",
+   "source control"
+  ]
+ },
+ "GitHub": {
+  "category": "DevOps",
+  "aliases": [
+   "GitHub"
+  ]
+ },
+ "GitLab": {
+  "category": "DevOps",
+  "aliases": [
+   "GitLab"
+  ]
+ },
+ "QA": {
+  "category": "Testing",
+  "aliases": [
+   "QA",
+   "quality assurance",
+   "software quality",
+   "אבטחת איכות",
+   "בודק תוכנה",
+   "בודקת"
+  ]
+ },
+ "Software Testing": {
+  "category": "Testing",
+  "aliases": [
+   "testing",
+   "tests",
+   "test cases",
+   "test case",
+   "test plan",
+   "test plans",
+   "test planning",
+   "regression testing",
+   "functional testing",
+   "בדיקות"
+  ]
+ },
+ "Test Automation": {
+  "category": "Testing",
+  "aliases": [
+   "test automation",
+   "automated testing",
+   "automated tests",
+   "automated test",
+   "automation testing",
+   "testing frameworks",
+   "automated testing frameworks",
+   "בדיקות אוטומטיות",
+   "בדיקות אוטומציה",
+   "אוטומציית בדיקות"
+  ]
+ },
+ "Manual Testing": {
+  "category": "Testing",
+  "aliases": [
+   "manual testing",
+   "manual tests",
+   "manual test",
+   "בדיקות ידניות"
+  ]
+ },
+ "API Testing": {
+  "category": "Testing",
+  "aliases": [
+   "API testing",
+   "API tests"
+  ]
+ },
+ "Pytest": {
+  "category": "Testing",
+  "aliases": [
+   "Pytest"
+  ]
+ },
+ "JUnit": {
+  "category": "Testing",
+  "aliases": [
+   "JUnit"
+  ]
+ },
+ "Playwright": {
+  "category": "Testing",
+  "aliases": [
+   "Playwright"
+  ]
+ },
+ "Selenium": {
+  "category": "Testing",
+  "aliases": [
+   "Selenium"
+  ]
+ },
+ "Appium": {
+  "category": "Testing",
+  "aliases": [
+   "Appium"
+  ]
+ },
+ "Bug Tracking": {
+  "category": "Testing",
+  "aliases": [
+   "bug tracking",
+   "bug tracker",
+   "defect tracking",
+   "issue tracking",
+   "bug",
+   "bugs",
+   "מעקב תקלות",
+   "מעקב באגים",
+   "באגים"
+  ]
+ },
+ "Debugging": {
+  "category": "Testing",
+  "aliases": [
+   "debugging",
+   "debug"
+  ]
+ },
+ "AI": {
+  "category": "AI",
+  "aliases": [
+   "AI",
+   "artificial intelligence",
+   "בינה מלאכותית"
+  ]
+ },
+ "LLMs": {
+  "category": "AI",
+  "aliases": [
+   "LLM",
+   "LLMs",
+   "large language models",
+   "large language model",
+   "LLM integration",
+   "LLM integrations",
+   "Generative AI",
+   "GenAI",
+   "OpenAI",
+   "Anthropic",
+   "GPT"
+  ]
+ },
+ "Claude Code": {
+  "category": "AI",
+  "aliases": [
+   "Claude Code",
+   "Claude"
+  ]
+ },
+ "Gemini": {
+  "category": "AI",
+  "aliases": [
+   "Gemini"
+  ]
+ },
+ "GitHub Copilot": {
+  "category": "AI",
+  "aliases": [
+   "GitHub Copilot",
+   "Copilot"
+  ]
+ },
+ "Codex": {
+  "category": "AI",
+  "aliases": [
+   "Codex"
+  ]
+ },
+ "Cursor": {
+  "category": "AI",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])Cursor(?![\\w#+])"
+ },
+ "Antigravity": {
+  "category": "AI",
+  "aliases": [
+   "Antigravity"
+  ]
+ },
+ "AI Agents": {
+  "category": "AI",
+  "aliases": [
+   "AI agents",
+   "AI agent",
+   "agentic AI",
+   "agentic",
+   "agent-based",
+   "agent workflows",
+   "multi-step automated workflows",
+   "סוכני AI"
+  ]
+ },
+ "MCP": {
+  "category": "AI",
+  "aliases": [
+   "MCP",
+   "MCP servers",
+   "Model Context Protocol"
+  ]
+ },
+ "Prompt Engineering": {
+  "category": "AI",
+  "aliases": [
+   "prompt engineering",
+   "prompting",
+   "prompts"
+  ]
+ },
+ "AI-Assisted Development": {
+  "category": "AI",
+  "aliases": [
+   "AI tools",
+   "AI-assisted",
+   "AI assisted",
+   "AI coding",
+   "AI coding tools",
+   "vibe coding",
+   "AI-driven development",
+   "AI code evaluation",
+   "code generation",
+   "AI-assisted development"
+  ]
+ },
+ "Machine Learning": {
+  "category": "AI",
+  "aliases": [
+   "machine learning",
+   "ML",
+   "MLOps",
+   "AI models",
+   "deep learning"
+  ]
+ },
+ "Linux": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "Linux",
+   "Ubuntu",
+   "Ubuntu Linux",
+   "לינוקס"
+  ]
+ },
+ "Windows": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "Windows",
+   "Windows Server",
+   "Windows OS",
+   "Windows operating systems"
+  ]
+ },
+ "Operating Systems": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "operating systems",
+   "operating system",
+   "OS",
+   "מערכות הפעלה",
+   "מערכת הפעלה"
+  ]
+ },
+ "Networking": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "networking",
+   "network",
+   "networks",
+   "network configuration",
+   "network protocols",
+   "network setup",
+   "computer networks",
+   "data communication",
+   "networking technologies",
+   "רשתות",
+   "רשת",
+   "רשתות תקשורת"
+  ]
+ },
+ "TCP/IP": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "TCP/IP",
+   "TCP/UDP",
+   "TCP",
+   "UDP"
+  ]
+ },
+ "Virtualization": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "virtualization",
+   "virtual machines",
+   "VMware",
+   "VM",
+   "VMs",
+   "Hyper-V"
+  ]
+ },
+ "Wireshark": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "Wireshark"
+  ]
+ },
+ "System Administration": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "system administration",
+   "systems administration",
+   "sysadmin",
+   "server administration",
+   "server maintenance",
+   "server provisioning",
+   "IT administration",
+   "system administrator",
+   "systems administrator",
+   "information systems administrator",
+   "system maintenance",
+   "ניהול מערכות",
+   "אדמין"
+  ]
+ },
+ "Hardware Support": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "hardware",
+   "hardware troubleshooting",
+   "peripheral",
+   "peripherals",
+   "docking stations",
+   "printers",
+   "webcams",
+   "PC",
+   "PCs",
+   "חומרה",
+   "טכנאי"
+  ]
+ },
+ "Storage": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "storage",
+   "storage technologies"
+  ]
+ },
+ "Embedded Systems": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "embedded",
+   "embedded systems",
+   "firmware",
+   "microcontroller",
+   "microcontrollers",
+   "RTOS"
+  ]
+ },
+ "Computer Architecture": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "computer architecture",
+   "ארכיטקטורה ומבנה המחשב"
+  ]
+ },
+ "Command Line": {
+  "category": "Systems & Networking",
+  "aliases": [
+   "command-line",
+   "command line",
+   "CLI",
+   "terminal"
+  ]
+ },
+ "Information Security": {
+  "category": "Security",
+  "aliases": [
+   "information security",
+   "cybersecurity",
+   "cyber security",
+   "cyber",
+   "security",
+   "אבטחת מידע",
+   "סייבר"
+  ]
+ },
+ "Offensive Security": {
+  "category": "Security",
+  "aliases": [
+   "offensive security",
+   "offensive cybersecurity",
+   "penetration testing",
+   "pentesting",
+   "pen testing",
+   "attack techniques",
+   "common attack techniques",
+   "security tools"
+  ]
+ },
+ "Web Application Security": {
+  "category": "Security",
+  "aliases": [
+   "web application security",
+   "web security",
+   "OWASP",
+   "web security standards",
+   "application security"
+  ]
+ },
+ "Access Control": {
+  "category": "Security",
+  "aliases": [
+   "access control",
+   "access controls",
+   "user access",
+   "permissions",
+   "הרשאות"
+  ]
+ },
+ "Firewall": {
+  "category": "Security",
+  "aliases": [
+   "firewall",
+   "firewalls",
+   "firewall settings",
+   "firewall configuration",
+   "firewall management",
+   "חומת אש"
+  ]
+ },
+ "Security Patching": {
+  "category": "Security",
+  "aliases": [
+   "security patches",
+   "security patch",
+   "patches",
+   "patching",
+   "security updates",
+   "עדכוני אבטחה"
+  ]
+ },
+ "Compliance": {
+  "category": "Security",
+  "aliases": [
+   "compliance",
+   "regulatory compliance"
+  ]
+ },
+ "Cloud Security": {
+  "category": "Security",
+  "aliases": [
+   "cloud security"
+  ]
+ },
+ "AI Red Teaming": {
+  "category": "Security",
+  "aliases": [
+   "red team",
+   "red teaming",
+   "red-team",
+   "AI red team",
+   "adversarial"
+  ]
+ },
+ "Jira": {
+  "category": "Tools",
+  "aliases": [
+   "Jira",
+   "ג'ירה"
+  ]
+ },
+ "Postman": {
+  "category": "Tools",
+  "aliases": [
+   "Postman"
+  ]
+ },
+ "Visual Studio Code": {
+  "category": "Tools",
+  "aliases": [
+   "Visual Studio Code",
+   "VS Code",
+   "VSCode"
+  ]
+ },
+ "Visual Studio": {
+  "category": "Tools",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])Visual Studio(?!\\s+Code)(?![\\w#+])"
+ },
+ "Excel": {
+  "category": "Tools",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])Excel(?![\\w#+])"
+ },
+ "Office 365": {
+  "category": "Tools",
+  "aliases": [
+   "Office 365",
+   "Microsoft 365",
+   "O365",
+   "MS Office",
+   "Microsoft Office"
+  ]
+ },
+ "Salesforce": {
+  "category": "Tools",
+  "aliases": [
+   "Salesforce"
+  ]
+ },
+ "SAP": {
+  "category": "Tools",
+  "aliases": [
+   "SAP"
+  ]
+ },
+ "CRM": {
+  "category": "Tools",
+  "aliases": [
+   "CRM",
+   "customer relationship management"
+  ]
+ },
+ "ERP": {
+  "category": "Tools",
+  "aliases": [
+   "ERP"
+  ]
+ },
+ "Teamcenter": {
+  "category": "Tools",
+  "aliases": [
+   "Teamcenter"
+  ]
+ },
+ "SolidWorks PDM": {
+  "category": "Tools",
+  "aliases": [
+   "SolidWorks PDM",
+   "SolidWorks"
+  ]
+ },
+ "PLM/PDM": {
+  "category": "Tools",
+  "aliases": [
+   "PLM",
+   "PDM",
+   "product lifecycle management"
+  ]
+ },
+ "Google Maps API": {
+  "category": "Tools",
+  "aliases": [
+   "Google Maps API",
+   "Google Maps"
+  ]
+ },
+ "npm": {
+  "category": "Tools",
+  "aliases": [
+   "npm"
+  ]
+ },
+ "pip": {
+  "category": "Tools",
+  "aliases": [
+   "pip",
+   "venv"
+  ]
+ },
+ "Pandas": {
+  "category": "Tools",
+  "aliases": [
+   "Pandas"
+  ]
+ },
+ "Plotly": {
+  "category": "Tools",
+  "aliases": [
+   "Plotly"
+  ]
+ },
+ "Snap": {
+  "category": "Tools",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])Snap(?![\\w#+])"
+ },
+ "Unity": {
+  "category": "Tools",
+  "aliases": [],
+  "pattern": "(?<![\\w#+.])Unity(?![\\w#+])"
+ },
+ "Agile": {
+  "category": "Methodologies",
+  "aliases": [
+   "Agile",
+   "agile methodologies",
+   "Agile/Scrum",
+   "agile development"
+  ]
+ },
+ "Scrum": {
+  "category": "Methodologies",
+  "aliases": [
+   "Scrum",
+   "Scrum methodology",
+   "Agile/Scrum"
+  ]
+ },
+ "Code Review": {
+  "category": "Methodologies",
+  "aliases": [
+   "code review",
+   "code reviews"
+  ]
+ },
+ "SDLC": {
+  "category": "Methodologies",
+  "aliases": [
+   "SDLC",
+   "software development life cycle",
+   "software development lifecycle"
+  ]
+ },
+ "Data Structures": {
+  "category": "Methodologies",
+  "aliases": [
+   "data structures",
+   "data structure",
+   "מבני נתונים"
+  ]
+ },
+ "Algorithms": {
+  "category": "Methodologies",
+  "aliases": [
+   "algorithms",
+   "algorithm",
+   "algorithmic",
+   "Dijkstra",
+   "Dijkstra's",
+   "אלגוריתם",
+   "אלגוריתמים"
+  ]
+ },
+ "User Research": {
+  "category": "Methodologies",
+  "aliases": [
+   "user research",
+   "surveys",
+   "survey",
+   "product-market fit"
+  ]
+ },
+ "Best Practices": {
+  "category": "Methodologies",
+  "aliases": [
+   "best practices",
+   "engineering best practices",
+   "industry best practices",
+   "coding standards",
+   "code standards"
+  ]
+ },
+ "Software Engineering": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "software engineering",
+   "software engineer",
+   "software development",
+   "software developer",
+   "software systems",
+   "הנדסת תוכנה",
+   "פיתוח תוכנה",
+   "מפתח תוכנה"
+  ]
+ },
+ "Technical Support": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "technical support",
+   "tech support",
+   "IT support",
+   "help desk",
+   "helpdesk",
+   "support specialist",
+   "support engineer",
+   "user support",
+   "end-user support",
+   "remote support",
+   "remote technical support",
+   "Tier 1",
+   "Tier-1",
+   "תמיכה טכנית",
+   "תומך טכני",
+   "הלפ דסק",
+   "תמיכה במשתמשים"
+  ]
+ },
+ "Troubleshooting": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "troubleshooting",
+   "troubleshoot",
+   "troubleshot",
+   "troubleshooting guides",
+   "diagnose",
+   "diagnosing",
+   "diagnosed",
+   "diagnosis",
+   "diagnostics",
+   "diagnostic",
+   "issue resolution",
+   "resolving technical issues",
+   "resolving issues",
+   "technical issues",
+   "פתרון תקלות",
+   "אבחון",
+   "תקלות"
+  ]
+ },
+ "Root Cause Analysis": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "root cause",
+   "root-cause",
+   "root cause analysis",
+   "RCA",
+   "log analysis",
+   "logs",
+   "ניתוח לוגים",
+   "גורמי שורש",
+   "גורם שורש"
+  ]
+ },
+ "Documentation": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "documentation",
+   "documenting",
+   "documented",
+   "document",
+   "technical documentation",
+   "solution guides",
+   "guides",
+   "knowledge base",
+   "knowledge management",
+   "knowledge documentation",
+   "תיעוד",
+   "מדריכים"
+  ]
+ },
+ "Mentoring & Training": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "mentoring",
+   "mentored",
+   "mentor",
+   "mentorship",
+   "onboarding",
+   "onboard",
+   "onboarded",
+   "employee training",
+   "user training",
+   "trained new users",
+   "training new users",
+   "trained",
+   "train",
+   "instructor",
+   "הדרכה",
+   "הדרכת",
+   "חונכות",
+   "הכשרת",
+   "הכשרה"
+  ]
+ },
+ "Teaching": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "teaching",
+   "teaching assistant",
+   "tutoring",
+   "academic support",
+   "students",
+   "student",
+   "course delivery",
+   "course materials",
+   "lecturer",
+   "עוזר הוראה",
+   "הוראה",
+   "סטודנטים",
+   "סטודנט"
+  ]
+ },
+ "Feedback & Assessment": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "grading",
+   "graded",
+   "assessment",
+   "assessments",
+   "assignments",
+   "assignment",
+   "student work",
+   "feedback",
+   "evaluating",
+   "משוב",
+   "הערכת",
+   "הערכה",
+   "דירוג",
+   "בדיקת עבודות"
+  ]
+ },
+ "Customer Support": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "customer support",
+   "customer service",
+   "client support",
+   "enterprise clients",
+   "enterprise client",
+   "customers",
+   "clients",
+   "שירות לקוחות",
+   "לקוחות"
+  ]
+ },
+ "Automation": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "automation",
+   "automate",
+   "automated",
+   "automates",
+   "automating",
+   "automatic",
+   "scripting",
+   "scripts",
+   "אוטומציה",
+   "אוטומטי",
+   "אוטומטיים",
+   "אוטומטיות"
+  ]
+ },
+ "Integration": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "integration",
+   "integrations",
+   "integrating",
+   "integrated",
+   "system integration",
+   "אינטגרציה",
+   "אינטגרציות",
+   "ממשקים"
+  ]
+ },
+ "Implementation": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "implementation specialist",
+   "system implementation",
+   "implementer",
+   "הטמעה",
+   "הטמעת",
+   "מטמיע"
+  ]
+ },
+ "IT Asset Management": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "asset management",
+   "IT equipment",
+   "hardware assets",
+   "inventory",
+   "cataloged",
+   "cataloging"
+  ]
+ },
+ "Software Updates": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "software updates",
+   "software update",
+   "update deployment",
+   "updates",
+   "עדכוני תוכנה"
+  ]
+ },
+ "Process Improvement": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "process improvement",
+   "workflow optimization",
+   "streamlined",
+   "streamline",
+   "streamlining",
+   "workflows",
+   "efficiency",
+   "business process",
+   "process analysis",
+   "שיפור תהליכים",
+   "ייעול"
+  ]
+ },
+ "Product Development": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "product development",
+   "product roadmap",
+   "product roadmaps",
+   "business requirements",
+   "product requirements"
+  ]
+ },
+ "Full-Stack Development": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "full-stack",
+   "full stack",
+   "fullstack",
+   "פולסטאק",
+   "פול סטאק"
+  ]
+ },
+ "Web Development": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "web development",
+   "web developer",
+   "web applications",
+   "web application",
+   "websites",
+   "website",
+   "web app",
+   "web apps",
+   "web",
+   "פיתוח אתרים"
+  ]
+ },
+ "Game Development": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "game development",
+   "game developer",
+   "games",
+   "game",
+   "gaming",
+   "פיתוח משחקים"
+  ]
+ },
+ "Information Systems": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "information systems",
+   "information system",
+   "מערכות מידע",
+   "מערכת מידע"
+  ]
+ },
+ "Enterprise Systems": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "enterprise systems",
+   "enterprise software",
+   "enterprise system",
+   "enterprise platforms"
+  ]
+ },
+ "SaaS": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "SaaS"
+  ]
+ },
+ "IT Service Management": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "IT Service Management",
+   "ITSM",
+   "ITIL",
+   "service management"
+  ]
+ },
+ "Reporting": {
+  "category": "Duties & Domains",
+  "aliases": [
+   "reports",
+   "reporting",
+   "report generation",
+   "דוחות"
+  ]
+ },
+ "Problem Solving": {
+  "category": "Soft Skills",
+  "aliases": [
+   "problem-solving",
+   "problem solving",
+   "problem solver",
+   "solving complex",
+   "פתרון בעיות"
+  ]
+ },
+ "Analytical Skills": {
+  "category": "Soft Skills",
+  "aliases": [
+   "analytical",
+   "analytical skills",
+   "logical thinking",
+   "critical thinking",
+   "חשיבה לוגית",
+   "חשיבה אנליטית",
+   "כישורים אנליטיים"
+  ]
+ },
+ "Self-Learning": {
+  "category": "Soft Skills",
+  "aliases": [
+   "self-learning",
+   "self learning",
+   "self-learner",
+   "quick learner",
+   "fast learner",
+   "eager to learn",
+   "continuous learning",
+   "quick adaptation",
+   "learn new technologies",
+   "למידה עצמית"
+  ]
+ },
+ "Ownership": {
+  "category": "Soft Skills",
+  "aliases": [
+   "ownership",
+   "sense of ownership",
+   "ownership mindset",
+   "ownership mentality",
+   "accountability"
+  ]
+ },
+ "Attention to Detail": {
+  "category": "Soft Skills",
+  "aliases": [
+   "attention to detail",
+   "detail-oriented",
+   "detail oriented",
+   "meticulous"
+  ]
+ },
+ "Communication Skills": {
+  "category": "Soft Skills",
+  "aliases": [
+   "communication skills",
+   "interpersonal",
+   "written communication",
+   "verbal communication"
+  ]
+ },
+ "Teamwork & Collaboration": {
+  "category": "Soft Skills",
+  "aliases": [
+   "teamwork",
+   "team collaboration",
+   "collaboration",
+   "collaborated",
+   "collaborating",
+   "collaborate",
+   "cross-functional",
+   "cross-team",
+   "coordination",
+   "coordinated",
+   "coordinating",
+   "diverse teams",
+   "team player",
+   "שיתוף פעולה",
+   "תיאום",
+   "עבודת צוות",
+   "עבודה בצוות",
+   "עבודה מול מפתחים",
+   "צוותים מגוונים"
+  ]
+ },
+ "Persistence & Resilience": {
+  "category": "Soft Skills",
+  "aliases": [
+   "persistence",
+   "persistent",
+   "resilience",
+   "resilient",
+   "perseverance",
+   "determined",
+   "התמדה",
+   "חוסן"
+  ]
+ },
+ "Planning & Prioritization": {
+  "category": "Soft Skills",
+  "aliases": [
+   "prioritization",
+   "prioritize",
+   "prioritizing",
+   "time management",
+   "planning",
+   "תיעדוף"
+  ]
+ },
+ "Working Under Pressure": {
+  "category": "Soft Skills",
+  "aliases": [
+   "under pressure",
+   "fast-paced",
+   "fast paced",
+   "tight deadlines",
+   "deadlines",
+   "תחת לחץ"
+  ]
+ },
+ "Leadership": {
+  "category": "Soft Skills",
+  "aliases": [
+   "leadership",
+   "team lead",
+   "team leader"
+  ]
+ },
+ "Entrepreneurship": {
+  "category": "Soft Skills",
+  "aliases": [
+   "entrepreneurship",
+   "entrepreneurial",
+   "initiative",
+   "יזמות"
+  ]
+ },
+ "Adaptability": {
+  "category": "Soft Skills",
+  "aliases": [
+   "adaptability",
+   "adaptable",
+   "flexible thinking"
+  ]
+ },
+ "Motivation": {
+  "category": "Soft Skills",
+  "aliases": [
+   "motivated",
+   "highly motivated",
+   "motivation",
+   "passionate",
+   "מוטיבציה"
+  ]
+ }
+}

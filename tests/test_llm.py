@@ -1,0 +1,164 @@
+from collections import Counter
+
+import pytest
+
+from tests.fake_llm import FakeClient
+from tools.llm import JsonlCache, LLMUnavailable, call_json, curate_keywords, make_client
+
+
+def test_cache_roundtrip_and_append_only(tmp_path):
+    path = tmp_path / "c.jsonl"
+    c = JsonlCache(path)
+    assert c.get("k1") is None
+    c.put("k1", {"v": 1})
+    c.put("k1", {"v": 2})
+    assert c.get("k1") == {"v": 2}
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+    assert JsonlCache(path).get("k1") == {"v": 2}
+
+
+def test_make_client_without_env_raises(monkeypatch):
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    with pytest.raises(LLMUnavailable):
+        make_client()
+
+
+def test_call_json_sends_model_effort_schema_and_cache_control():
+    client = FakeClient([{"ok": True}])
+    data, usage = call_json(client, system="SYS", user="USR", schema={"type": "object"})
+    assert data == {"ok": True} and usage["input_tokens"] == 100
+    kw = client.calls[0]
+    assert kw["model"] == "anthropic.claude-opus-5-5"
+    assert kw["output_config"]["effort"] == "medium"
+    assert kw["output_config"]["format"] == {"type": "json_schema", "schema": {"type": "object"}}
+    assert kw["cache_control"] == {"type": "ephemeral"}
+    assert "temperature" not in kw
+
+
+def test_curate_keywords_with_fake_client(tmp_path):
+    reply = {"keywords": [
+        {"name": "PostgreSQL", "category": "Databases", "aliases": ["PostgreSQL", "Postgres"], "tokens": ["Postgres", "PostgreSQL"]},
+        {"name": "Technical Support", "category": "Duties & Domains", "aliases": ["technical support", "תמיכה טכנית"], "tokens": []},
+    ], "noise": ["AWS (EC2"]}
+    client = FakeClient([reply])
+    draft, unmapped = curate_keywords(client, Counter({"Postgres": 5, "PostgreSQL": 3, "AWS (EC2": 2, "Docker": 9}),
+                                      ["Technical Support"], JsonlCache(tmp_path / "c.jsonl"))
+    assert draft["PostgreSQL"]["aliases"] == ["PostgreSQL", "Postgres"]
+    assert draft["Technical Support"]["category"] == "Duties & Domains"
+    assert unmapped == ["Docker"]
+    again, _ = curate_keywords(FakeClient([]), Counter({"Postgres": 5, "PostgreSQL": 3, "AWS (EC2": 2, "Docker": 9}),
+                               ["Technical Support"], JsonlCache(tmp_path / "c.jsonl"))
+    assert again == draft  # served from the cache, no API call
+
+
+# ---------------------------------------------------------------- classification (Task 6)
+import json as _json
+import re as _re
+
+import anthropic
+import httpx2 as httpx
+
+from tests.profile_fixture import mini_profile
+from tools.keywords import Keyword
+from tools.llm import classify_parts, estimate
+from tools.parts import Row
+
+KWS = [Keyword("Documentation", "Duties & Domains", _re.compile("(?i)document")),
+       Keyword("Linux", "Systems & Networking", _re.compile("Linux"))]
+
+
+def _row(pid, text, entity="dell", section="exp_bullet"):
+    return Row(pid, section, entity, "", "", text, "en", 1, ["a.docx"], ["qa"], "2026-08-01", "2026-08-01", norm=text.lower())
+
+
+def _ok(**over):
+    def reply(kwargs):
+        items = _json.loads(kwargs["messages"][0]["content"])
+        return {"results": [{"id": i["id"], "facts": ["dell.docs"], "keywords": ["Documentation"], "problem": "none",
+                             "claim": "documentation", "note": "", **over} for i in items]}
+    return reply
+
+
+def _sent_ids(call):
+    return [i["id"] for i in _json.loads(call["messages"][0]["content"])]
+
+
+def test_classify_uses_cache_and_sends_only_uncached(tmp_path):
+    cache = JsonlCache(tmp_path / "c.jsonl")
+    r1, r2 = _row("EXB-dell-1", "Documented known issues"), _row("EXB-dell-2", "Wrote solution guides")
+    v, complete = classify_parts([r1], mini_profile(), KWS, FakeClient([_ok()]), cache, concurrency=1)
+    assert complete and v["EXB-dell-1"].facts == ["dell.docs"]
+    client = FakeClient([_ok()])
+    v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert complete and set(v) == {"EXB-dell-1", "EXB-dell-2"}
+    assert [_sent_ids(c) for c in client.calls] == [["EXB-dell-2"]]
+
+
+def test_classify_without_client_returns_cached_only(tmp_path):
+    v, complete = classify_parts([_row("EXB-dell-1", "x")], mini_profile(), KWS, None, JsonlCache(tmp_path / "c.jsonl"))
+    assert v == {} and complete is True
+
+
+def test_classify_validates_missing_and_extra_ids(tmp_path):
+    r1, r2 = _row("EXB-dell-1", "a"), _row("EXB-dell-2", "b")
+    first = {"results": [{"id": "EXB-dell-1", "facts": [], "keywords": [], "problem": "none", "claim": "a", "note": ""},
+                         {"id": "BOGUS", "facts": [], "keywords": [], "problem": "none", "claim": "x", "note": ""}]}
+    client = FakeClient([first, _ok()])
+    v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert set(v) == {"EXB-dell-1", "EXB-dell-2"} and complete
+    assert [_sent_ids(c) for c in client.calls] == [["EXB-dell-1", "EXB-dell-2"], ["EXB-dell-2"]]
+
+
+def test_unknown_fact_ids_and_keywords_dropped(tmp_path):
+    client = FakeClient([_ok(facts=["dell.docs", "bogus.fact"], keywords=["Documentation", "NotAKeyword"])])
+    v, _ = classify_parts([_row("EXB-dell-1", "a")], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert v["EXB-dell-1"].facts == ["dell.docs"] and v["EXB-dell-1"].keywords == ["Documentation"]
+
+
+def test_truncated_or_refused_batch_is_split_then_unreviewed(tmp_path):
+    r1, r2 = _row("EXB-dell-1", "a"), _row("EXB-dell-2", "b")
+    client = FakeClient([({"results": []}, "max_tokens"), _ok(), ({"results": []}, "refusal")])
+    v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert set(v) == {"EXB-dell-1"} and complete
+    assert [_sent_ids(c) for c in client.calls] == [["EXB-dell-1", "EXB-dell-2"], ["EXB-dell-1"], ["EXB-dell-2"]]
+
+
+def test_auth_error_midrun_keeps_finished_batches(tmp_path):
+    r1, r2 = _row("EXB-dell-1", "a"), _row("EXB-dell-2", "b")
+    auth = anthropic.AuthenticationError(message="expired", body=None,
+                                         response=httpx.Response(401, request=httpx.Request("POST", "https://x")))
+    client = FakeClient([_ok(), auth])
+    v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"),
+                                 batch_size=1, concurrency=1)
+    assert set(v) == {"EXB-dell-1"} and complete is False
+    again, _ = classify_parts([r1], mini_profile(), KWS, None, JsonlCache(tmp_path / "c.jsonl"))
+    assert set(again) == {"EXB-dell-1"}
+
+
+def test_estimate_counts_uncached(tmp_path):
+    rows = [_row(f"EXB-dell-{i}", f"text {i}") for i in range(5)]
+    est = estimate(rows, mini_profile(), KWS, JsonlCache(tmp_path / "c.jsonl"), batch_size=2)
+    assert (est["uncached"], est["batches"]) == (5, 3)
+    assert est["usd"] > 0
+
+
+def test_malformed_reply_is_split_then_unreviewed(tmp_path):
+    from tests.fake_llm import Raw
+    r1, r2 = _row("EXB-dell-1", "a"), _row("EXB-dell-2", "b")
+    client = FakeClient([Raw("I cannot answer that"), Raw("{not json"), _ok()])
+    v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"), concurrency=1)
+    assert set(v) == {"EXB-dell-2"} and complete is True
+
+
+def test_load_env_file_fills_missing_without_overriding(tmp_path, monkeypatch):
+    from tools.llm import load_env_file
+    env = tmp_path / ".env"
+    env.write_text('# comment\nexport AWS_REGION="eu-north-1"\nAWS_BEARER_TOKEN_BEDROCK=abc=def\n\nBAD LINE\n', encoding="utf-8")
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "already-set")
+    assert load_env_file(env) == ["AWS_REGION"]
+    import os
+    assert os.environ["AWS_REGION"] == "eu-north-1"
+    assert os.environ["AWS_BEARER_TOKEN_BEDROCK"] == "already-set"
+    assert load_env_file(tmp_path / "missing.env") == []
