@@ -1,4 +1,4 @@
-"""LLM clients (Gemini, Groq, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
+"""LLM clients (Gemini, Groq, NVIDIA, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
 from __future__ import annotations
 
 import hashlib
@@ -173,18 +173,34 @@ def _retry_wait(message: str, headers) -> float:
         return 10.0
 
 
+def _error_reason(full: str) -> str:
+    """The human-readable message from an OpenAI-style ({"error": {"message"}}) or NVIDIA-style ({"detail"}) error."""
+    try:
+        data = json.loads(full)
+    except ValueError:
+        data = None
+    if isinstance(data, dict):
+        err = data.get("error")
+        msg = err.get("message") if isinstance(err, dict) else err or data.get("detail") or data.get("title")
+        if msg:
+            full = str(msg)
+    return re.sub(r"\s+", " ", full)[:300]
+
+
 class GroqClient:
     """Minimal Groq (OpenAI-compatible) chat-completions client, stdlib only, with strict JSON-schema output.
 
     Requests alternate between `models` (each has its own per-minute limit); a model whose daily limit is reached is
-    dropped for the rest of the run."""
+    dropped for the rest of the run. Subclasses point it at another OpenAI-compatible endpoint (see NvidiaClient)."""
 
+    NAME = "Groq"
     URL = "https://api.groq.com/openai/v1/chat/completions"
+    DEFAULT_MODELS = GROQ_MODELS
 
     def __init__(self, api_key: str, models: list[str] | None = None, timeout: int = 300, max_retries: int = 5,
                  opener=None, sleep=time.sleep, max_completion_tokens: int = 6000, max_waits: int = 30):
         self.api_key, self.timeout, self.max_retries, self.max_waits = api_key, timeout, max_retries, max_waits
-        self.models = list(models or GROQ_MODELS)
+        self.models = list(models or self.DEFAULT_MODELS)
         self.max_completion_tokens = max_completion_tokens
         self.opener = opener or urllib.request.urlopen
         self.sleep = sleep
@@ -200,7 +216,7 @@ class GroqClient:
         with self._lock:
             alive = [m for m in self.models if m not in self._exhausted]
             if not alive:
-                raise _DailyQuota("every Groq model has reached its daily limit")
+                raise _DailyQuota(f"every {self.NAME} model has reached its daily limit")
             model = alive[self._next % len(alive)]
             self._next += 1
             return model
@@ -223,38 +239,44 @@ class GroqClient:
                         raise _DailyQuota(f"{body['model']}: daily limit reached") from None
                     waits += 1
                     if waits > self.max_waits:
-                        raise LLMRequestError(f"Groq HTTP 429 after {self.max_waits} waits: {detail}") from None
+                        raise LLMRequestError(f"{self.NAME} HTTP 429 after {self.max_waits} waits: {detail}") from None
                     wait = _retry_wait(full, e.headers) + 0.5
                     if wait > 60:
-                        reason = re.sub(r"\s+", " ", json.loads(full).get("error", {}).get("message", full)
-                                        if full.startswith("{") else full)[:300]
-                        print(f"Groq {body['model']}: waiting {wait:.0f}s: {reason}", file=sys.stderr, flush=True)
+                        print(f"{self.NAME} {body['model']}: waiting {wait:.0f}s: {_error_reason(full)}",
+                              file=sys.stderr, flush=True)
                     self.sleep(wait)
                     continue
                 if e.code == 400 and "json_validate_failed" in full:
-                    raise LLMMalformed(f"Groq reply failed schema validation: {detail}") from None
+                    raise LLMMalformed(f"{self.NAME} reply failed schema validation: {detail}") from None
                 if e.code == 413:
                     raise LLMTruncated(f"request too large for the per-minute limit: {detail}") from None
                 if e.code in (401, 403, 404):
-                    raise LLMStop(f"Groq HTTP {e.code}: {detail}") from None
+                    raise LLMStop(f"{self.NAME} HTTP {e.code}: {detail}") from None
                 if e.code < 500 or attempts >= self.max_retries:
-                    raise LLMRequestError(f"Groq HTTP {e.code}: {detail}") from None
+                    raise LLMRequestError(f"{self.NAME} HTTP {e.code}: {detail}") from None
             except (urllib.error.URLError, TimeoutError) as e:
                 if attempts >= self.max_retries:
-                    raise LLMRequestError(f"Groq connection failed: {e}") from None
+                    raise LLMRequestError(f"{self.NAME} connection failed: {e}") from None
             attempts += 1
             self.sleep(min(60, 2 ** attempts))
+
+    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
+        body = {"model": model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_schema",
+                                    "json_schema": {"name": "reply", "schema": schema, "strict": True}},
+                "max_completion_tokens": self.max_completion_tokens}
+        if model.startswith("openai/gpt-oss"):
+            body["reasoning_effort"] = "medium"
+        return body
+
+    def _reply_text(self, message: dict) -> str:
+        return message.get("content") or ""
 
     def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
         while True:
             model = self._pick()
-            body = {"model": model,
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    "response_format": {"type": "json_schema",
-                                        "json_schema": {"name": "reply", "schema": schema, "strict": True}},
-                    "max_completion_tokens": self.max_completion_tokens}
-            if model.startswith("openai/gpt-oss"):
-                body["reasoning_effort"] = "medium"
+            body = self._body(model, system, user, schema)
             try:
                 data = self._post(body)
                 break
@@ -264,7 +286,7 @@ class GroqClient:
         choice = (data.get("choices") or [{}])[0]
         if choice.get("finish_reason") == "length":
             raise LLMTruncated("reply hit max_completion_tokens")
-        text = (choice.get("message") or {}).get("content") or ""
+        text = self._reply_text(choice.get("message") or {})
         if not text.strip():
             raise LLMRefused(choice.get("finish_reason") or "empty reply")
         meta = data.get("usage", {})
@@ -276,6 +298,45 @@ class GroqClient:
             return json.loads(text), usage
         except ValueError as e:
             raise LLMMalformed(f"reply was not valid JSON: {e}") from e
+
+
+NVIDIA_MODELS = ["nvidia/nemotron-3.5-bolt-e4b"]  # NVIDIA API catalog (build.nvidia.com); free trial credits
+
+
+class NvidiaClient(GroqClient):
+    """NVIDIA API catalog (integrate.api.nvidia.com, OpenAI-compatible) client for Nemotron models.
+
+    Uses the sampling from NVIDIA's sample request (temperature 1, top_p 0.95, seed 42) and the reasoning mode. The reasoning
+    arrives in a separate `reasoning_content` field (or, on some deployments, a leading <think> block in the content)
+    and is dropped; only the final answer is parsed as JSON. The schema is also stated in the system prompt, because
+    small models follow guided decoding less reliably than the hosted frontier models."""
+
+    NAME = "NVIDIA"
+    URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+    DEFAULT_MODELS = NVIDIA_MODELS
+
+    def __init__(self, api_key: str, models: list[str] | None = None, *, thinking: bool = True, seed: int | None = 42,
+                 max_completion_tokens: int = 16384, **kw):
+        super().__init__(api_key, models, max_completion_tokens=max_completion_tokens, **kw)
+        self.thinking, self.seed = thinking, seed
+
+    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
+        system = (f"{system}\n\nReply with one JSON object only (no prose, no code fences) that matches this JSON "
+                  f"schema:\n{json.dumps(schema, ensure_ascii=False)}")
+        body = {"model": model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "response_format": {"type": "json_schema",
+                                    "json_schema": {"name": "reply", "schema": schema, "strict": True}},
+                "temperature": 1, "top_p": 0.95, "max_tokens": self.max_completion_tokens, "stream": False,
+                "chat_template_kwargs": {"enable_thinking": self.thinking}}
+        if self.seed is not None:
+            body["seed"] = self.seed
+        return body
+
+    def _reply_text(self, message: dict) -> str:
+        text = re.sub(r"^\s*<think>.*?</think>", "", message.get("content") or "", flags=re.S).strip()
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, flags=re.S)
+        return fenced.group(1) if fenced else text
 
 
 def client_model(client) -> str:
@@ -305,7 +366,16 @@ def groq_models() -> list[str]:
     return [m.strip() for m in os.environ.get("GROQ_MODELS", "").split(",") if m.strip()] or list(GROQ_MODELS)
 
 
+def nvidia_models() -> list[str]:
+    return [m.strip() for m in os.environ.get("NVIDIA_MODELS", "").split(",") if m.strip()] or list(NVIDIA_MODELS)
+
+
 def make_client(provider: str = "bedrock"):
+    if provider == "nvidia":
+        if not os.environ.get("NVIDIA_API_KEY"):
+            raise LLMUnavailable("NVIDIA is not configured: set NVIDIA_API_KEY (e.g. in the project's .env file).")
+        thinking = os.environ.get("NVIDIA_THINKING", "1").strip().lower() not in ("0", "false", "no", "off")
+        return NvidiaClient(api_key=os.environ["NVIDIA_API_KEY"], models=nvidia_models(), thinking=thinking)
     if provider == "groq":
         if not os.environ.get("GROQ_API_KEY"):
             raise LLMUnavailable("Groq is not configured: set GROQ_API_KEY (e.g. in the project's .env file).")
@@ -597,6 +667,7 @@ PRICES = {  # USD per million tokens; approximate list prices — check the prov
     "anthropic.claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
     "gemini": {"input": 2.00, "output": 12.00, "cache_read": 0.20, "cache_write": 2.00},
     "groq-free": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    "nvidia-free": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},  # API-catalog trial credits
 }
 _STOP_ERRORS = (LLMUnavailable, LLMStop, anthropic.AuthenticationError, anthropic.PermissionDeniedError,
                 anthropic.NotFoundError)
@@ -605,6 +676,8 @@ _STOP_ERRORS = (LLMUnavailable, LLMStop, anthropic.AuthenticationError, anthropi
 def prices_for(model: str) -> dict:
     if model in GROQ_MODELS or model.startswith(("openai/", "qwen/")):
         return PRICES["groq-free"]
+    if model in NVIDIA_MODELS or model.startswith("nvidia/"):
+        return PRICES["nvidia-free"]
     return PRICES["gemini"] if model.startswith("gemini") else PRICES.get(model, PRICES["anthropic.claude-opus-5-5"])
 
 

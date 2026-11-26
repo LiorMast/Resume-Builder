@@ -21,7 +21,7 @@ import os  # noqa: E402
 from tools.extract import load_sources, split_sections  # noqa: E402
 from tools.keywords import build_keyword_index, coverage, load_keywords, skill_token_stats, tag_keywords  # noqa: E402
 from tools.llm import (GEMINI_FREE_MODELS, GEMINI_MODEL, MODEL, JsonlCache, LLMUnavailable, classify_parts, estimate,  # noqa: E402
-                       groq_models, load_env_file, make_client, spend_usd)  # noqa: E402
+                       groq_models, load_env_file, make_client, nvidia_models, spend_usd)  # noqa: E402
 from tools.library import CSV_COLUMNS, GUI_NOTE, apply_custom, custom_status, load_custom  # noqa: E402
 from tools.library import cell as _cell  # noqa: E402
 from tools.parts import Row, extract_parts, merge_parts  # noqa: E402
@@ -59,7 +59,7 @@ def _parse_args(argv):
     ap.add_argument("--estimate", action="store_true", help="print the projected LLM cost and stop")
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=40, help="parts per LLM request")
-    ap.add_argument("--provider", choices=("gemini", "groq", "bedrock"), default="gemini",
+    ap.add_argument("--provider", choices=("gemini", "groq", "nvidia", "bedrock"), default="gemini",
                     help="LLM backend for --llm")
     ap.add_argument("--reverse", action="store_true",
                     help="send batches from the end of the queue (run a second provider alongside without overlap)")
@@ -113,8 +113,9 @@ def main(argv=None) -> int:
         so = json.loads(so_path.read_text(encoding="utf-8")) if so_path.exists() else {"guards": [], "overrides": {}}
         kw_list = keywords or []
         load_env_file(args.env_file)
-        model = {"gemini": os.environ.get("GEMINI_MODEL", GEMINI_MODEL), "groq": groq_models()[0]}.get(args.provider, MODEL)
-        accept = [*GEMINI_FREE_MODELS, *groq_models()]  # verdicts from any of the free models count
+        model = {"gemini": os.environ.get("GEMINI_MODEL", GEMINI_MODEL), "groq": groq_models()[0],
+                 "nvidia": nvidia_models()[0]}.get(args.provider, MODEL)
+        accept = [*GEMINI_FREE_MODELS, *groq_models(), *nvidia_models()]  # verdicts from any of the free models count
         if args.estimate:
             est = estimate(rows, profile, kw_list, cache, batch_size=args.batch_size, model=model, accept_models=accept)
             print(f"LLM estimate ({model}): {est['uncached']} uncached parts in {est['batches']} batches; "

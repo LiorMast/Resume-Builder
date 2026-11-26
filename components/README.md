@@ -34,11 +34,14 @@ which the GUI writes.
 |---|---|
 | `--provider gemini` (default) | Google Gemini REST API; needs `GEMINI_API_KEY` |
 | `--provider groq` | Groq (OpenAI-compatible) API; needs `GROQ_API_KEY`. Free tier: 8K tokens/min and a daily token cap per model, so use `--batch-size 6` |
+| `--provider nvidia` | NVIDIA API catalog (build.nvidia.com, OpenAI-compatible); needs `NVIDIA_API_KEY`. Default model `nvidia/nemotron-3.5-bolt-e4b` with reasoning on; trial credits are rate-limited, so keep `--concurrency` low |
 | `--provider bedrock` | Claude on Amazon Bedrock; needs `AWS_BEARER_TOKEN_BEDROCK` (short-term key, ≤12 h) and `AWS_REGION` |
 | `--batch-size N` | Parts per request (default 40). On the Gemini free tier use ~120: quota is counted per request |
 | `--concurrency N` | Parallel requests (default 4; use 1–2 on the free tier) |
 | `GEMINI_MODELS` | Comma-separated models to try in order. When one hits its daily quota or stays overloaded (HTTP 503), the run moves to the next. Default: `GEMINI_MODEL` (gemini-3.5-flash), then the other free Flash models |
 | `GROQ_MODELS` | Comma-separated Groq models; requests alternate between them, and one that reaches its daily limit is dropped. Default: `openai/gpt-oss-120b,openai/gpt-oss-20b` (qwen models ignore the JSON schema) |
+| `NVIDIA_MODELS` | Comma-separated NVIDIA models, rotated like `GROQ_MODELS`. Default: `nvidia/nemotron-3.5-bolt-e4b` |
+| `NVIDIA_THINKING` | `0` turns off Nemotron's reasoning mode (faster, fewer tokens). Default: on |
 | `--reverse` | Send batches from the end of the queue, so a second provider can run alongside the first without overlap |
 | `GEMINI_MIN_INTERVAL` | Minimum seconds between request starts (free-tier pacing, e.g. `7`) |
 

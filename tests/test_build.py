@@ -126,6 +126,12 @@ def test_main_groq_without_key_exits_2(tmp_path, capsys):
     assert "GROQ_API_KEY" in capsys.readouterr().out
 
 
+def test_main_nvidia_without_key_exits_2(tmp_path, capsys):
+    args, _ = _status_fixture(tmp_path)
+    assert main(args + ["--llm", "--provider", "nvidia"]) == 2
+    assert "NVIDIA_API_KEY" in capsys.readouterr().out
+
+
 def test_main_accepts_verdicts_cached_by_a_groq_model(tmp_path):
     from tools.extract import load_sources
     from tests.profile_fixture import mini_profile

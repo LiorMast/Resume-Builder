@@ -226,7 +226,7 @@ def page_generate() -> None:
         s1, s2, s3 = st.columns([3, 2, 2], vertical_alignment="bottom")
         s1.markdown("#### Summary")
         with s2:
-            provider = keep("provider", ui.select("LLM provider", ["gemini", "groq", "bedrock"],
+            provider = keep("provider", ui.select("LLM provider", ["gemini", "groq", "nvidia", "bedrock"],
                                                   value=initial("provider", "gemini"), key="provider"))
         with s3:
             write = ui.button("Write with LLM", variant="outline", key="llm_write", width="stretch",

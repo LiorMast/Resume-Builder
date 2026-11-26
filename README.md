@@ -24,7 +24,7 @@ out. The tests that need the profile are skipped when it is absent.
 ```bash
 python3.12 -m venv .venv
 .venv/bin/pip install -r tools/requirements.txt
-cp .env.example .env        # then add a GEMINI_API_KEY and/or GROQ_API_KEY
+cp .env.example .env        # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
 .venv/bin/python -m pytest -q   # never touches the network
 ```
 
