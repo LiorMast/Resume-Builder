@@ -75,3 +75,65 @@ def test_write_summary_uses_verified_facts_only_and_caches(tmp_path):
     assert "Patched Linux servers." in user and "Worked with SAP." not in user and "Test Person" not in user
     assert write_summary(client, _profile(), ["Linux"], cache) == ("Tailored summary.", {})  # cached, no 2nd call
     assert len(client.calls) == 1
+
+
+# ---------------------------------------------------------------- editing
+from tools.generate import SUMMARY_SLOT, alternatives, apply_edits, resume_slots  # noqa: E402
+
+OTHER = _row("EXB-9", "Configured Linux and SQL servers for students.", entity="ruppin_ta", kws=["Linux", "SQL"])
+
+
+def test_entries_and_slots_carry_entity():
+    r = generate_resume("Linux admin", _profile(), ROWS, KWS)
+    job = r["sections"][0]["entries"][0]
+    assert job["entity"] == "dell"
+    slots = resume_slots(r)
+    assert slots[0]["slot"] == SUMMARY_SLOT and slots[1]["slot"] == "dell|part:EXB-1"
+    assert all(s["entity"] == "dell" for s in slots[1:])
+
+
+def test_apply_edits_swaps_bullet_and_summary_and_rescores():
+    r = generate_resume("Linux and SQL", _profile(), ROWS, KWS)
+    assert "SQL" in r["gaps"]
+    edits = {"dell|part:EXB-1": {"label": "Ops", "text": "Ran SQL backups on Linux.", "source": "edited",
+                                 "status": "edited"},
+             SUMMARY_SLOT: {"text": "New summary.", "source": "llm", "status": "llm"},
+             "dell|part:GONE": {"text": "ignored", "source": "edited", "status": "edited"}}
+    apply_edits(r, edits, KWS)
+    b = r["sections"][0]["entries"][0]["bullets"][0]
+    assert (b["label"], b["text"], b["status"], b["slot"]) == ("Ops", "Ran SQL backups on Linux.", "edited",
+                                                                "dell|part:EXB-1")
+    assert b["matched"] == ["Linux", "SQL"] and "SQL" not in r["gaps"]
+    assert r["summary"]["text"] == "New summary." and r["summary"]["status"] == "llm"
+    assert "*[edited]*" in to_markdown(r, mark_unverified=True) and "[edited]" not in to_markdown(r)
+
+
+def test_apply_edits_does_not_repeat_a_swapped_in_part():
+    r = generate_resume("Linux admin", _profile(), ROWS, KWS)
+    bullets = r["sections"][0]["entries"][0]["bullets"]
+    second = bullets[1]
+    apply_edits(r, {bullets[0]["slot"]: {"text": second["text"], "source": second["source"],
+                                         "status": "verified"}}, KWS)
+    sources = [b["source"] for b in r["sections"][0]["entries"][0]["bullets"]]
+    assert sources.count(second["source"]) == 1 and len(sources) == len(bullets) - 1
+
+
+def test_alternatives_same_entity_first_and_skip_used():
+    r = generate_resume("Linux SQL", _profile(), ROWS + [OTHER], KWS)
+    slot = r["sections"][0]["entries"][0]["bullets"][0]["slot"]
+    same, other = alternatives(r, slot, ROWS + [OTHER], _profile(), KWS, statuses={"verified", "unreviewed"})
+    used = {s["item"]["source"] for s in resume_slots(r)}
+    assert same and not used & {a["source"] for a in same + other}
+    assert all(a["entity"] == "dell" for a in same)
+    assert [a["source"] for a in other] == ["part:EXB-9"] and other[0]["matched"] == ["Linux", "SQL"]
+    # embellished parts are never offered unless their status is allowed
+    assert "part:EXB-3" not in {a["source"] for a in same}
+    assert [len(a["matched"]) for a in same] == sorted((len(a["matched"]) for a in same), reverse=True)
+
+
+def test_alternatives_for_summary():
+    summary_row = _row("SUM-1", "Linux support engineer.", section="summary", entity="", kws=["Linux"])
+    r = generate_resume("Linux", _profile(), ROWS + [summary_row], KWS)
+    assert r["summary"]["source"] == "part:SUM-1"
+    same, other = alternatives(r, SUMMARY_SLOT, ROWS + [summary_row], _profile(), KWS)
+    assert [a["source"] for a in same] == ["profile:basics.summary"] and other == []

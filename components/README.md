@@ -12,9 +12,11 @@ parts by keyword and use only rows whose `status` is `verified`, unless Lior say
 | `keyword_index.csv` | generated | One row per keyword: how many parts and resumes use it, and the best verified parts |
 | `keywords.json` | curated | Keyword dictionary: canonical name → category, English/Hebrew aliases, optional regex |
 | `status_overrides.json` | curated | Deterministic guards and manual per-part corrections |
+| `custom_parts.json` | curated (written by the GUI) | Parts added or replaced from the resume preview: `added` parts are merged into every build (a status chosen when saving wins over the fact-check), `retired` part ids are dropped |
 | `llm_cache.jsonl` | generated, append-only | Every LLM verdict ever made; lets re-runs work offline and for free |
 
-Generated files are rewritten on every run. Curated files are only ever edited by hand.
+Generated files are rewritten on every run. Curated files are edited by hand, except `custom_parts.json`,
+which the GUI writes.
 
 ## Rebuilding
 

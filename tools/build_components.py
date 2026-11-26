@@ -22,23 +22,15 @@ from tools.extract import load_sources, split_sections  # noqa: E402
 from tools.keywords import build_keyword_index, coverage, load_keywords, skill_token_stats, tag_keywords  # noqa: E402
 from tools.llm import (GEMINI_FREE_MODELS, GEMINI_MODEL, MODEL, JsonlCache, LLMUnavailable, classify_parts, estimate,  # noqa: E402
                        groq_models, load_env_file, make_client, spend_usd)  # noqa: E402
+from tools.library import CSV_COLUMNS, GUI_NOTE, apply_custom, custom_status, load_custom  # noqa: E402
+from tools.library import cell as _cell  # noqa: E402
 from tools.parts import Row, extract_parts, merge_parts  # noqa: E402
 from tools.status import compute_status  # noqa: E402
 
 STATUS_ORDER = ("verified", "unconfirmed", "embellished", "unsupported", "incorrect", "unreviewed")
 
-CSV_COLUMNS = ["part_id", "section", "entity", "group_heading", "label", "text", "lang", "keywords", "status",
-               "status_note", "profile_facts", "claim_group", "uses", "tracks", "first_seen", "last_seen", "sources"]
-
-
 INDEX_COLUMNS = ["keyword", "category", "aliases", "profile_tier", "n_parts", "n_verified", "n_resumes", "sections",
                  "verified_part_ids"]
-
-
-def _cell(value) -> str:
-    if isinstance(value, (list, tuple)):
-        return "; ".join(str(v) for v in value)
-    return str(value)
 
 
 def write_csv(rows: list[Row], path) -> None:
@@ -96,8 +88,10 @@ def main(argv=None) -> int:
     args = _parse_args(argv)
     docs, skipped = load_sources(args.root)
     parts = [p for d in docs for p in extract_parts(d)]
-    rows = merge_parts(parts)
     out = Path(args.out)
+    custom = load_custom(out / "custom_parts.json")
+    rows = apply_custom(merge_parts(parts), custom)
+    chosen = custom_status(custom)
     profile_path = Path(args.profile)
     profile = json.loads(profile_path.read_text(encoding="utf-8")) if profile_path.exists() else None
     notes = []
@@ -141,9 +135,14 @@ def main(argv=None) -> int:
             v = verdicts.get(r.part_id)
             if v:
                 r.keywords = tuple(sorted(set(r.keywords) | set(v.keywords)))
+            saved = (r.profile_facts, r.claim_group)
             r.status, r.status_note, facts, r.claim_group = compute_status(
                 r, v, profile, so.get("guards", []), so.get("overrides", {}))
             r.profile_facts = tuple(facts)
+            if r.part_id in chosen:  # added in the GUI with a chosen status: that choice wins
+                r.status, r.status_note = chosen[r.part_id]["status"], GUI_NOTE
+            if not r.profile_facts and not r.claim_group:  # GUI parts keep the facts and claim they were saved with
+                r.profile_facts, r.claim_group = saved
         dist = Counter(r.status for r in rows)
         notes.append("Status: " + ", ".join(f"{s}={dist[s]}" for s in STATUS_ORDER if dist[s]))
         if usage:

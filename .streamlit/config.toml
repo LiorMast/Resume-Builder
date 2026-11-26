@@ -1,0 +1,43 @@
+# Neutral shadcn-style theme for tools/gui.py. Streamlit reads this file when it is started from the repo root.
+# Colours mirror the tokens in streamlit-shadcn-ui's stylesheet so native widgets and shadcn components match.
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap, sans-serif"
+headingFont = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap, sans-serif"
+codeFont = "monospace"
+baseFontSize = 14
+headingFontSizes = ["1.5rem", "1.125rem", "1rem", "0.95rem", "0.9rem", "0.875rem"]
+headingFontWeights = [600, 600, 600, 500, 500, 500]
+baseRadius = "0.625rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#171717"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f5f5f5"
+textColor = "#0a0a0a"
+borderColor = "#e5e5e5"
+linkColor = "#171717"
+dataframeHeaderBackgroundColor = "#fafafa"
+
+[theme.light.sidebar]
+backgroundColor = "#fafafa"
+secondaryBackgroundColor = "#f0f0f0"
+
+[theme.dark]
+primaryColor = "#e5e5e5"
+backgroundColor = "#0a0a0a"
+secondaryBackgroundColor = "#1c1c1c"
+textColor = "#fafafa"
+borderColor = "#262626"
+linkColor = "#e5e5e5"
+dataframeHeaderBackgroundColor = "#141414"
+
+[theme.dark.sidebar]
+backgroundColor = "#111111"
+secondaryBackgroundColor = "#1c1c1c"

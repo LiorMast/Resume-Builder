@@ -162,3 +162,24 @@ def test_load_env_file_fills_missing_without_overriding(tmp_path, monkeypatch):
     assert os.environ["AWS_REGION"] == "eu-north-1"
     assert os.environ["AWS_BEARER_TOKEN_BEDROCK"] == "already-set"
     assert load_env_file(tmp_path / "missing.env") == []
+
+
+def test_rewrite_part_sends_entity_facts_only_and_caches(tmp_path):
+    from tests.profile_fixture import mini_profile
+    from tools.llm import rewrite_part
+    profile = mini_profile()
+    profile["basics"] = {"name": "Test Person", "email": "t@example.com"}
+    profile["projects"] = [{"id": "proj", "name": "Side", "facts": [{"id": "p.1", "text": "Built an app.",
+                                                                     "status": "verified"}]}]
+    client = FakeClient([{"variants": [" Documented issues. ", "", "Wrote docs.", "Kept notes.", "Extra."]}])
+    cache = JsonlCache(tmp_path / "c.jsonl")
+    got, usage = rewrite_part(client, profile, kind="bullet", entity_id="dell", text="Docs: documented things",
+                              wanted=["Documentation"], instruction="shorter", cache=cache)
+    assert got == ["Documented issues.", "Wrote docs.", "Kept notes."] and usage
+    user = client.calls[0]["messages"][0]["content"]
+    assert "Documented known issues." in user and "Worked with SAP." not in user  # verified facts of dell only
+    assert "Built an app." not in user and "Test Person" not in user and "t@example.com" not in user
+    assert "shorter" in user and "Documentation" in user and "Docs: documented things" in user
+    again = rewrite_part(client, profile, kind="bullet", entity_id="dell", text="Docs: documented things",
+                         wanted=["Documentation"], instruction="shorter", cache=cache)
+    assert again == (got, {}) and len(client.calls) == 1

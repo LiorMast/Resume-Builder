@@ -8,6 +8,8 @@ profile/
 components/resume_parts.csv
 components/llm_cache.jsonl
 components/status_overrides.json
+components/generate_defaults.json
+components/custom_parts.json
 
 # Local tooling
 .venv/

@@ -519,6 +519,71 @@ def write_summary(client, profile: dict, wanted: list[str], cache) -> tuple[str,
     return reply["summary"].strip(), usage
 
 
+
+# ------------------------------------------------------------------ rewriting one part
+
+_REWRITE_RULES = """- Use ONLY what the CURRENT TEXT and the VERIFIED FACTS state. Never add employers, years of experience,
+  seniority, leadership, team sizes, metrics, tools or skills that are not given.
+- Where the facts support it, use the target keywords' wording; ignore target keywords they do not support.
+- Follow the extra instruction when there is one, within these rules.
+- English, plain text, no markdown, no "I", no name."""
+
+_REWRITE_SYSTEM = {
+    "bullet": "You rewrite one bullet point of a resume. Each version is one sentence of at most 30 words that starts "
+              "with a past-tense action verb (present tense for a current role).\n" + _REWRITE_RULES,
+    "summary": "You rewrite the professional-summary paragraph of a resume: 3 to 4 sentences, at most 90 words, "
+               "third person implied.\n" + _REWRITE_RULES,
+}
+
+
+# Array length limits are left out: not every provider's structured-output mode accepts them. Extra items are cut.
+_REWRITE_SCHEMA = {"type": "object", "properties": {"variants": {"type": "array", "items": {"type": "string"}}},
+                   "required": ["variants"], "additionalProperties": False}
+
+
+def entity_facts_sheet(profile: dict, entity_id: str) -> str:
+    """Header and verified facts of one job, project or service (no name, contact or location)."""
+    for kind in ("work", "military", "projects", "certificates"):
+        for e in profile.get(kind, []):
+            if e.get("id") != entity_id:
+                continue
+            head = " — ".join(x for x in (e.get("position"), e.get("name"), e.get("unit")) if x)
+            dates = "–".join(str(x) for x in (e.get("startDate"), e.get("endDate")) if x)
+            facts = [f"  - {f['text']}" for f in e.get("facts", []) if f.get("status") == "verified"]
+            return "\n".join([f"[{kind}] {head}" + (f" ({dates})" if dates else ""), *facts])
+    return ""
+
+
+def rewrite_part(client, profile: dict, *, kind: str, entity_id: str, text: str, wanted: list[str],
+                 instruction: str = "", n: int = 3, cache=None) -> tuple[list[str], dict]:
+    """Up to `n` rewrites of a bullet (kind="bullet") or the summary (kind="summary"). Returns (variants, usage).
+
+    Sends the current text, the verified facts of its entry (the whole verified sheet for the summary), evidenced
+    skills, the target keyword names and the instruction. Never the posting, the name or contact details.
+    """
+    if kind == "summary":
+        facts = verified_facts_sheet(profile)
+    else:
+        skills = [s["name"] for s in profile.get("skillInventory", []) if s.get("tier") == "evidenced"]
+        facts = entity_facts_sheet(profile, entity_id) + "\n[skills] " + ", ".join(skills)
+    target = sorted(wanted)
+    key = cache_key("rewrite_part", client_model(client), PROMPT_VERSION, kind, facts, text, target,
+                    instruction.strip(), n)
+    record = cache.get(key) if cache is not None else None
+    if record is not None:
+        return record["reply"]["variants"], {}
+    user = (f"Write {n} different versions.\n\nCURRENT TEXT:\n{text}\n\n"
+            f"TARGET KEYWORDS: {', '.join(target) or '(none)'}\n\n"
+            f"EXTRA INSTRUCTION: {instruction.strip() or '(none)'}\n\nVERIFIED FACTS:\n{facts}")
+    reply, usage = call_json(client, system=_REWRITE_SYSTEM[kind], user=user, schema=_REWRITE_SCHEMA,
+                             max_tokens=4000)
+    reply = {"variants": [v.strip() for v in reply.get("variants", []) if v and v.strip()][:n]}
+    if not reply["variants"]:
+        raise LLMMalformed("the reply had no rewrites")
+    if cache is not None:
+        cache.put(key, {"reply": reply, "usage": usage})
+    return reply["variants"], usage
+
 # ------------------------------------------------------------------ part classification
 import math  # noqa: E402
 import re  # noqa: E402

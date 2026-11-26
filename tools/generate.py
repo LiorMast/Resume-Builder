@@ -112,13 +112,14 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
                    "status": summary_part["status"]}
     else:
         summary = {"text": basics.get("summary", ""), "source": "profile:basics.summary", "status": "verified"}
+    summary.update(label="", slot=SUMMARY_SLOT, entity="")
 
     sections = []
     jobs = []
     for w in profile.get("work", []):
         bullets = _pick(_candidates(w["id"], w.get("facts"), rows, keywords, statuses), wanted, max_bullets, min_bullets)
         jobs.append({"title": f"{w['position']} — {w['name']}", "dates": _dates(w.get("startDate"), w.get("endDate")),
-                     "lines": [], "bullets": bullets})
+                     "lines": [], "bullets": _slotted(w["id"], bullets), "entity": w["id"]})
     if jobs:
         sections.append({"heading": H_EXPERIENCE, "entries": jobs})
 
@@ -130,7 +131,8 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
         bullets = _pick(cands, wanted, max_bullets, 2)
         sub = ", ".join(x for x in (p.get("type", ""), " / ".join(p.get("roles", []))) if x)
         projects.append((relevance, i, {"title": p["name"], "dates": _dates(p.get("startDate"), p.get("endDate")),
-                                        "lines": [sub] if sub else [], "bullets": bullets}))
+                                        "lines": [sub] if sub else [], "bullets": _slotted(p["id"], bullets),
+                                        "entity": p["id"]}))
     if projects:
         relevant = [x for x in projects if x[0] > 0]
         chosen = sorted(relevant, key=lambda x: (-x[0], x[1])) if relevant else projects
@@ -159,7 +161,7 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
     for m in profile.get("military", []):
         bullets = _pick(_candidates(m["id"], m.get("facts"), rows, keywords, statuses), wanted, 3, 2)
         mil.append({"title": f"{m['position']} — {m['unit']}", "dates": _dates(m.get("startDate"), m.get("endDate")),
-                    "lines": [], "bullets": bullets})
+                    "lines": [], "bullets": _slotted(m["id"], bullets), "entity": m["id"]})
     if mil:
         sections.append({"heading": H_MILITARY, "entries": mil})
 
@@ -176,9 +178,132 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
     resume = {"name": basics.get("name", ""), "contact": contact,
               "title": title_part["text"] if title_part else basics.get("label", ""),
               "summary": summary, "sections": sections, "wanted": sorted(wanted)}
+    return rescore(resume, keywords)
+
+
+def rescore(resume: dict, keywords) -> dict:
+    """Recompute which posting keywords the resume text covers (`matched`) and which it lacks (`gaps`)."""
+    wanted = set(resume["wanted"])
     found = set(tag_keywords(to_markdown(resume), keywords)) & wanted
     resume["matched"], resume["gaps"] = sorted(found), sorted(wanted - found)
     return resume
+
+
+# ---------------------------------------------------------------- editing a generated resume
+SUMMARY_SLOT = "summary"
+ENTITY_KINDS = {"work": "exp_bullet", "projects": "project_desc", "military": "military_desc"}
+
+
+def slot_id(entity: str, source: str) -> str:
+    """Stable key of a bullet position: the entry it belongs to and the source it was generated from."""
+    return f"{entity}|{source}"
+
+
+def _slotted(entity: str, bullets: list[dict]) -> list[dict]:
+    for b in bullets:
+        b["slot"] = slot_id(entity, b["source"])
+    return bullets
+
+
+def find_entity(profile: dict, entity_id: str) -> tuple[str, dict | None]:
+    """(profile section, entry) for an entity id, e.g. ("work", {...}); ("", None) when absent."""
+    for kind in (*ENTITY_KINDS, "education", "certificates"):
+        for e in profile.get(kind, []):
+            if e.get("id") == entity_id:
+                return kind, e
+    return "", None
+
+
+def resume_slots(resume: dict) -> list[dict]:
+    """Every editable piece in resume order: the summary, then each bullet, with where it sits."""
+    out = [{"slot": SUMMARY_SLOT, "kind": "summary", "entity": "", "heading": H_SUMMARY, "entry": "",
+            "item": resume["summary"]}]
+    for sec in resume["sections"]:
+        for e in sec["entries"]:
+            for b in e["bullets"]:
+                out.append({"slot": b["slot"], "kind": "bullet", "entity": e.get("entity", ""),
+                            "heading": sec["heading"], "entry": e["title"], "item": b})
+    return out
+
+
+def apply_edits(resume: dict, edits: dict, keywords) -> dict:
+    """Swap edited pieces in place. `edits` maps a slot to {label, text, source, status}; unknown slots are ignored."""
+    wanted, placed = set(resume["wanted"]), set()
+    for s in resume_slots(resume):
+        e = edits.get(s["slot"])
+        if not e:
+            continue
+        placed.add(e["source"])
+        item = s["item"]
+        item.update(label=e.get("label", ""), text=e["text"], source=e["source"], status=e["status"])
+        if s["kind"] == "bullet":
+            item["matched"] = sorted(wanted & set(tag_keywords(bullet_text(item), keywords)))
+    for sec in resume["sections"]:  # a part swapped in by hand is not repeated where the generator also picked it
+        for entry in sec["entries"]:
+            entry["bullets"] = [b for b in entry["bullets"] if b["slot"] in edits or b["source"] not in placed]
+    return rescore(resume, keywords)
+
+
+def _similarity(a: set[str], b: set[str]) -> float:
+    return len(a & b) / max(1, len(a | b))
+
+
+def _rank_alternatives(cands, wanted, current_words, limit) -> list[dict]:
+    for c in cands:
+        c["matched"] = sorted(set(c["keywords"]) & wanted)
+        c["similarity"] = round(_similarity(_words(c["text"]), current_words), 3)
+    cands.sort(key=lambda c: (-len(c["matched"]), -c["similarity"], c["source"].startswith("fact:"), -c["uses"]))
+    return [{k: c[k] for k in ("source", "label", "text", "status", "matched", "similarity", "entity", "section")}
+            for c in cands[:limit]]
+
+
+def alternatives(resume: dict, slot: str, rows: list[dict], profile: dict, keywords, *,
+                 statuses=frozenset({"verified"}), limit: int = 8) -> tuple[list[dict], list[dict]]:
+    """Library parts that could stand in for a slot: (same entry, other entries).
+
+    Bullets: parts and verified facts of the same job/project/service first, then English bullets of other entries
+    (for wording only: their claims belong to another employer). The summary: summary parts and the profile summary.
+    Sources already in the resume are left out. Ranked by posting keywords, then similarity to the current text.
+    """
+    found = next((s for s in resume_slots(resume) if s["slot"] == slot), None)
+    if found is None:
+        return [], []
+    wanted, statuses = set(resume["wanted"]), set(statuses)
+    used = {s["item"]["source"] for s in resume_slots(resume)}
+    current = _words(bullet_text(found["item"]))
+
+    def part(r):
+        return {"source": f"part:{r['part_id']}", "label": r["label"], "text": r["text"], "status": r["status"],
+                "keywords": set(r["keywords"]), "uses": r["uses"], "entity": r["entity"], "section": r["section"]}
+
+    if found["kind"] == "summary":
+        same = [part(r) for r in rows if r["section"] in SUMMARY_SECTIONS and r["lang"] == "en"
+                and r["status"] in statuses]
+        base = profile.get("basics", {}).get("summary", "")
+        if base:
+            same.append({"source": "profile:basics.summary", "label": "", "text": base, "status": "verified",
+                         "keywords": set(tag_keywords(base, keywords)), "uses": 0, "entity": "", "section": "summary"})
+        same = [c for c in same if c["source"] not in used]
+        return _rank_alternatives(same, wanted, current, limit), []
+
+    entity = found["entity"]
+    kind, entry = find_entity(profile, entity)
+    same = []
+    for c in _candidates(entity, (entry or {}).get("facts"), rows, keywords, statuses):
+        if c["source"] not in used:
+            r = by_source(rows, c["source"])
+            same.append({**c, "entity": entity, "section": r["section"] if r else ENTITY_KINDS.get(kind, "")})
+    other = [part(r) for r in rows if r["entity"] != entity and r["lang"] == "en" and r["status"] in statuses
+             and r["section"] in BULLET_SECTIONS and f"part:{r['part_id']}" not in used]
+    return _rank_alternatives(same, wanted, current, limit), _rank_alternatives(other, wanted, current, limit)
+
+
+def by_source(rows: list[dict], source: str) -> dict | None:
+    """The parts-table row a `part:<id>` source points to."""
+    if not source.startswith("part:"):
+        return None
+    pid = source.removeprefix("part:")
+    return next((r for r in rows if r["part_id"] == pid), None)
 
 
 def bullet_text(b: dict) -> str:
