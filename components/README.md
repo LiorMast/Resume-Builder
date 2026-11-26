@@ -13,6 +13,7 @@ parts by keyword and use only rows whose `status` is `verified`, unless Lior say
 | `keywords.json` | curated | Keyword dictionary: canonical name → category, English/Hebrew aliases, optional regex |
 | `status_overrides.json` | curated | Deterministic guards and manual per-part corrections |
 | `custom_parts.json` | curated (written by the GUI) | Parts added or replaced from the resume preview: `added` parts are merged into every build (a status chosen when saving wins over the fact-check), `retired` part ids are dropped |
+| `resumes/` | written by the GUI | Saved resumes, one JSON file each: the resume as downloaded, the posting it was made for and that posting's keywords. A resume is added whenever it is downloaded or saved on the Generate page; the same resume for the same posting is kept once. The Generate page suggests the saved resumes covering the most keywords of a new posting, and the Saved resumes page lists and deletes them |
 | `llm_cache.jsonl` | generated, append-only | Every LLM verdict ever made; lets re-runs work offline and for free |
 
 Generated files are rewritten on every run. Curated files are edited by hand, except `custom_parts.json`,

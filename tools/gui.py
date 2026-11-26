@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,6 +33,7 @@ from tools.llm import JsonlCache, LLMUnavailable, load_env_file, make_client, re
 from tools.matching import coverage_gaps, draft_text, load_parts, rank_parts, section_rank  # noqa: E402
 from tools.profile_edit import (FACT_STATUSES, SKILL_TIERS, blank_like, entry_title, from_table_rows,  # noqa: E402
                                 is_table, save_profile, table_columns, to_table_rows, validate_profile)
+from tools.repository import delete_resume, load_repository, resume_id, retarget, save_resume, suggest  # noqa: E402
 
 COMPONENTS = ROOT / "components"
 PARTS_CSV = COMPONENTS / "resume_parts.csv"
@@ -41,6 +44,7 @@ LLM_CACHE = COMPONENTS / "llm_cache.jsonl"
 GEN_DEFAULTS_JSON = COMPONENTS / "generate_defaults.json"
 GEN_FALLBACK = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8}
 PROFILE_JSON = ROOT / "profile" / "lior_masturov_profile.json"
+REPO_DIR = Path(os.environ.get("RESUME_REPO_DIR") or COMPONENTS / "resumes")  # saved resumes; the override is for tests
 STATUSES = ("verified", "unconfirmed", "embellished", "unsupported", "incorrect", "unreviewed")
 TABLE_ROW_LIMIT = 1000  # shadcn data tables hold at most 1,000 rows
 SECTION_LABELS = {
@@ -79,6 +83,20 @@ def profile_data(mtime: float) -> dict | None:
 @st.cache_resource
 def keyword_data(mtime: float):
     return load_keywords(KEYWORDS_JSON) if mtime else []
+
+
+@st.cache_data
+def repo_data(mtime: float) -> list[dict]:
+    return load_repository(REPO_DIR) if mtime else []
+
+
+def repo_entries() -> list[dict]:
+    return repo_data(_mtime(REPO_DIR))
+
+
+@st.cache_data(max_entries=50)
+def saved_docx(entry_id: str, saved_at: str, _resume: dict) -> bytes:
+    return to_docx(_resume)
 
 
 def section_label(sec: str) -> str:
@@ -168,10 +186,23 @@ def page_generate() -> None:
     if allow:
         st.caption("Sentences with these statuses are marked in the preview. Check them before sending.")
 
-    resume = generate_resume(posting, profile, rows, keywords, statuses={"verified", *allow},
-                             max_bullets=int(max_bullets), max_projects=int(max_projects),
-                             skills_per_category=int(per_cat))
-    edits = st.session_state.setdefault("edits", {}).setdefault(posting_key, {})
+    entries = repo_entries()
+    loaded_id = st.session_state.setdefault("loaded", {}).get(posting_key)
+    loaded = next((r for r in entries if r["id"] == loaded_id), None)
+    if loaded:  # a saved resume, scored against this posting; its edits are kept apart from the generated one's
+        resume = retarget(loaded["resume"], tag_keywords(posting, keywords), keywords)
+        rkey = f"{posting_key}:{loaded['id']}"
+        notice(f"Editing a saved resume from {_saved_date(loaded)}",
+               "Bullets per job, projects and skills per category apply only to generated resumes.",
+               key="gen_loaded_notice")
+        st.button("Back to the generated resume", key="gen_unload", icon=":material/undo:", on_click=_unload,
+                  args=(posting_key,))
+    else:
+        resume = generate_resume(posting, profile, rows, keywords, statuses={"verified", *allow},
+                                 max_bullets=int(max_bullets), max_projects=int(max_projects),
+                                 skills_per_category=int(per_cat))
+        rkey = posting_key
+    edits = st.session_state.setdefault("edits", {}).setdefault(rkey, {})
     apply_edits(resume, edits, keywords)
 
     st.space("small")
@@ -186,6 +217,8 @@ def page_generate() -> None:
         if resume["gaps"]:
             field_label(f"No verified evidence ({len(resume['gaps'])})")
             ui.badges([(k, "destructive") for k in resume["gaps"]], key="gen_kw_gaps")
+
+    suggestions_card(entries, resume["wanted"], posting_key, loaded_id if loaded else None)
 
     st.space("small")
     llm_summaries = st.session_state.setdefault("llm_summaries", {})
@@ -211,8 +244,8 @@ def page_generate() -> None:
             except Exception as e:  # network, quota, malformed reply
                 notice("The LLM call failed", str(e), error=True)
         use_llm = posting_key in llm_summaries and SUMMARY_SLOT not in edits and keep(
-            f"use_llm:{posting_key}", ui.switch("Use the LLM summary", initial(f"use_llm:{posting_key}", True),
-                                                key=f"use_llm_{posting_key}"))
+            f"use_llm:{rkey}", ui.switch("Use the LLM summary", initial(f"use_llm:{rkey}", loaded is None),
+                                         key=f"use_llm_{rkey.replace(':', '_')}"))
         if use_llm:
             resume["summary"].update(text=llm_summaries[posting_key], source="llm", status="llm")
         else:
@@ -220,18 +253,30 @@ def page_generate() -> None:
                        + (". Edited in the preview; revert it there to choose another." if SUMMARY_SLOT in edits
                           else ""))
         base = resume["summary"]["text"]
-        skey = f"summary:{posting_key}:{resume['summary']['source']}:{hashlib.sha1(base.encode()).hexdigest()[:8]}"
+        skey = f"summary:{rkey}:{resume['summary']['source']}:{hashlib.sha1(base.encode()).hexdigest()[:8]}"
         resume["summary"]["text"] = keep(skey, ui.textarea("Summary text", initial(skey, base), rows=5,
                                                            key=skey.replace(":", "_")))
         rescore(resume, keywords)
 
     st.space("small")
+    if st.session_state.pop("_repo_saved", False):
+        st.toast("Saved to the repository", icon=":material/bookmark_added:")
+    if err := st.session_state.pop("_repo_err", None):
+        notice("Could not save to the repository", err, error=True, key="gen_repo_err")
+    already = resume_id(posting, resume) in {r["id"] for r in entries}
     with st.container(horizontal=True, vertical_alignment="center"):
         st.download_button("Download .docx", to_docx(resume), file_name=file_stem(resume) + ".docx",
-                           icon=":material/download:",
-                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                           icon=":material/download:", on_click=_save_to_repo, args=(posting, resume),
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                           help="Also saves it to Saved resumes")
         st.download_button("Download .md", to_markdown(resume), file_name=file_stem(resume) + ".md",
-                           mime="text/markdown")
+                           mime="text/markdown", on_click=_save_to_repo, args=(posting, resume),
+                           help="Also saves it to Saved resumes")
+        st.button("Saved" if already else "Save to repository", key="repo_save", disabled=already,
+                  icon=":material/bookmark_added:" if already else ":material/bookmark_add:",
+                  on_click=_save_to_repo, args=(posting, resume),
+                  help="This resume, for this posting, is in Saved resumes" if already else
+                  "Keep it in Saved resumes without downloading it")
         st.space("stretch")
         view = keep("gen_view", ui.tabs(["Preview", "Sources"], value=initial("gen_view", "Preview"), key="gen_view",
                                         variant="line", width="content"))
@@ -241,7 +286,7 @@ def page_generate() -> None:
             st.caption(f"{len(edits)} part{'s' * (len(edits) != 1)} changed by hand for this posting. Changes "
                        "you did not save to the library last only for this session.")
         with st.container(key="paper"):
-            paper_editable(resume, posting_key, provider, {"verified", *allow})
+            paper_editable(resume, rkey, provider, {"verified", *allow})
     else:
         src = [{"n": i, "section": sec["heading"], "entry": e["title"], "bullet": bullet_text(b),
                 "source": b["source"], "status": b["status"], "matched": ", ".join(b["matched"])}
@@ -252,6 +297,149 @@ def page_generate() -> None:
                           key="gen_sources", row_id="n", selection_mode="none", page_size=15)
         else:
             st.caption("This resume has no bullets.")
+
+
+# ---------------------------------------------------------------- the repository of saved resumes
+def _saved_date(rec: dict) -> str:
+    return str(rec.get("saved_at", "")).replace("T", " ")[:16]
+
+
+def _snippet(text: str, n: int = 150) -> str:
+    t = " ".join(str(text).split())
+    return t if len(t) <= n else t[:n].rstrip() + "…"
+
+
+def _repo_path() -> str:
+    return str(REPO_DIR.relative_to(ROOT)) if REPO_DIR.is_relative_to(ROOT) else str(REPO_DIR)
+
+
+def _save_to_repo(posting: str, resume: dict) -> None:
+    """Download/save callback: add the resume shown now to the repository."""
+    try:
+        save_resume(REPO_DIR, posting, resume, keywords)
+    except OSError as e:
+        st.session_state["_repo_err"] = str(e)
+        return
+    repo_data.clear()
+    st.session_state["_repo_saved"] = True
+
+
+def _load_saved(posting_key: str, entry_id: str) -> None:
+    st.session_state.setdefault("loaded", {})[posting_key] = entry_id
+
+
+def _unload(posting_key: str) -> None:
+    st.session_state.setdefault("loaded", {}).pop(posting_key, None)
+
+
+def _delete_saved(entry_id: str) -> None:
+    try:
+        delete_resume(REPO_DIR, entry_id)
+    except OSError as e:
+        st.session_state["_repo_err"] = str(e)
+        return
+    repo_data.clear()
+    st.session_state.pop("sv_confirm", None)
+    st.session_state["_repo_deleted"] = True
+
+
+def _muted(text: str) -> None:
+    """Small grey text that reads right-to-left when it is Hebrew."""
+    st.html(f"<div class='rb-muted' dir='auto'>{html.escape(text)}</div>")
+
+
+def saved_downloads(rec: dict, prefix: str) -> None:
+    """Download buttons for a saved resume. They do not save it again."""
+    stem = file_stem(rec["resume"])
+    st.download_button("Download .docx", saved_docx(rec["id"], rec.get("saved_at", ""), rec["resume"]),
+                       file_name=stem + ".docx", icon=":material/download:", on_click="ignore",
+                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                       key=f"{prefix}_docx_{rec['id']}")
+    st.download_button("Download .md", to_markdown(rec["resume"]), file_name=stem + ".md", mime="text/markdown",
+                       on_click="ignore", key=f"{prefix}_md_{rec['id']}")
+
+
+def suggestions_card(entries: list[dict], wanted: list[str], posting_key: str, loaded_id: str | None) -> None:
+    """Saved resumes that fit this posting's keywords, with preview, download and load."""
+    found = suggest(entries, set(wanted), keywords)
+    if not found:
+        return
+    st.space("small")
+    with st.container(border=True):
+        st.markdown(f"#### Saved resumes for similar postings ({len(found)})")
+        st.caption("From Saved resumes, ranked by how many of this posting's keywords each one covers.")
+        for rec in found:
+            title = rec.get("title") or "Untitled"
+            with st.expander(f"{title} · saved {_saved_date(rec)} · covers {len(rec['matched'])} of "
+                             f"{len(wanted)} posting keywords"):
+                if rec["matched"]:
+                    ui.badges([(k, "secondary") for k in rec["matched"]], key=f"sug_kw_{rec['id']}")
+                field_label("Made for the posting")
+                _muted(_snippet(rec.get("posting", "")))
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    if rec["id"] == loaded_id:
+                        st.button("In the editor", key=f"sug_load_{rec['id']}", disabled=True,
+                                  icon=":material/edit_note:")
+                    else:
+                        st.button("Load into editor", key=f"sug_load_{rec['id']}", type="primary",
+                                  icon=":material/edit_note:", on_click=_load_saved, args=(posting_key, rec["id"]),
+                                  help="Edit this saved resume for the current posting instead of the generated one")
+                    saved_downloads(rec, "sug")
+                with st.container(border=True, height=420):
+                    st.markdown(to_markdown(rec["resume"]))
+
+
+def page_saved() -> None:
+    page_header("Saved resumes", "Every resume you downloaded or saved on the Generate page, newest first.")
+    if err := st.session_state.pop("_repo_err", None):
+        notice("Could not change the repository", err, error=True, key="sv_err")
+    if st.session_state.pop("_repo_deleted", False):
+        st.toast("Deleted from the repository", icon=":material/delete:")
+    entries = repo_entries()
+    if not entries:
+        notice("No saved resumes yet", "Download a resume, or click Save to repository, on the Generate page.")
+        return
+    capped = entries[:TABLE_ROW_LIMIT]
+    ids = [r["id"] for r in capped]
+    st.caption(f"{len(entries):,} saved resume{'s' * (len(entries) != 1)} in {_repo_path()}. "
+               "Select a row to see it.")
+    tkey = f"sv_tbl_{visit()}_" + hashlib.sha1("".join(ids).encode()).hexdigest()[:10]
+    result = ui.data_table(
+        [{"id": r["id"], "saved": _saved_date(r), "title": r.get("title", ""), "posting": _snippet(r.get("posting", ""), 90),
+          "keywords": len(r.get("posting_keywords", []))} for r in capped],
+        table_cols("saved", "title", "posting", "keywords"), key=tkey, row_id="id", selection_mode="single",
+        selected_ids=once(tkey, [i for i in kept("sv_sel", [])[:1] if i in ids] or ids[:1]), page_size=10)
+    keep("sv_sel", list(result.selected_ids))
+    rec = next((r for r in capped if result.selected_ids and r["id"] == result.selected_ids[0]), None)
+    if rec:
+        saved_detail(rec)
+
+
+def saved_detail(rec: dict) -> None:
+    ss = st.session_state
+    with st.container(border=True):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(f"#### {rec.get('title') or 'Untitled'}")
+            st.space("stretch")
+            st.caption(f"Saved {_saved_date(rec)}")
+        if rec.get("posting_keywords"):
+            field_label(f"Posting keywords ({len(rec['posting_keywords'])})")
+            ui.badges([(k, "secondary") for k in rec["posting_keywords"]], key=f"sv_kw_{rec['id']}")
+        with st.expander("The job posting it was made for"):
+            rtl_block(rec.get("posting", ""))
+        with st.container(horizontal=True, vertical_alignment="center"):
+            saved_downloads(rec, "sv")
+            st.space("stretch")
+            if ss.get("sv_confirm") == rec["id"]:
+                st.button("Confirm delete", key=f"sv_confirm_{rec['id']}", type="primary", icon=":material/delete:",
+                          on_click=_delete_saved, args=(rec["id"],))
+                st.button("Cancel", key=f"sv_cancel_{rec['id']}", type="tertiary",
+                          on_click=lambda: ss.pop("sv_confirm", None))
+            else:
+                st.button("Delete", key=f"sv_delete_{rec['id']}", type="tertiary", icon=":material/delete:",
+                          on_click=lambda: ss.__setitem__("sv_confirm", rec["id"]))
+        with st.container(border=True, height=560):
+            st.markdown(to_markdown(rec["resume"]))
 
 
 # ---------------------------------------------------------------- edit parts of the generated resume
@@ -919,7 +1107,8 @@ def page_rebuild() -> None:
 pages = {
     "Tailor": [st.Page(page_generate, title="Generate resume", icon=":material/description:", default=True,
                        url_path="generate"),
-               st.Page(page_match, title="Match parts", icon=":material/checklist:", url_path="match")],
+               st.Page(page_match, title="Match parts", icon=":material/checklist:", url_path="match"),
+               st.Page(page_saved, title="Saved resumes", icon=":material/inventory_2:", url_path="saved")],
     "Library": [st.Page(page_parts, title="Parts", icon=":material/format_list_bulleted:", url_path="parts"),
                 st.Page(page_keywords, title="Keywords", icon=":material/sell:", url_path="keywords"),
                 st.Page(page_profile, title="Profile", icon=":material/person:", url_path="profile"),
@@ -929,6 +1118,7 @@ nav = st.navigation(pages)
 on_page(nav.url_path)
 with st.sidebar:
     st.html(f"<div class='rb-brand'>Resume Builder</div>"
-            f"<div class='rb-muted'>{len(rows):,} parts, {len(keywords):,} keywords<br>"
+            f"<div class='rb-muted'>{len(rows):,} parts, {len(keywords):,} keywords, "
+            f"{len(repo_entries()):,} saved resumes<br>"
             f"{'Profile loaded' if profile else 'No profile yet'}</div>")
 nav.run()

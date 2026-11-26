@@ -35,3 +35,23 @@ def test_edit_parts_preview_and_dialog_render():
     edit_buttons[1].click().run()  # the first bullet
     assert not at.exception
     assert any(t.label == "Text" for t in at.text_area)  # the edit dialog opened
+
+
+def test_save_then_suggest_and_load(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESUME_REPO_DIR", str(tmp_path))
+    at = AppTest.from_file(str(ROOT / "tools" / "gui.py"), default_timeout=60).run()
+    at.text_area(key="posting").input(POSTING).run()
+    at.button(key="repo_save").click().run()
+    assert not at.exception
+    assert len(list(tmp_path.glob("*.json"))) == 1
+    assert at.button(key="repo_save").disabled  # this resume is already saved
+
+    at.text_area(key="posting").input("Python developer: SQL, Docker and Linux.").run()
+    assert not at.exception
+    assert any("Saved resumes for similar postings (1)" in m.value for m in at.markdown)
+    [load] = [b for b in at.button if str(b.key).startswith("sug_load_")]
+    load.click().run()
+    assert not at.exception
+    assert any(b.key == "gen_unload" for b in at.button)  # the saved resume is in the editor
+    at.button(key="gen_unload").click().run()
+    assert not at.exception and not any(b.key == "gen_unload" for b in at.button)
