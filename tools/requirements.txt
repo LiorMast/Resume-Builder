@@ -1,3 +1,6 @@
 pypdf
 pytest
 anthropic[bedrock]
+streamlit
+pandas
+python-docx

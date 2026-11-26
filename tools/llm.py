@@ -472,6 +472,53 @@ def factsheet(profile: dict) -> str:
     return "\n".join(lines)
 
 
+# ------------------------------------------------------------------ tailored summary
+
+_SUMMARY_SYSTEM = """You write the professional-summary paragraph of a resume.
+- 3 to 4 sentences, at most 90 words, third person implied (no "I", no name).
+- Use ONLY the verified facts, education and skills given. Never add employers, years of experience, seniority,
+  leadership, metrics or skills that are not listed.
+- Favour the facts and skills that match the target keywords; ignore target keywords the facts do not support.
+- Plain text, no bullet points, no markdown."""
+
+_SUMMARY_SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
+                   "additionalProperties": False}
+
+
+def verified_facts_sheet(profile: dict) -> str:
+    """Verified facts only, plus education and evidenced skills (no name, contact or location)."""
+    lines = []
+    for kind in ("work", "military", "projects", "certificates"):
+        for e in profile.get(kind, []):
+            facts = [f["text"] for f in e.get("facts", []) if f.get("status") == "verified"]
+            if not facts:
+                continue
+            head = " — ".join(x for x in (e.get("position"), e.get("name"), e.get("unit")) if x)
+            dates = "–".join(str(x) for x in (e.get("startDate"), e.get("endDate")) if x)
+            lines.append(f"[{kind}] {head}" + (f" ({dates})" if dates else ""))
+            lines.extend(f"  - {t}" for t in facts)
+    for e in profile.get("education", []):
+        lines.append(f"[education] {e['studyType']} in {e['area']}, {e['institution']}, "
+                     f"{e['startDate']}–{e['endDate']}; GPA {e['score']}; {', '.join(e.get('honors', []))}")
+    skills = [s["name"] for s in profile.get("skillInventory", []) if s.get("tier") == "evidenced"]
+    lines.append("[skills] " + ", ".join(skills))
+    return "\n".join(lines)
+
+
+def write_summary(client, profile: dict, wanted: list[str], cache) -> tuple[str, dict]:
+    """A tailored summary written from verified facts only. Returns (summary, usage); usage is {} on a cache hit."""
+    sheet = verified_facts_sheet(profile)
+    target = sorted(wanted)
+    key = cache_key("write_summary", client_model(client), PROMPT_VERSION, sheet, target)
+    record = cache.get(key)
+    if record is not None:
+        return record["reply"]["summary"].strip(), {}
+    user = f"TARGET KEYWORDS: {', '.join(target) or '(none)'}\n\nVERIFIED BACKGROUND:\n{sheet}"
+    reply, usage = call_json(client, system=_SUMMARY_SYSTEM, user=user, schema=_SUMMARY_SCHEMA, max_tokens=4000)
+    cache.put(key, {"reply": reply, "usage": usage})
+    return reply["summary"].strip(), usage
+
+
 # ------------------------------------------------------------------ part classification
 import math  # noqa: E402
 import re  # noqa: E402

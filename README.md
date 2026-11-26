@@ -36,6 +36,24 @@ cp .env.example .env        # then add a GEMINI_API_KEY and/or GROQ_API_KEY
 .venv/bin/python tools/build_components.py --llm        # fact-check new parts with the LLM
 ```
 
+### GUI
+
+```bash
+.venv/bin/streamlit run tools/gui.py
+```
+
+Opens a local web page. Paste a job posting at the top, then use the tabs:
+
+- **Generate resume**: a complete, tailored English resume (.docx and .md). The profile supplies the structure,
+  dates, education and `evidenced` skills; bullets are the posting-matching verified profile facts and resume
+  sentences whose status is allowed (verified only by default; `unconfirmed`/`unreviewed` can be switched on and are
+  marked in the preview). Paraphrases are removed. Keywords the resume cannot back up are listed as gaps. An optional
+  button writes a tailored summary with the LLM from verified facts only (the posting itself is not sent).
+
+Other tabs: **Match parts** (pick the best-matching parts into a draft and download it), **Browse parts** (filter and inspect every part),
+**Keywords** (the keyword index) and **Rebuild** (offline rebuild and LLM cost estimate; `--llm` runs stay on
+the command line).
+
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
 documents every column, status, flag and provider option (Gemini, Groq, Claude on Bedrock).
 
@@ -49,4 +67,7 @@ documents every column, status, flag and provider option (Gemini, Groq, Claude o
 | `tools/llm.py` | LLM clients (Gemini, Groq, Bedrock), verdict cache, classification |
 | `tools/status.py` | final status from verdict, profile, guards and overrides |
 | `tools/build_components.py` | command-line entry point |
+| `tools/generate.py` | resume generator: selection, Markdown and .docx output |
+| `tools/matching.py` | rank parts against a set of keywords, assemble a draft |
+| `tools/gui.py` | Streamlit GUI |
 | `tests/` | pytest suite with fake LLM clients |
