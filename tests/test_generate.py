@@ -137,3 +137,29 @@ def test_alternatives_for_summary():
     assert r["summary"]["source"] == "part:SUM-1"
     same, other = alternatives(r, SUMMARY_SLOT, ROWS + [summary_row], _profile(), KWS)
     assert [a["source"] for a in same] == ["profile:basics.summary"] and other == []
+
+
+from tools.generate import apply_changes  # noqa: E402
+
+
+def test_apply_changes_adds_removes_then_edits():
+    r = generate_resume("Linux admin", _profile(), ROWS, KWS)
+    first = r["sections"][0]["entries"][0]["bullets"][0]["slot"]
+    added = {"entity": "dell", "label": "", "text": "Ran SQL reports.", "source": "part:EXB-7", "status": "verified"}
+    gone_entity = {**added, "entity": "not_in_resume", "source": "part:EXB-8"}
+    new_slot = "dell|part:EXB-7"
+    apply_changes(r, KWS, added=[added, added, gone_entity], removed=[first],
+                  edits={new_slot: {"label": "", "text": "Ran SQL reports on Linux.", "source": "edited",
+                                    "status": "edited"}})
+    bullets = r["sections"][0]["entries"][0]["bullets"]
+    assert first not in [b["slot"] for b in bullets]
+    assert [b["slot"] for b in bullets].count(new_slot) == 1  # added once, the unknown entity is skipped
+    b = next(b for b in bullets if b["slot"] == new_slot)
+    assert b["text"] == "Ran SQL reports on Linux." and b["added"] and b["matched"] == ["Linux"]
+    assert "part:EXB-8" not in to_markdown(r)
+
+
+def test_apply_changes_without_changes_is_the_generated_resume():
+    a = generate_resume("Linux admin", _profile(), ROWS, KWS)
+    b = apply_changes(generate_resume("Linux admin", _profile(), ROWS, KWS), KWS)
+    assert to_markdown(a) == to_markdown(b) and a["matched"] == b["matched"]

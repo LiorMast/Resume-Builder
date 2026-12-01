@@ -1,0 +1,128 @@
+"""Database connection and schema (Postgres: JSONB and text[] columns).
+
+DATABASE_URL picks the database; it defaults to the docker-compose service.
+"""
+from __future__ import annotations
+
+import os
+
+from sqlalchemy import (Column, DateTime, ForeignKey, Integer, MetaData, Table, Text, UniqueConstraint,
+                        create_engine, func, text)
+from sqlalchemy.dialects.postgresql import ARRAY, JSON, JSONB
+from sqlalchemy.engine import Engine
+
+DEFAULT_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder"
+
+metadata = MetaData()
+
+
+def _list() -> Column:
+    return ARRAY(Text)
+
+
+def _now(name: str) -> Column:
+    return Column(name, DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+# Every saved profile; the newest row is the current profile. JSON (not JSONB) keeps the key order as written.
+profile_versions = Table(
+    "profile_versions", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("data", JSON, nullable=False),
+    _now("saved_at"))
+
+# The resume-parts table (written by the build, patched by library edits). `position` keeps the build's order.
+parts = Table(
+    "parts", metadata,
+    Column("part_id", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    *(Column(c, Text, nullable=False, server_default="") for c in (
+        "section", "entity", "group_heading", "label", "text", "lang", "status", "status_note", "claim_group",
+        "first_seen", "last_seen")),
+    Column("uses", Integer, nullable=False, server_default="0"),
+    *(Column(c, _list(), nullable=False, server_default="{}") for c in ("keywords", "profile_facts", "tracks",
+                                                                         "sources")))
+
+# The keyword index (written by the build), in the keyword_index.csv format.
+keyword_index = Table(
+    "keyword_index", metadata,
+    Column("keyword", Text, primary_key=True),
+    Column("position", Integer, nullable=False),
+    *(Column(c, Text, nullable=False, server_default="") for c in (
+        "category", "aliases", "profile_tier", "sections", "verified_part_ids")),
+    *(Column(c, Integer, nullable=False, server_default="0") for c in ("n_parts", "n_verified", "n_resumes")))
+
+# JSON documents by key: keywords, custom_parts, status_overrides, generate_defaults, llm_provider, revision, built_at.
+# JSON (not JSONB) keeps the key order as written.
+documents = Table(
+    "documents", metadata,
+    Column("key", Text, primary_key=True),
+    Column("value", JSON, nullable=False),
+    _now("updated_at"))
+
+llm_cache = Table(
+    "llm_cache", metadata,
+    Column("key", Text, primary_key=True),
+    Column("value", JSONB, nullable=False))
+
+jobs = Table(
+    "jobs", metadata,
+    Column("id", Integer, primary_key=True),
+    *(Column(c, Text, nullable=False, server_default="") for c in (
+        "title", "company", "location", "posting", "notes")),
+    Column("contacts", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("options", JSONB),  # null: use the saved defaults
+    Column("edits", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("added", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("removed", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("base_version_id", Integer, ForeignKey("resume_versions.id", ondelete="SET NULL", use_alter=True)),
+    Column("sent_version_id", Integer, ForeignKey("resume_versions.id", ondelete="SET NULL", use_alter=True)),
+    Column("sent_at", DateTime(timezone=True)),
+    Column("coverage", JSONB),  # {matched, wanted} as last computed, for the jobs list
+    _now("created_at"),
+    _now("updated_at"))
+
+job_links = Table(
+    "job_links", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("job_id", Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("url", Text, nullable=False),
+    Column("normalized_url", Text, nullable=False, unique=True),
+    Column("host", Text, nullable=False, server_default=""),
+    _now("added_at"))
+
+# Frozen resume snapshots. `content_id` is tools.repository.resume_id: saving the same resume twice keeps one row.
+resume_versions = Table(
+    "resume_versions", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("job_id", Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("content_id", Text, nullable=False),
+    Column("title", Text, nullable=False, server_default=""),
+    Column("posting", Text, nullable=False, server_default=""),
+    Column("posting_keywords", _list(), nullable=False, server_default="{}"),
+    Column("resume", JSONB, nullable=False),
+    _now("saved_at"),
+    UniqueConstraint("job_id", "content_id"))
+
+
+def database_url() -> str:
+    return os.environ.get("DATABASE_URL") or DEFAULT_URL
+
+
+_engine: Engine | None = None
+
+
+def engine() -> Engine:
+    global _engine
+    if _engine is None:
+        _engine = create_engine(database_url(), pool_pre_ping=True)
+    return _engine
+
+
+def use_database(url: str) -> Engine:
+    """Point the app at another database (tests)."""
+    global _engine
+    if _engine is not None:
+        _engine.dispose()
+    _engine = create_engine(url, pool_pre_ping=True)
+    return _engine

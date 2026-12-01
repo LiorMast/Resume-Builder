@@ -4,7 +4,7 @@ from pathlib import Path
 from tests.profile_fixture import mini_profile
 from tools.generate import generate_resume
 from tools.keywords import load_keywords
-from tools.repository import delete_resume, load_repository, resume_id, retarget, save_resume, suggest
+from tools.repository import load_repository, make_record, resume_id, retarget, suggest
 
 KWS = load_keywords(Path(__file__).resolve().parent.parent / "components" / "keywords.json")
 
@@ -24,31 +24,27 @@ def _resume(posting):
     return generate_resume(posting, p, ROWS, KWS)
 
 
-def test_round_trip_and_sets_serialize(tmp_path):
+def test_record_is_json_safe():
     r = _resume("Linux and Python")
     r["sections"][0]["entries"][0]["bullets"][0]["extra"] = {"b", "a"}
-    rec = save_resume(tmp_path, "Linux and Python", r, KWS)
+    rec = make_record("Linux and Python", r, KWS)
     assert rec["resume"]["sections"][0]["entries"][0]["bullets"][0]["extra"] == ["a", "b"]
-    [loaded] = load_repository(tmp_path)
-    assert loaded == rec
-    assert set(loaded["posting_keywords"]) >= {"Linux", "Python"}
-    assert loaded["title"] == r["title"]
+    assert json.loads(json.dumps(rec)) == rec
+    assert set(rec["posting_keywords"]) >= {"Linux", "Python"}
+    assert rec["title"] == r["title"] and rec["id"] == resume_id("Linux and Python", r)
 
 
-def test_same_content_overwrites_changed_content_adds(tmp_path):
+def test_same_content_same_id_changed_content_new_id():
     r = _resume("Linux and Python")
-    a = save_resume(tmp_path, "Linux and Python", r, KWS)
-    b = save_resume(tmp_path, "Linux and Python", r, KWS)
-    assert a["id"] == b["id"] and len(load_repository(tmp_path)) == 1
+    a = make_record("Linux and Python", r, KWS)
+    assert make_record("Linux and Python", r, KWS)["id"] == a["id"]
     r["summary"]["text"] = "Changed summary."
-    save_resume(tmp_path, "Linux and Python", r, KWS)
-    assert len(load_repository(tmp_path)) == 2
+    assert make_record("Linux and Python", r, KWS)["id"] != a["id"]
 
 
 def test_load_newest_first_and_skips_bad_files(tmp_path):
     for i, posting in enumerate(["Linux", "SQL"]):
-        rec = save_resume(tmp_path, posting, _resume(posting), KWS)
-        rec["saved_at"] = f"2026-01-0{i + 1}T00:00:00"
+        rec = make_record(posting, _resume(posting), KWS, saved_at=f"2026-01-0{i + 1}T00:00:00")
         (tmp_path / f"{rec['id']}.json").write_text(json.dumps(rec), encoding="utf-8")
     (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
     (tmp_path / "other.json").write_text(json.dumps({"id": "nope"}), encoding="utf-8")
@@ -56,10 +52,11 @@ def test_load_newest_first_and_skips_bad_files(tmp_path):
     assert load_repository(tmp_path / "missing") == []
 
 
-def test_suggest_ranks_by_coverage_then_posting_similarity(tmp_path):
-    linux = save_resume(tmp_path, "Linux", _resume("Linux"), KWS)
-    both = save_resume(tmp_path, "Linux and Python and SQL", _resume("Linux and Python and SQL"), KWS)
-    entries = load_repository(tmp_path)
+def test_suggest_ranks_by_coverage_then_posting_similarity():
+    linux = make_record("Linux", _resume("Linux"), KWS, saved_at="2026-01-01T00:00:00")
+    both = make_record("Linux and Python and SQL", _resume("Linux and Python and SQL"), KWS,
+                       saved_at="2026-01-02T00:00:00")
+    entries = [both, linux]
     got = suggest(entries, {"Linux", "Python", "SQL"}, KWS)
     assert got[0]["id"] == both["id"]
     assert set(got[0]["matched"]) == {"Linux", "Python", "SQL"} and got[0]["missing"] == []
@@ -78,11 +75,3 @@ def test_retarget_rescores_for_the_new_posting():
     bullets = [b for s in new["sections"] for e in s["entries"] for b in e["bullets"]]
     assert all(set(b["matched"]) <= {"SQL"} for b in bullets)
     assert r["wanted"] == ["Linux"]  # the original is untouched
-
-
-def test_delete(tmp_path):
-    rec = save_resume(tmp_path, "Linux", _resume("Linux"), KWS)
-    assert rec["id"] == resume_id("Linux", rec["resume"])
-    delete_resume(tmp_path, rec["id"])
-    delete_resume(tmp_path, rec["id"])  # already gone: no error
-    assert load_repository(tmp_path) == []

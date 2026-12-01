@@ -244,6 +244,30 @@ def apply_edits(resume: dict, edits: dict, keywords) -> dict:
     return rescore(resume, keywords)
 
 
+def apply_changes(resume: dict, keywords, *, edits: dict | None = None, added=(), removed=()) -> dict:
+    """Apply a job's hand changes in place: append `added` bullets, drop `removed` slots, then `apply_edits`.
+
+    An added bullet is {entity, label, text, source, status}; it goes to the entry for its entity (skipped when that
+    entry is not in the resume or already has that source). Edits may target added bullets.
+    """
+    entries = {e["entity"]: e for sec in resume["sections"] for e in sec["entries"] if e.get("entity")}
+    wanted = set(resume["wanted"])
+    for a in added:
+        entry = entries.get(a["entity"])
+        slot = slot_id(a["entity"], a["source"])
+        if entry is None or any(b["slot"] == slot for b in entry["bullets"]):
+            continue
+        b = {"source": a["source"], "label": a.get("label", ""), "text": a["text"], "status": a["status"],
+             "slot": slot, "added": True}
+        b["matched"] = sorted(wanted & set(tag_keywords(bullet_text(b), keywords)))
+        entry["bullets"].append(b)
+    gone = set(removed)
+    for sec in resume["sections"]:
+        for e in sec["entries"]:
+            e["bullets"] = [b for b in e["bullets"] if b["slot"] not in gone]
+    return apply_edits(resume, edits or {}, keywords)
+
+
 def _similarity(a: set[str], b: set[str]) -> float:
     return len(a & b) / max(1, len(a | b))
 

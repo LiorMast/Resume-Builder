@@ -1,13 +1,10 @@
-import csv
 import datetime as dt
-import json
 
 from tests.docx_fixture import make_docx
 from tests.profile_fixture import mini_profile
-from tools.build_components import main
-from tools.library import (CSV_COLUMNS, add_part, apply_custom, load_custom, new_part, replace_part,
-                           write_part_dicts)
-from tools.matching import load_parts
+from tools.build_components import run_build
+from tools.library import CSV_COLUMNS, add_part, apply_custom, new_part, replace_part
+from tools.llm import JsonlCache
 from tools.parts import Row
 
 DAY = dt.date(2026, 11, 26)
@@ -33,34 +30,34 @@ def test_new_part_shape():
     assert unreviewed["status"] == "unreviewed" and unreviewed["part_id"] != p["part_id"]
 
 
-def test_add_and_replace_roundtrip(tmp_path):
-    custom, parts = tmp_path / "custom_parts.json", tmp_path / "parts.csv"
+def test_add_and_replace():
     rows = _rows()
-    write_part_dicts(rows, parts)
-    assert load_parts(parts)[0]["keywords"] == ["Documentation"]
-
     added = new_part("exp_bullet", "dell", "", "Wrote runbooks.", {"Documentation"}, status="verified", today=DAY)
-    rows = add_part(custom, parts, rows, added)
-    assert [r["part_id"] for r in load_parts(parts)] == ["EXB-dell-aaaa", "EXB-dell-bbbb", added["part_id"]]
-    assert load_custom(custom)["added"][0]["status"] == "verified"
+    custom, rows = add_part({}, rows, added)
+    assert [r["part_id"] for r in rows] == ["EXB-dell-aaaa", "EXB-dell-bbbb", added["part_id"]]
+    assert custom["added"][0]["status"] == "verified"
 
     repl = new_part("exp_bullet", "dell", "", "Documented known issues in a wiki.", set(), status=None, today=DAY)
-    rows = replace_part(custom, parts, rows, "EXB-dell-aaaa", repl)
-    got = load_parts(parts)
-    assert [r["part_id"] for r in got] == [repl["part_id"], "EXB-dell-bbbb", added["part_id"]]  # same place
-    assert got[0]["claim_group"] == "dell.docs" and got[0]["profile_facts"] == ["dell.docs"]  # inherited
-    data = load_custom(custom)
-    assert data["retired"] == {"EXB-dell-aaaa": repl["part_id"]}
-    assert {a["part_id"]: a["status"] for a in data["added"]} == {added["part_id"]: "verified",
-                                                                  repl["part_id"]: None}
-    assert data["added"][1]["replaces"] == "EXB-dell-aaaa"
+    custom, rows = replace_part(custom, rows, "EXB-dell-aaaa", repl)
+    assert [r["part_id"] for r in rows] == [repl["part_id"], "EXB-dell-bbbb", added["part_id"]]  # same place
+    assert rows[0]["claim_group"] == "dell.docs" and rows[0]["profile_facts"] == ["dell.docs"]  # inherited
+    assert custom["retired"] == {"EXB-dell-aaaa": repl["part_id"]}
+    assert {a["part_id"]: a["status"] for a in custom["added"]} == {added["part_id"]: "verified",
+                                                                    repl["part_id"]: None}
+    assert custom["added"][1]["replaces"] == "EXB-dell-aaaa"
 
     # replacing the replacement retires it too and points the oldest id at the newest
     newer = new_part("exp_bullet", "dell", "", "Kept a wiki of known issues.", set(), status="verified", today=DAY)
-    replace_part(custom, parts, rows, repl["part_id"], newer)
-    data = load_custom(custom)
-    assert data["retired"] == {"EXB-dell-aaaa": newer["part_id"], repl["part_id"]: newer["part_id"]}
-    assert repl["part_id"] not in {a["part_id"] for a in data["added"]}
+    custom, rows = replace_part(custom, rows, repl["part_id"], newer)
+    assert custom["retired"] == {"EXB-dell-aaaa": newer["part_id"], repl["part_id"]: newer["part_id"]}
+    assert repl["part_id"] not in {a["part_id"] for a in custom["added"]}
+
+
+def test_add_part_leaves_its_inputs_alone():
+    rows = _rows()
+    custom = {"added": [], "retired": {}}
+    add_part(custom, rows, new_part("exp_bullet", "dell", "", "Wrote runbooks.", set(), status=None))
+    assert custom == {"added": [], "retired": {}} and len(rows) == 2
 
 
 def test_apply_custom_drops_retired_and_adds_once():
@@ -84,25 +81,22 @@ def test_build_keeps_custom_parts_and_their_status(tmp_path):
         [("• Documentation:", True), (" Documented known issues.", False)],
         [("EDUCATION & CERTIFICATIONS", True)], [("Ruppin Academic Center (2022-2025)", True)],
     ], modified="2026-08-17")
-    out = tmp_path / "out"
-    out.mkdir()
-    profile = tmp_path / "profile.json"
-    profile.write_text(json.dumps(mini_profile()), encoding="utf-8")
-    args = ["--root", str(tmp_path / "root"), "--out", str(out), "--profile", str(profile)]
-    assert main(args) == 0
-    old = next(r for r in load_parts(out / "resume_parts.csv") if r["section"] == "exp_bullet")
 
-    rows = load_parts(out / "resume_parts.csv")
+    def build(custom):
+        return run_build(tmp_path / "root", profile=mini_profile(), keywords_data=None, custom=custom,
+                         overrides={}, cache=JsonlCache(tmp_path / "c.jsonl")).rows
+
+    first = build({})
+    old = next(r for r in first if r.section == "exp_bullet")
+    rows = [{k: getattr(r, k) for k in CSV_COLUMNS} for r in first]
     mine = new_part("exp_bullet", "dell", "", "Kept a wiki of known issues.", set(), status="verified",
                     profile_facts=["dell.docs"], claim_group="dell.docs", today=DAY)
     loose = new_part("exp_bullet", "dell", "", "Answered tickets.", set(), status=None, today=DAY)
-    rows = replace_part(out / "custom_parts.json", out / "resume_parts.csv", rows, old["part_id"], mine)
-    add_part(out / "custom_parts.json", out / "resume_parts.csv", rows, loose)
+    custom, rows = replace_part({}, rows, old.part_id, mine)
+    custom, rows = add_part(custom, rows, loose)
 
-    assert main(args) == 0  # rebuild from the resumes: the GUI's changes survive
-    with open(out / "resume_parts.csv", encoding="utf-8-sig", newline="") as f:
-        by_id = {r["part_id"]: r for r in csv.DictReader(f)}
-    assert old["part_id"] not in by_id
-    assert by_id[mine["part_id"]]["status"] == "verified" and by_id[mine["part_id"]]["sources"] == "custom"
-    assert by_id[mine["part_id"]]["claim_group"] == "dell.docs"
-    assert by_id[loose["part_id"]]["status"] == "unreviewed"  # no chosen status, no cached verdict
+    by_id = {r.part_id: r for r in build(custom)}  # rebuild from the resumes: the app's changes survive
+    assert old.part_id not in by_id
+    assert by_id[mine["part_id"]].status == "verified" and by_id[mine["part_id"]].sources == ["custom"]
+    assert by_id[mine["part_id"]].claim_group == "dell.docs"
+    assert by_id[loose["part_id"]].status == "unreviewed"  # no chosen status, no cached verdict

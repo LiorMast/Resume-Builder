@@ -1,94 +1,14 @@
-"""Helpers for the GUI profile editor: table round-trips, blank entries, validation and safe saving.
-
-Kept free of Streamlit so it can be unit-tested.
-"""
+"""Profile helpers for the editor: blank entries, entry titles, validation and the checks before saving."""
 from __future__ import annotations
 
 import datetime as dt
 import json
-import math
-import os
-from pathlib import Path
 
 REQUIRED_SECTIONS = ("meta", "basics", "work", "military", "education", "certificates", "projects", "skills",
                      "skillInventory", "softSkills", "assessments", "languages", "targetTracks")
 ENTITY_SECTIONS = ("work", "military", "education", "certificates", "projects")
 FACT_STATUSES = ("verified", "unconfirmed")
 SKILL_TIERS = ("evidenced", "listed", "rare", "rejected")
-LIST_SEP = "; "  # how a list of strings is shown inside one table cell
-KEEP_BACKUPS = 20
-
-
-def _scalar(v) -> bool:
-    return v is None or isinstance(v, (str, int, float, bool))
-
-
-def _str_list(v) -> bool:
-    return isinstance(v, list) and all(isinstance(x, str) and LIST_SEP.strip() not in x for x in v)
-
-
-def is_table(value) -> bool:
-    """A list of flat dicts (values are scalars or lists of strings) that can be edited as one table."""
-    return (isinstance(value, list) and bool(value) and all(isinstance(r, dict) for r in value)
-            and all(_scalar(v) or _str_list(v) for r in value for v in r.values()))
-
-
-def table_columns(records: list[dict]) -> tuple[list[str], set[str], set[str]]:
-    """Column order (first-seen), the columns holding lists, and the columns holding only ints."""
-    cols: list[str] = []
-    for r in records:
-        cols += [k for k in r if k not in cols]
-    list_cols = {c for c in cols if any(isinstance(r.get(c), list) for r in records)}
-    vals = {c: [r[c] for r in records if c in r and r[c] is not None] for c in cols}
-    int_cols = {c for c in cols if vals[c] and all(isinstance(v, int) and not isinstance(v, bool) for v in vals[c])}
-    return cols, list_cols, int_cols
-
-
-def to_table_rows(records: list[dict]) -> list[dict]:
-    """Rows for a data editor: list cells become 'a; b' strings."""
-    _, list_cols, _ = table_columns(records)
-    return [{k: LIST_SEP.join(v) if k in list_cols else v for k, v in r.items()} for r in records]
-
-
-def _missing(v) -> bool:
-    return v is None or (isinstance(v, float) and math.isnan(v))
-
-
-def _plain(v):
-    """numpy scalars -> Python scalars, so the result is JSON-serialisable."""
-    return v.item() if hasattr(v, "item") and not isinstance(v, (str, bytes)) else v
-
-
-def from_table_rows(rows: list[tuple[object, dict]], original: list[dict]) -> list[dict]:
-    """Turn edited rows back into records.
-
-    `rows` are (index, row) pairs as a data editor returns them; an index inside `original` maps the row to the
-    record it was made from, so keys that record did not have are not added just because the cell is empty.
-    """
-    cols, list_cols, int_cols = table_columns(original)
-    out = []
-    for idx, row in rows:
-        orig = original[idx] if isinstance(idx, int) and 0 <= idx < len(original) else {}
-        rec = {}
-        for k in [*orig, *(c for c in cols if c not in orig), *(c for c in row if c not in cols and c not in orig)]:
-            if k not in row:
-                continue
-            v = _plain(row[k])
-            if _missing(v):
-                continue
-            if k in list_cols:
-                v = [x.strip() for x in str(v).split(LIST_SEP.strip()) if x.strip()]
-                if not v and k not in orig:
-                    continue
-            elif isinstance(v, float) and v.is_integer() and (
-                    k in int_cols or (isinstance(orig.get(k), int) and not isinstance(orig.get(k), bool))):
-                v = int(v)
-            elif v == "" and k not in orig:
-                continue
-            rec[k] = v
-        if rec:
-            out.append(rec)
-    return out
 
 
 def blank_like(value):
@@ -169,23 +89,11 @@ def dump_profile(profile: dict) -> str:
     return json.dumps(profile, indent=2, ensure_ascii=False) + "\n"
 
 
-def save_profile(path: Path, profile: dict, today: dt.date | None = None) -> Path | None:
-    """Back up the current file, stamp meta.lastModified and write atomically. Returns the backup path."""
+def prepare_profile(profile: dict, today: dt.date | None = None) -> dict:
+    """Check a profile before it is saved and stamp meta.lastModified. Raises ValueError listing the problems."""
     errs = validate_profile(profile)
     if errs:
         raise ValueError("; ".join(errs))
     if isinstance(profile.get("meta"), dict):
         profile["meta"]["lastModified"] = (today or dt.date.today()).isoformat()
-    backup = None
-    if path.exists():
-        bdir = path.parent / "backups"
-        bdir.mkdir(exist_ok=True)
-        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        backup = bdir / f"{path.stem}-{stamp}{path.suffix}"
-        backup.write_bytes(path.read_bytes())
-        for old in sorted(bdir.glob(f"{path.stem}-*{path.suffix}"))[:-KEEP_BACKUPS]:
-            old.unlink()
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(dump_profile(profile), encoding="utf-8")
-    os.replace(tmp, path)
-    return backup
+    return profile

@@ -1,13 +1,14 @@
-"""Parts added or replaced from the GUI, kept in components/custom_parts.json so they survive rebuilds.
+"""Parts added or replaced in the web app, kept apart from the build so they survive rebuilds.
 
-resume_parts.csv is regenerated from the resumes on every build, so the GUI records its changes here and the build
-merges them back in: `added` parts are appended and `retired` parts (replaced by a newer version) are dropped. The GUI
-also patches resume_parts.csv straight away so the change shows without a rebuild.
+The parts table is regenerated from the resumes on every build, so the app records its changes in a "custom parts"
+document and the build merges them back in: `added` parts are appended and `retired` parts (replaced by a newer
+version) are dropped. The app also updates the parts table straight away so the change shows without a rebuild.
 
-custom_parts.json:
+Custom parts document (stored in Postgres; exported as custom_parts.json):
   {"added": [{part_id, section, entity, label, text, lang, status, profile_facts, claim_group, replaces, created}],
    "retired": {old_part_id: new_part_id}}
 `status` is the status chosen when saving ("verified", ...), or null to let the build's fact-check decide.
+The functions here are pure: they take and return the document and the table rows; the caller stores them.
 """
 from __future__ import annotations
 
@@ -45,18 +46,15 @@ def write_part_dicts(rows: list[dict], path) -> None:
     os.replace(tmp, path)
 
 
-def load_custom(path) -> dict:
-    path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+def normalize_custom(data) -> dict:
+    data = data or {}
     return {"added": list(data.get("added", [])), "retired": dict(data.get("retired", {}))}
 
 
-def save_custom(path, data: dict) -> None:
+def load_custom(path) -> dict:
+    """Read a custom_parts.json file (used by the one-time import)."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    return normalize_custom(json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
 
 
 def new_part(section: str, entity: str, label: str, text: str, keywords, *, status: str | None,
@@ -80,8 +78,9 @@ def _record(part: dict) -> dict:
     return rec
 
 
-def _store(custom_path, parts_csv, rows: list[dict], part: dict, retire: str = "") -> list[dict]:
-    data = load_custom(custom_path)
+def record_part(custom: dict, rows: list[dict], part: dict, retire: str = "") -> tuple[dict, list[dict]]:
+    """Record `part` in the custom document and the table rows; with `retire`, it takes that part's place."""
+    data = normalize_custom(custom)
     data["added"] = [a for a in data["added"] if a["part_id"] not in (part["part_id"], retire)] + [_record(part)]
     if retire and retire != part["part_id"]:
         data["retired"][retire] = part["part_id"]
@@ -89,7 +88,6 @@ def _store(custom_path, parts_csv, rows: list[dict], part: dict, retire: str = "
             if new == retire:
                 data["retired"][old] = part["part_id"]
     data["retired"].pop(part["part_id"], None)
-    save_custom(custom_path, data)
     row = {k: part[k] for k in CSV_COLUMNS}
     out, placed = [], False
     for r in rows:  # the new row takes the retired row's place; otherwise it goes last
@@ -102,16 +100,15 @@ def _store(custom_path, parts_csv, rows: list[dict], part: dict, retire: str = "
             out.append(r)
     if not placed:
         out.append(row)
-    write_part_dicts(out, parts_csv)
-    return out
+    return data, out
 
 
-def add_part(custom_path, parts_csv, rows: list[dict], part: dict) -> list[dict]:
-    """Record a new part and add it to the parts table. Returns the new table rows."""
-    return _store(custom_path, parts_csv, rows, part)
+def add_part(custom: dict, rows: list[dict], part: dict) -> tuple[dict, list[dict]]:
+    """Record a new part and add it to the parts table."""
+    return record_part(custom, rows, part)
 
 
-def replace_part(custom_path, parts_csv, rows: list[dict], old_id: str, part: dict) -> list[dict]:
+def replace_part(custom: dict, rows: list[dict], old_id: str, part: dict) -> tuple[dict, list[dict]]:
     """Record `part` as the replacement of `old_id` (which is retired) and swap it into the parts table.
 
     The replacement keeps the old part's claim group and profile facts when it has none of its own.
@@ -120,7 +117,7 @@ def replace_part(custom_path, parts_csv, rows: list[dict], old_id: str, part: di
     if old:
         part = {**part, "claim_group": part.get("claim_group") or old.get("claim_group", ""),
                 "profile_facts": part.get("profile_facts") or list(old.get("profile_facts", []))}
-    return _store(custom_path, parts_csv, rows, {**part, "replaces": old_id}, retire=old_id)
+    return record_part(custom, rows, {**part, "replaces": old_id}, retire=old_id)
 
 
 def apply_custom(rows: list[Row], custom: dict) -> list[Row]:

@@ -1,10 +1,12 @@
-"""Repository of saved resumes: one JSON file per resume, and keyword matching against a new posting."""
+"""Saved resumes: record shape, ranking saved resumes against a new posting, retargeting one to it.
+
+The records are stored in Postgres (backend/store.py); `load_repository` reads the older one-JSON-file-per-resume
+folder for the one-time import."""
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -23,19 +25,13 @@ def resume_id(posting: str, resume: dict) -> str:
     return hashlib.sha1(f"{posting}\n\0\n{to_markdown(resume)}".encode()).hexdigest()[:12]
 
 
-def save_resume(directory, posting: str, resume: dict, keywords) -> dict:
-    """Write (or refresh) the entry for this posting and resume; returns the stored record."""
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-    record = {"id": resume_id(posting, resume), "saved_at": datetime.now().isoformat(timespec="seconds"),
+def make_record(posting: str, resume: dict, keywords, *, saved_at: str | None = None) -> dict:
+    """The stored form of a saved resume, as JSON-safe data (sets become sorted lists)."""
+    record = {"id": resume_id(posting, resume),
+              "saved_at": saved_at or datetime.now().isoformat(timespec="seconds"),
               "title": resume.get("title", ""), "posting": posting,
               "posting_keywords": tag_keywords(posting, keywords), "resume": resume}
-    record = json.loads(json.dumps(record, default=_json_default))  # what a later load returns
-    path = directory / f"{record['id']}.json"
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-    return record
+    return json.loads(json.dumps(record, default=_json_default))
 
 
 def load_repository(directory) -> list[dict]:
@@ -51,10 +47,6 @@ def load_repository(directory) -> list[dict]:
             out.append(rec)
     out.sort(key=lambda r: (str(r.get("saved_at", "")), r["id"]), reverse=True)
     return out
-
-
-def delete_resume(directory, entry_id: str) -> None:
-    (Path(directory) / f"{entry_id}.json").unlink(missing_ok=True)
 
 
 def resume_keywords(rec: dict, keywords) -> set[str]:

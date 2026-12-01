@@ -10,6 +10,9 @@ from pathlib import Path
 CATEGORIES = ("Languages", "Frontend", "Backend", "Mobile", "Databases", "Cloud", "DevOps", "Testing", "AI",
               "Systems & Networking", "Security", "Tools", "Methodologies", "Duties & Domains", "Soft Skills")
 
+INDEX_COLUMNS = ["keyword", "category", "aliases", "profile_tier", "n_parts", "n_verified", "n_resumes", "sections",
+                 "verified_part_ids"]
+
 _HEB = re.compile(r"[֐-׿]")
 _HEB_PREFIX = "[והבלמשכ]?"
 
@@ -30,7 +33,11 @@ def _alias_regex(alias: str) -> str:
 
 
 def load_keywords(path) -> list[Keyword]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return parse_keywords(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def parse_keywords(data: dict) -> list[Keyword]:
+    """Compile a keyword dictionary ({name: {category, aliases, pattern?}}, the keywords.json format)."""
     out = []
     for name, entry in data.items():
         alts = []

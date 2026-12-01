@@ -1,0 +1,23 @@
+# Postgres for the Resume Builder web app. Bound to localhost only; the data lives in a named Docker volume, outside
+# the repository. Start it with: docker compose up -d db
+services:
+  db:
+    image: postgres:18
+    container_name: resume-builder-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: resume
+      POSTGRES_PASSWORD: resume
+      POSTGRES_DB: resume_builder
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - resume-builder-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U resume -d resume_builder"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  resume-builder-db:

@@ -8,3 +8,32 @@ def no_real_credentials(monkeypatch):
                  "NVIDIA_API_KEY", "NVIDIA_MODELS", "NVIDIA_THINKING",
                  "AWS_BEARER_TOKEN_BEDROCK", "AWS_REGION"):
         monkeypatch.delenv(name, raising=False)
+
+
+TEST_DATABASE_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_test"
+
+
+@pytest.fixture(scope="session")
+def _test_engine():
+    import os
+
+    from sqlalchemy.exc import OperationalError
+
+    from backend import db
+    engine = db.use_database(os.environ.get("TEST_DATABASE_URL", TEST_DATABASE_URL))
+    try:
+        with engine.connect():
+            pass
+    except OperationalError:
+        pytest.skip("Postgres is not running (start it with: docker compose up -d db)")
+    db.metadata.create_all(engine)
+    return engine
+
+
+@pytest.fixture
+def db(_test_engine):
+    """An empty test database, emptied again afterwards."""
+    from backend import store
+    store.clear_all()
+    yield _test_engine
+    store.clear_all()
