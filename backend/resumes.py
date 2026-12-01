@@ -1,0 +1,62 @@
+"""A job's resume: generated from its posting (or retargeted from a saved version), with the job's hand changes."""
+from __future__ import annotations
+
+from backend import store
+from tools.generate import apply_changes, generate_resume, resume_slots
+from tools.keywords import tag_keywords
+from tools.repository import retarget
+
+DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8}
+EXTRA_STATUSES = ("unconfirmed", "unreviewed")
+LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30)}
+
+
+class NoProfile(Exception):
+    pass
+
+
+def clean_options(raw) -> dict:
+    """Generation options with defaults filled in and values clamped to their limits."""
+    out = dict(DEFAULT_OPTIONS)
+    if isinstance(raw, dict):
+        if isinstance(raw.get("allow"), list):
+            out["allow"] = sorted({s for s in raw["allow"] if s in EXTRA_STATUSES})
+        for k, (lo, hi) in LIMITS.items():
+            v = raw.get(k)
+            if isinstance(v, int) and not isinstance(v, bool):
+                out[k] = min(max(v, lo), hi)
+    return out
+
+
+def options_for(job: dict) -> dict:
+    return clean_options({**clean_options(store.get_doc("generate_defaults")), **(job.get("options") or {})})
+
+
+def allowed_statuses(options: dict) -> set[str]:
+    return {"verified", *options["allow"]}
+
+
+def job_resume(job: dict) -> dict:
+    """The resume shown for a job right now."""
+    d = store.data()
+    if d.profile is None:
+        raise NoProfile()
+    if job.get("base_version_id"):
+        version = store.get_version(job["base_version_id"])
+        resume = retarget(version["resume"], tag_keywords(job["posting"], d.keywords), d.keywords)
+    else:
+        o = options_for(job)
+        resume = generate_resume(job["posting"], d.profile, d.rows, d.keywords, statuses=allowed_statuses(o),
+                                 max_bullets=o["max_bullets"], max_projects=o["max_projects"],
+                                 skills_per_category=o["per_cat"])
+    return apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
+
+
+def stale_edits(job: dict, resume: dict) -> list[str]:
+    """Edited slots that are no longer in the resume (the library or profile changed under them)."""
+    present = {s["slot"] for s in resume_slots(resume)}
+    return sorted(slot for slot in job["edits"] if slot not in present)
+
+
+def coverage(resume: dict) -> dict:
+    return {"matched": len(resume["matched"]), "wanted": len(resume["wanted"])}

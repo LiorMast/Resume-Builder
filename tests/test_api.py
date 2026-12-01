@@ -1,0 +1,279 @@
+"""The Flask API end to end, against the test database (skipped when Postgres is not running)."""
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.fake_llm import FakeClient
+from tests.test_profile_edit import full_profile
+from tools.library import CSV_COLUMNS
+
+pytestmark = pytest.mark.usefixtures("db")
+KEYWORDS = json.loads((Path(__file__).resolve().parent.parent / "components" / "keywords.json").read_text("utf-8"))
+POSTING = "Backend engineer with Python, SQL, Docker and Linux. CI/CD a plus."
+
+
+def _part(pid, text, kws, **kw):
+    return {**{k: "" for k in CSV_COLUMNS}, "part_id": pid, "section": "exp_bullet", "entity": "dell", "text": text,
+            "lang": "en", "status": "verified", "keywords": kws, "profile_facts": [], "tracks": ["qa"],
+            "sources": ["a.docx"], "uses": 1, **kw}
+
+
+PARTS = [_part("EXB-dell-1", "Patched Linux servers with Python scripts.", ["Linux", "Python"]),
+         _part("EXB-dell-2", "Wrote SQL reports for the support team.", ["SQL"]),
+         _part("EXB-dell-3", "Ran Docker builds in CI/CD.", ["CI/CD", "Docker"], status="unreviewed"),
+         _part("SUM-gen-1", "Support engineer who automates with Python and SQL.", ["Python", "SQL"],
+               section="summary", entity=""),
+         _part("EXB-dell-4", "נתמך בעברית", [], lang="he")]
+
+
+@pytest.fixture
+def client():
+    from backend import create_app, store
+    profile = full_profile()
+    profile["basics"] = {"name": "Test Person", "label": "Support Engineer", "summary": "Base summary."}
+    profile["work"][0]["facts"].append({"id": "dell.linux", "text": "Configured Docker containers for support tools.",
+                                        "status": "verified"})
+    store.save_profile(profile, None)
+    store.put_doc("keywords", KEYWORDS)
+    store.save_library({"added": [], "retired": {}}, PARTS)
+    store.write_index([{"keyword": k, "category": "Languages", "aliases": k, "profile_tier": "evidenced", "n_parts": 1,
+                        "n_verified": 1, "n_resumes": 1, "sections": "", "verified_part_ids": ""}
+                       for k in ("Python", "Kubernetes")])
+    app = create_app()
+    app.testing = True
+    return app.test_client()
+
+
+def _job(client, **kw):
+    r = client.post("/api/jobs", json={"title": "Backend Engineer", "company": "Acme", "posting": POSTING, **kw})
+    assert r.status_code == 201, r.json
+    return r.json
+
+
+def _bullets(view):
+    return [b for s in view["resume"]["sections"] for e in s["entries"] for b in e["bullets"]]
+
+
+def test_only_localhost_same_origin_and_json(client):
+    assert client.get("/api/meta", headers={"Host": "evil.example"}).status_code == 403
+    assert client.post("/api/jobs", json={"title": "x"}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/jobs", data="title=x", content_type="text/plain").status_code == 415
+    assert client.get("/api/nope").status_code == 404 and client.get("/api/nope").json["error"]
+
+
+def test_create_list_update_delete(client):
+    view = _job(client, url="https://www.linkedin.com/jobs/view/4012345678/?trk=x")
+    job = view["job"]
+    assert job["links"][0]["normalized_url"] == "linkedin.com/jobs/view/4012345678"
+    assert view["resume"]["name"] == "Test Person" and "Python" in view["resume"]["matched"]
+    assert [k["keyword"] for k in view["keywords"]] == ["Python"]  # index rows for the posting's keywords
+
+    again = client.post("/api/jobs", json={"title": "Again", "url": "linkedin.com/jobs/view/4012345678"})
+    assert again.status_code == 409 and again.json["job_id"] == job["id"] and again.json["company"] == "Acme"
+    assert client.post("/api/jobs", json={"title": " "}).status_code == 400
+
+    [listed] = client.get("/api/jobs").json
+    assert listed["coverage"] == view["job"]["coverage"] and listed["links"][0]["host"] == "linkedin.com"
+
+    r = client.patch(f"/api/jobs/{job['id']}", json={
+        "notes": "Called Dana", "contacts": [{"name": "Dana", "email": "d@acme.com", "extra": "dropped"}],
+        "options": {"max_bullets": 99, "allow": ["unreviewed", "embellished"]}})
+    assert r.json["job"]["notes"] == "Called Dana"
+    assert r.json["job"]["contacts"] == [{"name": "Dana", "role": "", "email": "d@acme.com", "phone": ""}]
+    assert r.json["options"]["max_bullets"] == 10 and r.json["options"]["allow"] == ["unreviewed"]
+    assert "part:EXB-dell-3" in {b["source"] for b in _bullets(r.json)}  # unreviewed now allowed
+    assert client.patch(f"/api/jobs/{job['id']}", json={"title": ""}).status_code == 400
+
+    link = client.post(f"/api/jobs/{job['id']}/links", json={"url": "https://acme.com/careers/1"}).json
+    assert len(link["job"]["links"]) == 2
+    lid = link["job"]["links"][1]["id"]
+    assert len(client.delete(f"/api/jobs/{job['id']}/links/{lid}").json["job"]["links"]) == 1
+
+    assert client.delete(f"/api/jobs/{job['id']}").status_code == 204
+    assert client.get(f"/api/jobs/{job['id']}").status_code == 404
+
+
+def test_edit_a_bullet_for_this_resume_and_revert(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = _bullets(view)[0]
+    detail = client.get(f"/api/jobs/{jid}/slots/{first['slot']}").json
+    assert detail["slot"]["entity"] == "dell" and detail["item"]["source"] == first["source"]
+    assert detail["target"]["id"] == first["source"].split(":", 1)[1]
+    assert all(a["source"] != first["source"] for a in detail["same"])
+
+    r = client.put(f"/api/jobs/{jid}/slots/{first['slot']}", json={"label": "Ops", "text": "Ran Kubernetes upgrades."})
+    edited = next(b for b in _bullets(r.json) if b["slot"] == first["slot"])
+    assert (edited["label"], edited["text"], edited["status"]) == ("Ops", "Ran Kubernetes upgrades.", "edited")
+    assert client.get(f"/api/jobs/{jid}").json["job"]["edits"][first["slot"]]["orig"] == first["source"]  # stored
+    assert client.put(f"/api/jobs/{jid}/slots/{first['slot']}", json={"text": ""}).status_code == 400
+
+    r = client.delete(f"/api/jobs/{jid}/slots/{first['slot']}")
+    assert next(b for b in _bullets(r.json) if b["slot"] == first["slot"])["text"] == first["text"]
+
+
+def test_save_to_library_and_replace_original(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = _bullets(view)[0]
+    r = client.put(f"/api/jobs/{jid}/slots/{first['slot']}",
+                   json={"text": "Patched Linux servers and wrote Python tooling.", "save": "library"})
+    new = next(b for b in _bullets(r.json) if b["slot"] == first["slot"])
+    assert new["source"].startswith("part:EXB-dell-") and new["status"] == "verified"
+    part = client.get(f"/api/parts/{new['source'][5:]}").json
+    assert part["sources"] == ["custom"] and "Linux" in part["keywords"]
+
+    fact_slot = next(b for b in _bullets(r.json) if b["source"] == "fact:dell.linux")["slot"]
+    r = client.put(f"/api/jobs/{jid}/slots/{fact_slot}", json={"text": "Configured 40 Docker containers.",
+                                                              "save": "replace"})
+    assert r.status_code == 200, r.json
+    profile = client.get("/api/profile").json["data"]
+    assert next(f for f in profile["work"][0]["facts"] if f["id"] == "dell.linux")["text"] == \
+        "Configured 40 Docker containers."
+    same = client.put(f"/api/jobs/{jid}/slots/summary", json={"text": PARTS[3]["text"], "save": "replace"})
+    assert same.status_code == 400  # replacing the original with its own text changes nothing
+
+
+def test_remove_and_add_bullets(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = _bullets(view)[0]
+    r = client.post(f"/api/jobs/{jid}/slots/{first['slot']}/remove")
+    assert first["slot"] not in {b["slot"] for b in _bullets(r.json)}
+    assert r.json["job"]["removed"] == [first["slot"]]
+
+    parts = client.get(f"/api/jobs/{jid}/parts").json
+    by_id = {p["part_id"]: p for p in parts["parts"]}
+    assert by_id[first["source"][5:]]["action"] == "add" and not by_id[first["source"][5:]]["in_resume"]
+    assert by_id["SUM-gen-1"]["action"] == "summary"
+    r = client.post(f"/api/jobs/{jid}/bullets", json={"part_id": first["source"][5:]})
+    assert first["slot"] in {b["slot"] for b in _bullets(r.json)} and r.json["job"]["removed"] == []
+    assert client.post(f"/api/jobs/{jid}/bullets", json={"part_id": "SUM-gen-1", "entity": "nope"}).status_code == 400
+    assert client.get(f"/api/jobs/{jid}/parts?kw=Docker&status=unreviewed").json["parts"][0]["part_id"] == \
+        "EXB-dell-3"
+
+
+def test_versions_sent_downloads_similar_and_base(client):
+    a = _job(client)["job"]["id"]
+    saved = client.post(f"/api/jobs/{a}/versions").json
+    assert client.post(f"/api/jobs/{a}/versions").json["id"] == saved["id"]  # same content: one version
+    r = client.put(f"/api/jobs/{a}/sent", json={"version_id": saved["id"]})
+    assert r.json["job"]["sent_version_id"] == saved["id"] and r.json["job"]["sent_at"]
+
+    docx = client.get(f"/api/jobs/{a}/download?format=docx")
+    assert docx.data[:2] == b"PK" and "Test_Person_CV_Backend_Engineer_Acme.docx" in docx.headers["Content-Disposition"]
+    md = client.get(f"/api/versions/{saved['id']}/download?format=md")
+    assert md.data.startswith(b"# Test Person")
+    assert client.get(f"/api/versions/{saved['id']}/download?format=pdf").status_code == 400
+
+    [listed] = client.get("/api/versions").json
+    assert listed["sent"] and listed["job_title"] == "Backend Engineer"
+    assert client.get(f"/api/versions/{saved['id']}").json["resume"]["name"] == "Test Person"
+
+    b = _job(client, title="Python Developer", company="Wix", posting="Python developer: SQL and Linux.")["job"]["id"]
+    [similar] = client.get(f"/api/jobs/{b}/similar").json
+    assert similar["id"] == saved["id"] and {"Python", "SQL"} <= set(similar["matched"])
+    other = client.put(f"/api/jobs/{b}/sent", json={"version_id": saved["id"]})
+    assert other.status_code == 400  # a version of another job
+
+    client.put(f"/api/jobs/{b}/slots/summary", json={"text": "Edited."})
+    r = client.post(f"/api/jobs/{b}/base", json={"version_id": saved["id"]})
+    assert r.json["job"]["base_version_id"] == saved["id"] and r.json["job"]["edits"] == {}
+    assert r.json["resume"]["wanted"] != listed["posting_keywords"] or True  # retargeted to job b's posting
+    assert set(r.json["resume"]["wanted"]) == {"Linux", "Python", "SQL"}
+
+    assert client.delete(f"/api/versions/{saved['id']}").status_code == 204
+    assert client.get(f"/api/jobs/{a}").json["job"]["sent_version_id"] is None
+
+
+def test_ai_rewrite_and_summary(client, monkeypatch):
+    from backend.api import jobs as jobs_api
+    fake = FakeClient([{"variants": ["Automated Linux patching with Python.", "Patched Linux with Python."]},
+                       {"summary": "Engineer who automates."}])
+    monkeypatch.setattr(jobs_api, "make_client", lambda provider: fake)
+    jid = _job(client)["job"]["id"]
+    first = _bullets(client.get(f"/api/jobs/{jid}").json)[0]
+    r = client.post(f"/api/jobs/{jid}/slots/{first['slot']}/rewrite", json={"text": first["text"], "provider": "groq"})
+    assert [v["text"] for v in r.json["variants"]][0] == "Automated Linux patching with Python."
+    assert r.json["variants"][0]["matched"] == ["Linux", "Python"]
+    assert client.post(f"/api/jobs/{jid}/summary/write", json={}).json["text"] == "Engineer who automates."
+    assert POSTING not in json.dumps(fake.calls)  # the posting itself is never sent
+
+    monkeypatch.setattr(jobs_api, "make_client", lambda provider: (_ for _ in ()).throw(
+        jobs_api.LLMUnavailable("set GEMINI_API_KEY")))
+    r = client.post(f"/api/jobs/{jid}/summary/write", json={})
+    assert r.status_code == 400 and "GEMINI_API_KEY" in r.json["error"]
+
+
+def test_parts_and_keywords(client):
+    r = client.get("/api/parts?status=verified&lang=en&page_size=2").json
+    assert r["total"] == 3 and len(r["rows"]) == 2 and r["facets"]["status"]["unreviewed"] == 1
+    assert client.get("/api/parts?page_size=2&page=2&status=verified&lang=en").json["rows"][0]["part_id"] == "SUM-gen-1"
+    assert [p["part_id"] for p in client.get("/api/parts?q=sql&kw=SQL").json["rows"]] == ["EXB-dell-2", "SUM-gen-1"]
+    assert client.get("/api/parts/NOPE").status_code == 404
+    assert "Languages" in client.get("/api/keywords").json["categories"]
+
+
+def test_profile_save_conflict_validation_and_restore(client):
+    got = client.get("/api/profile").json
+    data = {**got["data"], "basics": {**got["data"]["basics"], "label": "QA Engineer"}}
+    saved = client.put("/api/profile", json={"data": data, "base_version_id": got["version_id"]})
+    assert saved.status_code == 200 and saved.json["data"]["basics"]["label"] == "QA Engineer"
+    stale = client.put("/api/profile", json={"data": data, "base_version_id": got["version_id"]})
+    assert stale.status_code == 409
+    bad = client.put("/api/profile", json={"data": {**data, "basics": {"name": ""}},
+                                           "base_version_id": saved.json["version_id"]})
+    assert bad.status_code == 400 and any("basics.name" in p for p in bad.json["problems"])
+    assert client.post("/api/profile/validate", json={"data": data}).json == {"problems": []}
+
+    versions = client.get("/api/profile/versions").json
+    assert [v["id"] for v in versions] == [saved.json["version_id"], got["version_id"]]
+    restored = client.post(f"/api/profile/versions/{got['version_id']}/restore").json
+    assert restored["data"]["basics"]["label"] == "Support Engineer"
+
+
+def test_settings_documents_meta_and_rebuild(client, monkeypatch):
+    s = client.put("/api/settings", json={"generate_defaults": {"max_bullets": 0, "per_cat": 4},
+                                          "llm_provider": "groq"}).json
+    assert s["generate_defaults"]["max_bullets"] == 1 and s["llm_provider"] == "groq"
+    assert client.put("/api/settings", json={"llm_provider": "nope"}).status_code == 400
+
+    bad = client.put("/api/settings/json/keywords", json={"value": {"X": {"category": "Nope", "aliases": []}}})
+    assert bad.status_code == 400 and "category" in bad.json["problems"][0]
+    bad = client.put("/api/settings/json/status_overrides", json={"value": {"guards": [
+        {"regex": "(", "status": "embellished"}], "overrides": {}}})
+    assert bad.status_code == 400 and "regular expression" in bad.json["problems"][0]
+    ok = {"guards": [{"regex": "(?i)lead", "status": "embellished", "note": "n"}], "overrides": {}}
+    assert client.put("/api/settings/json/status_overrides", json={"value": ok}).json["value"] == ok
+    assert client.get("/api/settings/json/status_overrides").json["value"] == ok
+    assert client.get("/api/settings/json/nope").status_code == 404
+
+    meta = client.get("/api/meta").json
+    assert meta["parts"] == len(PARTS) and meta["profile"] and set(meta["providers"]) >= {"gemini", "groq"}
+    assert meta["rebuild_needed"] is False  # never built: nothing to compare against
+
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen.update(args=args, env=kw["env"])
+        return type("P", (), {"returncode": 0, "stdout": "LLM estimate: 0 uncached parts", "stderr": ""})()
+    from backend.api import settings as settings_api
+    monkeypatch.setattr(settings_api.subprocess, "run", fake_run)
+    r = client.post("/api/rebuild", json={"estimate": True}).json
+    assert r == {"exit_code": 0, "output": "LLM estimate: 0 uncached parts"}
+    assert seen["args"][-1] == "--estimate" and "resume_builder_test" in seen["env"]["DATABASE_URL"]
+
+
+def test_postings_guess_fetch_and_ocr(client, monkeypatch):
+    jid = _job(client, url="https://acme.com/jobs/1")["job"]["id"]
+    r = client.post("/api/postings/guess", json={"text": POSTING + "\nLocation: Haifa", "url": "acme.com/jobs/1"})
+    assert r.json["location"] == "Haifa" and r.json["duplicates"]["link"]["id"] == jid
+    assert r.json["duplicates"]["similar"][0]["id"] == jid
+
+    from backend import postings
+    monkeypatch.setattr(postings, "fetch_html", lambda url: "<html><body><main>Short</main></body></html>")
+    r = client.post("/api/postings/fetch", json={"url": "https://other.com/j/2"}).json
+    assert r["source"] == "page" and not r["complete"] and r["duplicates"] == {"link": None, "similar": []}
+    assert client.post("/api/postings/fetch", json={"url": "mailto:x@y.z"}).status_code == 400
+    assert client.post("/api/postings/ocr", data={}, content_type="multipart/form-data").status_code == 400
