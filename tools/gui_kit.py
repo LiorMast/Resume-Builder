@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import html
+import json
+import uuid
 from typing import Any
 
 import streamlit as st
@@ -20,7 +22,6 @@ CSS = """
 .block-container { max-width: 1180px; padding-top: 2.25rem; padding-bottom: 4rem; }
 [data-testid="stDecoration"] { display: none; }
 [data-testid="stSidebarHeader"] { padding-bottom: 0; }
-[data-testid="stCaptionContainer"] { opacity: .72; }
 [data-testid="stExpander"] details { border-radius: .625rem; }
 [data-testid="stExpander"] summary p { font-weight: 500; }
 .st-key-paper {
@@ -40,7 +41,7 @@ CSS = """
 .st-key-paper em { color: #b42318; font-style: normal; font-size: 12px; }
 .st-key-paper a { color: #1a1a1a; }
 .rb-brand { font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
-.rb-muted { opacity: .6; font-size: 12.5px; }
+.rb-muted { opacity: .75; font-size: 12.5px; }
 @media (max-width: 720px) { .st-key-paper { padding: 24px 20px 28px; } }
 /* "Edit parts" preview: one row per summary/bullet with an edit button that fades in on hover. */
 .st-key-paper [data-testid="stIconMaterial"] { font-family: "Material Symbols Rounded" !important; }
@@ -134,6 +135,54 @@ def restore_widget(key: str, default: Any = None) -> None:
     """Refill a native widget's state from its mirror before the widget is created."""
     if key not in st.session_state:
         st.session_state[key] = kept(key, default)
+
+
+# ---------------------------------------------------------------- light / dark mode
+# The browser keeps the chosen theme in localStorage, one key per page path, and reads it only when the page loads, so
+# switching means writing those keys and reloading. A reload starts a new session, so the session's work is parked here
+# (this module outlives sessions) under a token carried in the URL and handed back by `restore_after_reload`.
+
+_PARKED: dict[str, dict] = {}
+_PARK_LIMIT = 20
+
+
+def _carried(key: str, app_keys: tuple[str, ...]) -> bool:
+    return key.startswith("_kept:") or key in app_keys
+
+
+def restore_after_reload(app_keys: tuple[str, ...]) -> None:
+    """Call before any widget is created: brings back the state parked by `dark_mode_toggle`."""
+    token = st.query_params.get("restore")
+    if token is None:
+        return
+    for k, v in _PARKED.pop(token, {}).items():
+        if _carried(k, app_keys):
+            st.session_state[k] = v
+    del st.query_params["restore"]
+
+
+def dark_mode_toggle(page_paths: list[str], current_path: str, app_keys: tuple[str, ...]) -> None:
+    """A "Dark mode" switch that sets the theme for every page and reloads, keeping the session's work."""
+    dark = st.context.theme.type == "dark"
+    if st.toggle("Dark mode", value=dark, key=f"_dark_mode_{dark}") == dark:
+        return
+    token = uuid.uuid4().hex
+    while len(_PARKED) >= _PARK_LIMIT:
+        _PARKED.pop(next(iter(_PARKED)))
+    _PARKED[token] = {k: v for k, v in st.session_state.items() if _carried(k, app_keys)}
+    script = """<script>
+(() => {
+  const mode = %s, pages = %s, current = %s, token = %s;
+  let base = location.pathname;
+  if (current && base.endsWith("/" + current)) base = base.slice(0, -current.length);
+  if (!base.endsWith("/")) base += "/";
+  for (const p of ["", ...pages]) localStorage.setItem(`stActiveTheme-${base + p}-v2`, JSON.stringify(mode));
+  const url = new URL(location.href);
+  url.searchParams.set("restore", token);
+  location.replace(url);
+})();
+</script>""" % tuple(json.dumps(v) for v in ("Light" if dark else "Dark", page_paths, current_path, token))
+    st.html(script, unsafe_allow_javascript=True)
 
 
 def rtl_block(text: str) -> None:

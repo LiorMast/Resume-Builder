@@ -34,6 +34,7 @@ cp .env.example .env        # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVI
 .venv/bin/python tools/build_components.py              # rebuild the tables from cached verdicts (offline)
 .venv/bin/python tools/build_components.py --estimate   # parts still lacking a verdict
 .venv/bin/python tools/build_components.py --llm        # fact-check new parts with the LLM
+.venv/bin/python tools/build_components.py --llm --provider nvidia --batch-size 6 --concurrency 1
 ```
 
 ### GUI

@@ -25,8 +25,9 @@ import streamlit_shadcn_ui as ui  # noqa: E402
 from tools.generate import (ENTITY_KINDS, H_SUMMARY, SUMMARY_SLOT, alternatives, apply_edits, bullet_text,  # noqa: E402
                             by_source, file_stem, find_entity, generate_resume, rescore, resume_slots, to_docx,
                             to_markdown)
-from tools.gui_kit import (field_label, initial, inject_css, keep, kept, notice, on_page, once,  # noqa: E402
-                           page_header, part_label, restore_widget, rtl_block, status_badges, table_cols, visit)
+from tools.gui_kit import (dark_mode_toggle, field_label, initial, inject_css, keep, kept, notice,  # noqa: E402
+                           on_page, once, page_header, part_label, restore_after_reload, restore_widget, rtl_block,
+                           status_badges, table_cols, visit)
 from tools.keywords import CATEGORIES, load_keywords, tag_keywords  # noqa: E402
 from tools.library import add_part, new_part, replace_part  # noqa: E402
 from tools.llm import JsonlCache, LLMUnavailable, load_env_file, make_client, rewrite_part, write_summary  # noqa: E402
@@ -59,6 +60,9 @@ SECTION_LABELS = {
 st.set_page_config(page_title="Resume Builder", page_icon=":material/description:", layout="wide",
                    initial_sidebar_state="expanded")
 inject_css()
+# Session state that is not a widget's own, carried across the reload that switching dark mode needs.
+APP_STATE = ("picked", "edits", "loaded", "llm_summaries", "pick_gen", "pf_base", "pf_draft", "pf_edited", "pf_gen")
+restore_after_reload(APP_STATE)
 
 
 def _mtime(path: Path) -> float:
@@ -1121,4 +1125,5 @@ with st.sidebar:
             f"<div class='rb-muted'>{len(rows):,} parts, {len(keywords):,} keywords, "
             f"{len(repo_entries()):,} saved resumes<br>"
             f"{'Profile loaded' if profile else 'No profile yet'}</div>")
+    dark_mode_toggle([pg.url_path for group in pages.values() for pg in group], nav.url_path, APP_STATE)
 nav.run()
