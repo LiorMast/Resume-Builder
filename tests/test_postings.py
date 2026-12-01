@@ -1,0 +1,171 @@
+"""backend/postings.py: offline, against small HTML fixtures and generated images."""
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from backend import postings
+from backend.postings import (PostingError, find_duplicates, guess_fields, html_to_text, normalize_url,
+                              parse_jsonld, parse_linkedin, parse_page, similarity)
+
+DESCRIPTION = ("<p>We are looking for a <b>Backend Engineer</b> to build our APIs.</p><ul><li>3+ years of Python</li>"
+               "<li>SQL and Docker</li></ul><p>" + "Our platform serves millions of requests every day. " * 10 + "</p>")
+
+LINKEDIN = f"""<html><body><section class="top-card-layout">
+<h2 class="top-card-layout__title topcard__title">Backend Engineer</h2>
+<span class="topcard__flavor"><a class="topcard__org-name-link topcard__flavor--black-link" href="#">  Acme Ltd </a></span>
+<span class="topcard__flavor topcard__flavor--bullet"> Tel Aviv-Yafo, Tel Aviv District, Israel </span></section>
+<div class="show-more-less-html__markup">{DESCRIPTION}</div></body></html>"""
+
+JSONLD = """<html><head><script type="application/ld+json">%s</script></head><body><main>ignored</main></body></html>""" % \
+    json.dumps({"@context": "https://schema.org", "@graph": [
+        {"@type": "Organization", "name": "Not this"},
+        {"@type": "JobPosting", "title": "מפתח/ת Backend", "description": DESCRIPTION,
+         "hiringOrganization": {"@type": "Organization", "name": "קפסולה"},
+         "jobLocation": [{"@type": "Place", "address": {"addressLocality": "Herzliya",
+                                                         "addressCountry": {"name": "Israel"}}}]}]},
+        ensure_ascii=False)
+
+PLAIN = """<html><head><title>QA Engineer | Wix Careers</title><meta property="og:site_name" content="Wix"></head>
+<body><nav>Home Jobs About</nav><main><h1>QA Engineer</h1><p>Location: Tel Aviv</p><p>Test our editor.</p></main>
+<footer>© Wix</footer></body></html>"""
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://www.linkedin.com/jobs/view/backend-engineer-at-acme-4012345678/?trk=public&refId=x",
+     ("linkedin.com/jobs/view/4012345678", "linkedin.com")),
+    ("linkedin.com/jobs/collections/recommended/?currentJobId=4012345678&origin=JYMBII",
+     ("linkedin.com/jobs/view/4012345678", "linkedin.com")),
+    ("https://il.linkedin.com/jobs/view/4012345678", ("linkedin.com/jobs/view/4012345678", "linkedin.com")),
+    ("https://WWW.AllJobs.co.il/Search/UploadSingle.aspx?JobID=123&utm_source=x#top",
+     ("alljobs.co.il/Search/UploadSingle.aspx?JobID=123", "alljobs.co.il")),
+    ("https://careers.acme.com/jobs/42/", ("careers.acme.com/jobs/42", "careers.acme.com")),
+])
+def test_normalize_url(url, expected):
+    assert normalize_url(url) == expected
+
+
+def test_normalize_rejects_non_web_links():
+    with pytest.raises(PostingError):
+        normalize_url("mailto:jobs@acme.com")
+
+
+def test_html_to_text_keeps_lists_and_lines():
+    text = html_to_text("<div><p>Intro<br>line two</p><script>x()</script><ul><li>One</li><li>Two</li></ul></div>")
+    assert text == "Intro\nline two\n- One\n- Two"
+
+
+def test_parse_linkedin():
+    got = parse_linkedin(LINKEDIN)
+    assert (got["title"], got["company"], got["location"]) == ("Backend Engineer", "Acme Ltd",
+                                                               "Tel Aviv-Yafo, Tel Aviv District, Israel")
+    assert "- 3+ years of Python" in got["text"]
+    assert parse_linkedin(PLAIN) is None
+
+
+def test_parse_jsonld_reads_graph_and_hebrew():
+    got = parse_jsonld(JSONLD)
+    assert (got["title"], got["company"], got["location"]) == ("מפתח/ת Backend", "קפסולה", "Herzliya, Israel")
+    assert "SQL and Docker" in got["text"]
+    assert parse_jsonld(PLAIN) is None
+
+
+def test_parse_page_falls_back_to_meta_and_main():
+    got = parse_page(PLAIN)
+    assert got["title"] == "QA Engineer | Wix Careers" and got["company"] == "Wix"
+    assert "Test our editor." in got["text"] and "Home Jobs" not in got["text"] and "©" not in got["text"]
+
+
+def _serve(monkeypatch, html):
+    seen = []
+    monkeypatch.setattr(postings, "fetch_html", lambda url: seen.append(url) or html)
+    return seen
+
+
+def test_fetch_posting_linkedin_uses_the_guest_page(monkeypatch):
+    seen = _serve(monkeypatch, LINKEDIN)
+    got = postings.fetch_posting("https://www.linkedin.com/jobs/view/4012345678/")
+    assert seen == ["https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/4012345678"]
+    assert got["source"] == "linkedin" and got["complete"] and got["sure"] == {"title": True, "company": True,
+                                                                                "location": True}
+    assert got["normalized_url"] == "linkedin.com/jobs/view/4012345678" and got["error"] is None
+
+
+def test_fetch_posting_jsonld_then_page(monkeypatch):
+    _serve(monkeypatch, JSONLD)
+    got = postings.fetch_posting("https://drushim.co.il/job/1")
+    assert got["source"] == "jobposting" and got["complete"] and got["company"] == "קפסולה"
+    _serve(monkeypatch, PLAIN)
+    got = postings.fetch_posting("https://careers.wix.com/qa")
+    assert got["source"] == "page" and not got["complete"] and not any(got["sure"].values())
+    assert got["location"] == "Tel Aviv"  # guessed from the page text
+
+
+def test_fetch_posting_reports_errors_instead_of_raising(monkeypatch):
+    def fail(url):
+        raise PostingError("The site answered 999.")
+    monkeypatch.setattr(postings, "fetch_html", fail)
+    got = postings.fetch_posting("https://alljobs.co.il/job/1")
+    assert got["error"] == "The site answered 999." and not got["complete"] and got["text"] == ""
+
+
+def test_fetch_html_refuses_local_addresses():
+    for url in ("http://127.0.0.1:8000/", "http://localhost/", "http://10.0.0.5/", "http://[::1]/"):
+        with pytest.raises(PostingError, match="public"):
+            postings.fetch_html(url)
+
+
+@pytest.mark.parametrize("text, title, company, location", [
+    ("Backend Engineer\nAcme is hiring!\nTel Aviv, hybrid\nWe build APIs.", "Backend Engineer", "Acme", "Tel Aviv"),
+    ("Job title: QA Lead\nCompany: Wix\nLocation: Herzliya\n...", "QA Lead", "Wix", "Herzliya"),
+    ("שם המשרה: מפתח/ת פייתון\nחברה: קפסולה פתרונות\nמיקום: פתח תקווה", "מפתח/ת פייתון", "קפסולה פתרונות",
+     "פתח תקווה"),
+    ("https://example.com/job\nDevOps Engineer at Monday Labs\nRemote friendly", "DevOps Engineer at Monday Labs",
+     "Monday Labs", "Remote"),
+])
+def test_guess_fields(text, title, company, location):
+    got = guess_fields(text)
+    assert (got["title"], got["company"], got["location"]) == (title, company, location)
+    assert not any(got["sure"].values())
+
+
+def test_find_duplicates():
+    base = "We are looking for a backend engineer to build APIs in Python with SQL and Docker on AWS every day"
+    jobs = [{"id": 1, "title": "Backend", "company": "Acme", "posting": base, "created_at": "x"},
+            {"id": 2, "title": "QA", "company": "Wix", "posting": "Manual and automated testing with Selenium."}]
+    got = find_duplicates(base + " in Tel Aviv", jobs)
+    assert [d["id"] for d in got] == [1] and got[0]["similarity"] >= 0.8
+    assert find_duplicates("", jobs) == [] and similarity("a b c", "") == 0.0
+
+
+def _image(text: str, font: str) -> bytes:
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (1400, 160), "white")
+    ImageDraw.Draw(img).text((30, 40), text, fill="black", font=ImageFont.truetype(font, 48))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+
+@pytest.mark.skipif(not postings.ocr_languages() or not Path(FONT).exists(), reason="needs tesseract and DejaVu")
+def test_ocr_reads_english():
+    got = postings.ocr_image(_image("Backend Engineer at Acme", FONT))
+    assert "Backend Engineer" in got["text"] and "eng" in got["langs"]
+
+
+@pytest.mark.skipif("heb" not in postings.ocr_languages() or not Path(FONT).exists(),
+                    reason="needs the Hebrew language pack: sudo apt install tesseract-ocr-heb")
+def test_ocr_reads_hebrew():
+    got = postings.ocr_image(_image("מפתח תוכנה", FONT))  # PIL draws logical order; tesseract reads it back
+    assert "מפתח" in got["text"] or "חתפמ" in got["text"]
+
+
+def test_ocr_rejects_non_images():
+    if not postings.ocr_languages():
+        pytest.skip("needs tesseract")
+    with pytest.raises(PostingError, match="not an image"):
+        postings.ocr_image(b"not an image")
