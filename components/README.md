@@ -4,20 +4,22 @@ Building blocks extracted from all of Lior's tailored resumes, fact-checked agai
 `profile/lior_masturov_profile.json` (the single source of truth). A resume builder should pick
 parts by keyword and use only rows whose `status` is `verified`, unless Lior says otherwise.
 
-## Files
+## Files and where they live now
 
-| File | Kind | What it is |
+The web app keeps all of this in Postgres (see the main README); `flask --app backend export-files --out DIR` writes it
+back out in exactly these formats, and `import-files` reads them in. The descriptions below hold for both forms.
+
+| File (database) | Kind | What it is |
 |---|---|---|
-| `resume_parts.csv` | generated | One row per unique resume part (summary, bullet, project write-up, skills line …) |
-| `keyword_index.csv` | generated | One row per keyword: how many parts and resumes use it, and the best verified parts |
-| `keywords.json` | curated | Keyword dictionary: canonical name → category, English/Hebrew aliases, optional regex |
-| `status_overrides.json` | curated | Deterministic guards and manual per-part corrections |
-| `custom_parts.json` | curated (written by the GUI) | Parts added or replaced from the resume preview: `added` parts are merged into every build (a status chosen when saving wins over the fact-check), `retired` part ids are dropped |
-| `resumes/` | written by the GUI | Saved resumes, one JSON file each: the resume as downloaded, the posting it was made for and that posting's keywords. A resume is added whenever it is downloaded or saved on the Generate page; the same resume for the same posting is kept once. The Generate page suggests the saved resumes covering the most keywords of a new posting, and the Saved resumes page lists and deletes them |
-| `llm_cache.jsonl` | generated, append-only | Every LLM verdict ever made; lets re-runs work offline and for free |
+| `resume_parts.csv` (`parts`) | generated | One row per unique resume part (summary, bullet, project write-up, skills line …) |
+| `keyword_index.csv` (`keyword_index`) | generated | One row per keyword: how many parts and resumes use it, and the best verified parts |
+| `keywords.json` (`documents.keywords`) | curated | Keyword dictionary: canonical name → category, English/Hebrew aliases, optional regex. Edited in Settings; the repository copy is the seed |
+| `status_overrides.json` (`documents.status_overrides`) | curated | Deterministic guards and manual per-part corrections. Edited in Settings |
+| `custom_parts.json` (`documents.custom_parts`) | written by the app | Parts added or replaced while editing a resume: `added` parts are merged into every build (a status chosen when saving wins over the fact-check), `retired` part ids are dropped |
+| `resumes/` (`resume_versions`) | written by the app | Saved resume versions, each with the job and posting it was made for |
+| `llm_cache.jsonl` (`llm_cache`) | generated | Every LLM verdict ever made; lets re-runs work offline and for free |
 
-Generated files are rewritten on every run. Curated files are edited by hand, except `custom_parts.json`,
-which the GUI writes.
+Generated data is rewritten on every build. Curated data is edited in Settings.
 
 ## Rebuilding
 

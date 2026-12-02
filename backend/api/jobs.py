@@ -17,7 +17,7 @@ from tools.llm import LLMUnavailable, make_client, rewrite_part, write_summary
 from tools.matching import coverage_gaps, rank_parts
 from tools.repository import suggest
 
-INDEX_FIELDS = ("keyword", "category", "profile_tier", "n_verified", "n_parts")
+INDEX_FIELDS = ("keyword", "category", "aliases", "profile_tier", "n_verified", "n_parts")
 CONTACT_FIELDS = ("name", "role", "email", "phone")
 PARTS_LIMIT = 60
 
@@ -342,7 +342,10 @@ def job_parts(job_id: int):
     wanted = set(args.getlist("kw")) or set(resume["wanted"])
     statuses = set(args.getlist("status")) or resumes.allowed_statuses(resumes.options_for(job))
     sections = set(args.getlist("section"))
-    ranked = rank_parts(d.rows, wanted, statuses=statuses, langs=set(args.getlist("lang")) or {"en"},
+    langs = set(args.getlist("lang")) or {"en"}
+    entity = args.get("entity")
+    rows = [r for r in d.rows if r["entity"] == entity and r["section"] in BULLET_SECTIONS] if entity else d.rows
+    ranked = rank_parts(rows, wanted, statuses=statuses, langs=langs, require_match=not entity,
                         one_per_claim=args.get("one_per_claim", "1") != "0")
     ranked = [r for r in ranked if not sections or r["section"] in sections]
     used = {s["item"]["source"] for s in resume_slots(resume)}

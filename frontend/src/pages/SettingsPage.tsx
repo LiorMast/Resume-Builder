@@ -1,0 +1,157 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'sonner'
+import { api, ApiError } from '@/api/client'
+import { keys, toastError, useMeta, useSettings } from '@/api/hooks'
+import type { Options } from '@/api/types'
+import { JsonEditor } from '@/components/JsonEditor'
+import { PageHeader } from '@/components/PageHeader'
+import { StatusBadge } from '@/components/StatusBadge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { dateTime } from '@/lib/format'
+import { PROVIDER_LABELS, PROVIDERS, STATUSES } from '@/lib/labels'
+
+function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-4 border-b py-6 last:border-0 md:grid-cols-[260px_minmax(0,1fr)]">
+      <div><h2 className="font-semibold">{title}</h2><p className="text-muted-foreground mt-0.5 text-[13px]">{description}</p></div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  )
+}
+
+function Defaults({ value }: { value: Options }) {
+  const qc = useQueryClient()
+  const [o, setO] = useState(value)
+  const save = useMutation({
+    mutationFn: () => api('/settings', { method: 'PUT', json: { generate_defaults: o } }),
+    onSuccess: () => { toast.success('Defaults saved'); qc.invalidateQueries({ queryKey: keys.settings }); qc.invalidateQueries({ queryKey: ['job'] }) },
+    onError: toastError,
+  })
+  const num = (key: 'max_bullets' | 'max_projects' | 'per_cat', label: string) => (
+    <label className="flex items-center justify-between gap-3"><span>{label}</span>
+      <Input type="number" className="bg-card h-8 w-20" value={o[key]} onChange={(e) => setO({ ...o, [key]: Number(e.target.value) })} /></label>
+  )
+  return (
+    <div className="max-w-sm space-y-3 text-[13px]">
+      <div className="space-y-1">
+        <p className="font-medium">Also use sentences that are</p>
+        {(['unconfirmed', 'unreviewed'] as const).map((s) => (
+          <label key={s} className="flex items-center gap-2"><Checkbox checked={o.allow.includes(s)}
+            onCheckedChange={(c) => setO({ ...o, allow: c ? [...o.allow, s] : o.allow.filter((x) => x !== s) })} />{s}</label>
+        ))}
+      </div>
+      {num('max_bullets', 'Bullets per job')}
+      {num('max_projects', 'Projects')}
+      {num('per_cat', 'Skills per category')}
+      <Button size="sm" disabled={save.isPending || JSON.stringify(o) === JSON.stringify(value)} onClick={() => save.mutate()}>Save defaults</Button>
+    </div>
+  )
+}
+
+function Provider({ value }: { value: string }) {
+  const { data: meta } = useMeta()
+  const qc = useQueryClient()
+  const save = useMutation({
+    mutationFn: (p: string) => api('/settings', { method: 'PUT', json: { llm_provider: p } }),
+    onSuccess: () => { toast.success('AI provider saved'); qc.invalidateQueries({ queryKey: keys.settings }) },
+    onError: toastError,
+  })
+  return (
+    <div className="max-w-md space-y-1.5 text-[13px]">
+      {PROVIDERS.map((p) => (
+        <label key={p} className="bg-card flex items-center gap-3 rounded-md border px-3 py-2">
+          <input type="radio" name="provider" checked={value === p} onChange={() => save.mutate(p)} className="accent-[var(--primary)]" />
+          <span className="flex-1 font-medium">{PROVIDER_LABELS[p]}</span>
+          {meta && (meta.providers[p] ? <span className="text-ok text-xs">key set</span> : <span className="text-muted-foreground text-xs">no key in .env</span>)}
+        </label>
+      ))}
+      <p className="text-muted-foreground pt-1 text-xs">API keys stay in the .env file; they are never stored in the database.</p>
+    </div>
+  )
+}
+
+function Data() {
+  const qc = useQueryClient()
+  const { data: meta } = useMeta()
+  const { data: parts } = useQuery({ queryKey: ['parts-facets'], queryFn: () => api<{ facets: { status: Record<string, number> } }>('/parts?page_size=1') })
+  const run = useMutation({
+    mutationFn: (estimate: boolean) => api<{ exit_code: number; output: string }>('/rebuild', { json: { estimate } }),
+    onSuccess: (r, estimate) => {
+      if (r.exit_code === 0) toast.success(estimate ? 'Estimate ready' : 'Parts rebuilt')
+      else toast.error(`The build stopped with code ${r.exit_code}`)
+      if (!estimate) qc.invalidateQueries()
+    },
+    onError: toastError,
+  })
+  return (
+    <div className="space-y-4 text-[13px]">
+      <div className="flex flex-wrap gap-2">
+        {STATUSES.map((s) => (
+          <span key={s} className="bg-card flex items-center gap-2 rounded-md border px-2.5 py-1.5">
+            <StatusBadge status={s} /><span className="tabular-nums">{(parts?.facets.status[s] ?? 0).toLocaleString()}</span>
+          </span>
+        ))}
+      </div>
+      {meta?.built_at && <p className="text-muted-foreground">Last rebuilt {dateTime(meta.built_at)}.</p>}
+      <div className="flex gap-2">
+        <Button disabled={run.isPending} onClick={() => run.mutate(false)}>
+          {run.isPending && run.variables === false ? <Loader2 className="animate-spin" /> : <RefreshCw />}Rebuild parts
+        </Button>
+        <Button variant="outline" className="bg-card" disabled={run.isPending} onClick={() => run.mutate(true)}>
+          {run.isPending && run.variables === true && <Loader2 className="animate-spin" />}Estimate the AI fact-check cost
+        </Button>
+      </div>
+      <p className="text-muted-foreground">Rebuilding uses cached fact-check verdicts only, so nothing is sent anywhere. To fact-check new sentences with AI, run <code>tools/build_components.py --llm</code> in a terminal.</p>
+      {run.data && <pre className="bg-card max-h-80 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap">{run.data.output || '(no output)'}</pre>}
+    </div>
+  )
+}
+
+function JsonDoc({ docKey, label }: { docKey: string; label: string }) {
+  const qc = useQueryClient()
+  const { data } = useQuery({ queryKey: ['doc', docKey], queryFn: () => api<{ value: unknown }>(`/settings/json/${docKey}`) })
+  const [draft, setDraft] = useState<{ value: unknown; valid: boolean } | null>(null)
+  const [problems, setProblems] = useState<string[]>([])
+  const save = useMutation({
+    mutationFn: () => api(`/settings/json/${docKey}`, { method: 'PUT', json: { value: draft!.value } }),
+    onSuccess: () => { toast.success(`${label} saved. Rebuild the parts to apply it.`); setDraft(null); setProblems([]); qc.invalidateQueries({ queryKey: ['doc', docKey] }); qc.invalidateQueries({ queryKey: keys.meta }) },
+    onError: (e) => (e instanceof ApiError && Array.isArray(e.data.problems) ? setProblems(e.data.problems as string[]) : toastError(e)),
+  })
+  if (!data) return null
+  return (
+    <div className="space-y-2">
+      <JsonEditor label={label} value={data.value} problems={problems} rows={16} onChange={(value, valid) => setDraft({ value, valid })} />
+      <Button size="sm" disabled={!draft?.valid || save.isPending} onClick={() => save.mutate()}>Save {label.toLowerCase()}</Button>
+    </div>
+  )
+}
+
+export function SettingsPage() {
+  const { data: settings } = useSettings()
+  return (
+    <div className="mx-auto max-w-5xl">
+      <PageHeader title="Settings" />
+      {settings && <>
+        <Section title="Resume defaults" description="How a new job's resume is generated. Each job can change these under Options.">
+          <Defaults value={settings.generate_defaults} />
+        </Section>
+        <Section title="AI provider" description="Used to rewrite sentences and write summaries. Your verified facts are sent; the posting never is.">
+          <Provider value={settings.llm_provider} />
+        </Section>
+      </>}
+      <Section title="Parts" description="Re-read the resumes in reference material/ and rebuild the parts and keyword index.">
+        <Data />
+      </Section>
+      <Section title="Keyword dictionary" description="Keywords, their category and the words that count as each one. Changes apply after a rebuild.">
+        <JsonDoc docKey="keywords" label="Keyword dictionary" />
+      </Section>
+      <Section title="Status rules" description="Guards (patterns that mark sentences as embellished and so on) and per-part status overrides.">
+        <JsonDoc docKey="status_overrides" label="Status rules" />
+      </Section>
+    </div>
+  )
+}

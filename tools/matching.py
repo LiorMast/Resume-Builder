@@ -33,8 +33,8 @@ def section_rank(section: str) -> int:
 
 
 def rank_parts(rows: list[dict], wanted: set[str], *, statuses: set[str] | None = None,
-               langs: set[str] | None = None, one_per_claim: bool = True) -> list[dict]:
-    """Parts sharing at least one wanted keyword, best first.
+               langs: set[str] | None = None, one_per_claim: bool = True, require_match: bool = True) -> list[dict]:
+    """Parts sharing at least one wanted keyword (any part, without `require_match`), best first.
 
     Score = number of wanted keywords the part covers; ties go to the part used in more resumes.
     With `one_per_claim`, paraphrases of the same claim (same `claim_group`) keep only their best version.
@@ -47,7 +47,7 @@ def rank_parts(rows: list[dict], wanted: set[str], *, statuses: set[str] | None 
         if langs is not None and r["lang"] not in langs:
             continue
         matched = sorted(wanted.intersection(r["keywords"]))
-        if matched:
+        if matched or not require_match:
             out.append({**r, "matched": matched, "score": len(matched)})
     out.sort(key=lambda r: (-r["score"], -r["uses"], r["part_id"]))
     if one_per_claim:

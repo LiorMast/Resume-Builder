@@ -152,6 +152,8 @@ def test_remove_and_add_bullets(client):
     assert client.post(f"/api/jobs/{jid}/bullets", json={"part_id": "SUM-gen-1", "entity": "nope"}).status_code == 400
     assert client.get(f"/api/jobs/{jid}/parts?kw=Docker&status=unreviewed").json["parts"][0]["part_id"] == \
         "EXB-dell-3"
+    whole_entry = client.get(f"/api/jobs/{jid}/parts?entity=dell&kw=Kubernetes").json["parts"]
+    assert {p["part_id"] for p in whole_entry} == {"EXB-dell-1", "EXB-dell-2"}  # no keyword match needed
 
 
 def test_versions_sent_downloads_similar_and_base(client):

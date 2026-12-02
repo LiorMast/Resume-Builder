@@ -1,0 +1,48 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { AppShell } from '@/app/AppShell'
+import { Toaster } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { applyTheme } from '@/lib/theme'
+import { JobPage } from '@/pages/JobPage'
+import { JobsPage } from '@/pages/JobsPage'
+import { KeywordsPage } from '@/pages/KeywordsPage'
+import { PartsPage } from '@/pages/PartsPage'
+import { ProfilePage } from '@/pages/ProfilePage'
+import { ResumesPage } from '@/pages/ResumesPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+import './index.css'
+
+applyTheme()
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } })
+
+const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    children: [
+      { index: true, element: <Navigate to="/jobs" replace /> },
+      { path: 'jobs', element: <JobsPage /> },
+      { path: 'jobs/:id', element: <JobPage /> },
+      { path: 'resumes', element: <ResumesPage /> },
+      { path: 'library/parts', element: <PartsPage /> },
+      { path: 'library/keywords', element: <KeywordsPage /> },
+      { path: 'profile', element: <ProfilePage /> },
+      { path: 'settings', element: <SettingsPage /> },
+      { path: '*', element: <Navigate to="/jobs" replace /> },
+    ],
+  },
+])
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <TooltipProvider>
+        <RouterProvider router={router} />
+        <Toaster position="bottom-right" />
+      </TooltipProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+)

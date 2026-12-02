@@ -1,0 +1,156 @@
+import { Loader2, Plus, Save, Undo2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useParams } from 'react-router'
+import { toast } from 'sonner'
+import { api, slotPath } from '@/api/client'
+import { useJob, useJobChange } from '@/api/hooks'
+import type { JobView } from '@/api/types'
+import { EmptyState } from '@/components/EmptyState'
+import { InlineEdit } from '@/components/InlineEdit'
+import { KeywordChips } from '@/components/KeywordChips'
+import { ResumePaper } from '@/components/ResumePaper'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CoverageBar } from '@/features/jobs/CoverageBar'
+import { DownloadButtons } from '@/features/resumes/DownloadButtons'
+import { DetailsPanel } from '@/features/workspace/DetailsPanel'
+import { EditableItem } from '@/features/workspace/EditableItem'
+import { EditPanel } from '@/features/workspace/EditPanel'
+import { LibraryPanel, type LibraryFilter } from '@/features/workspace/LibraryPanel'
+import { OptionsPopover } from '@/features/workspace/OptionsPopover'
+import { PostingSheet } from '@/features/workspace/PostingSheet'
+import { SimilarPanel } from '@/features/workspace/SimilarPanel'
+import { VersionsMenu } from '@/features/workspace/VersionsMenu'
+import { keywordPattern } from '@/lib/keywords'
+import { useQueryClient } from '@tanstack/react-query'
+import { keys } from '@/api/hooks'
+
+type Tab = 'details' | 'edit' | 'library' | 'similar'
+
+export function JobPage() {
+  const id = Number(useParams().id)
+  const { data: view, error, isLoading } = useJob(id)
+  if (isLoading) return <div className="text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Building the resume…</div>
+  if (error || !view) return <EmptyState title="This job can't be shown">{error?.message}</EmptyState>
+  return <Workspace view={view} />
+}
+
+function Workspace({ view }: { view: JobView }) {
+  const { job, resume } = view
+  const change = useJobChange(job.id)
+  const qc = useQueryClient()
+  const [tab, setTab] = useState<Tab>('details')
+  const [slot, setSlot] = useState<string | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
+  const [libFilter, setLibFilter] = useState<LibraryFilter>({})
+
+  const aliases = useMemo(() => new Map(view.keywords.map((k) => [k.keyword, k.aliases])), [view.keywords])
+  const highlight = hover ? keywordPattern(hover, aliases.get(hover)) : null
+  const patch = (json: object) => change.mutate(() => api<JobView>(`/jobs/${job.id}`, { method: 'PATCH', json }))
+  const edit = (s: string) => { setSlot(s); setTab('edit') }
+  const library = (f: LibraryFilter) => { setLibFilter(f); setTab('library') }
+
+  const remove = (s: string) => change.mutate(() => api<JobView>(`${slotPath(job.id, s)}/remove`, { json: {} }), {
+    onSuccess: () => {
+      if (slot === s) { setSlot(null); setTab('details') }
+      toast('Removed from this resume', { action: { label: 'Undo', onClick: () => patch({ removed: job.removed }) } })
+    },
+  })
+
+  return (
+    <div className="mx-auto max-w-[1320px]">
+      <header className="mb-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <InlineEdit value={job.title} required placeholder="Job title" onSave={(title) => patch({ title })} className="text-xl font-semibold tracking-tight" />
+            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1">
+              <InlineEdit value={job.company} placeholder="Company" onSave={(company) => patch({ company })} />
+              <span>·</span>
+              <InlineEdit value={job.location} placeholder="Location" onSave={(location) => patch({ location })} />
+              {job.links.map((l) => (
+                <a key={l.id} href={l.url} target="_blank" rel="noreferrer" className="text-primary ml-2 text-[13px] hover:underline">{l.host}</a>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PostingSheet view={view} />
+            <OptionsPopover view={view} />
+            <VersionsMenu view={view} />
+            <Button variant="outline" size="sm" className="bg-card" onClick={() =>
+              api(`/jobs/${job.id}/versions`, { json: {} }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
+              <Save />Save version
+            </Button>
+            <DownloadButtons path={`/jobs/${job.id}/download`} />
+          </div>
+        </div>
+
+        <div className="bg-card flex flex-wrap items-start gap-x-6 gap-y-2 rounded-lg border px-4 py-3">
+          <div className="pt-0.5"><CoverageBar matched={resume.matched.length} wanted={resume.wanted.length} /></div>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <KeywordChips keywords={resume.matched} tone="matched" active={hover} onHover={setHover} />
+            {resume.gaps.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground text-xs">Not in the resume yet:</span>
+                <KeywordChips keywords={resume.gaps} tone="gap" onClick={(k) => library({ keyword: k })} />
+              </div>
+            )}
+            {!resume.wanted.length && <p className="text-muted-foreground text-[13px]">No dictionary keywords found in the posting. Check it under Posting.</p>}
+          </div>
+        </div>
+
+        {job.base_version_id && (
+          <p className="bg-primary/8 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-[13px]">
+            This resume started from a saved version, re-scored for this posting.
+            <Button size="sm" variant="ghost" onClick={() => change.mutate(() => api<JobView>(`/jobs/${job.id}/base`, { json: { version_id: null } }))}>
+              <Undo2 />Back to the generated resume
+            </Button>
+          </p>
+        )}
+        {view.stale_edits.length > 0 && (
+          <p className="bg-warn/10 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-[13px]">
+            {view.stale_edits.length} of your edits no longer have a place: the library or profile changed under them.
+            <Button size="sm" variant="ghost" onClick={() => Promise.all(view.stale_edits.map((s) => api(slotPath(job.id, s), { method: 'DELETE' })))
+              .then(() => qc.invalidateQueries({ queryKey: keys.job(job.id) }))}>Discard them</Button>
+          </p>
+        )}
+      </header>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <ResumePaper
+          resume={resume}
+          highlight={highlight}
+          selected={tab === 'edit' ? slot : null}
+          renderItem={(item, content) => (
+            <EditableItem edited={item.slot in job.edits || !!item.added} onEdit={() => edit(item.slot)}
+              onRemove={item.slot === 'summary' ? undefined : () => remove(item.slot)}>
+              {content}
+            </EditableItem>
+          )}
+          renderEntryEnd={(entity) => (
+            <button type="button" onClick={() => library({ entity })}
+              className="mt-0.5 ml-5 flex items-center gap-1 font-sans text-xs text-[#2563eb] opacity-70 hover:opacity-100">
+              <Plus className="size-3" />Add a bullet
+            </button>
+          )}
+        />
+
+        <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:overflow-y-auto">
+          <Tabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
+            <TabsList className="w-full">
+              <TabsTrigger value="details">Details</TabsTrigger>
+              <TabsTrigger value="edit" disabled={!slot}>Edit</TabsTrigger>
+              <TabsTrigger value="library">Library</TabsTrigger>
+              <TabsTrigger value="similar">Similar</TabsTrigger>
+            </TabsList>
+            <div className="pt-3">
+              <TabsContent value="details"><DetailsPanel view={view} /></TabsContent>
+              <TabsContent value="edit">{slot && <EditPanel view={view} slot={slot} onDone={() => toast.success('Applied')} />}</TabsContent>
+              <TabsContent value="library"><LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /></TabsContent>
+              <TabsContent value="similar"><SimilarPanel view={view} /></TabsContent>
+            </div>
+          </Tabs>
+        </aside>
+      </div>
+    </div>
+  )
+}

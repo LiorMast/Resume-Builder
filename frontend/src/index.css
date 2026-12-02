@@ -1,0 +1,161 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource/carlito/400.css";
+@import "@fontsource/carlito/700.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Desk, panels and ink; one blue for actions; one colour per kind of status; a highlighter for keywords. */
+:root {
+  --radius: 0.5rem;
+  --background: #f4f5f7;
+  --foreground: #1c1f26;
+  --card: #ffffff;
+  --card-foreground: #1c1f26;
+  --popover: #ffffff;
+  --popover-foreground: #1c1f26;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #eceef2;
+  --secondary-foreground: #1c1f26;
+  --muted: #eceef2;
+  --muted-foreground: #5b6270;
+  --accent: #e8ebf0;
+  --accent-foreground: #1c1f26;
+  --destructive: #b91c1c;
+  --border: #dde1e7;
+  --input: #cfd5dd;
+  --ring: #2563eb;
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --edit: #7c3aed;
+  --mark: #fde68a;
+}
+
+.dark {
+  --background: #0f1115;
+  --foreground: #e6e8ec;
+  --card: #16181d;
+  --card-foreground: #e6e8ec;
+  --popover: #1b1e24;
+  --popover-foreground: #e6e8ec;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #22262e;
+  --secondary-foreground: #e6e8ec;
+  --muted: #22262e;
+  --muted-foreground: #9aa1ad;
+  --accent: #262a33;
+  --accent-foreground: #e6e8ec;
+  --destructive: #ef4444;
+  --border: #2a2f38;
+  --input: #363c47;
+  --ring: #3b82f6;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --edit: #a78bfa;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-paper: Carlito, Calibri, "Segoe UI", sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-edit: var(--edit);
+  --color-mark: var(--mark);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 14px;
+  }
+  /* Hebrew in any field reads right-to-left on its own. */
+  input,
+  textarea {
+    unicode-bidi: plaintext;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* The resume sheet: looks like the .docx it downloads as, white in both themes. */
+.paper {
+  background: #fff;
+  color: #1a1a1a;
+  font-family: var(--font-paper);
+  font-size: 14px;
+  line-height: 1.45;
+  border-radius: 2px;
+  padding: 48px 56px 56px;
+  box-shadow: 0 1px 2px rgb(15 17 21 / 0.06), 0 18px 40px -18px rgb(15 17 21 / 0.28);
+}
+.dark .paper {
+  /* The sheet is white in both themes, so it keeps the light status colours. */
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --edit: #7c3aed;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+}
+.paper h2 {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid #444;
+  padding: 14px 0 3px;
+  margin-bottom: 6px;
+}
+@media (max-width: 720px) {
+  .paper {
+    padding: 24px 20px 28px;
+  }
+}
+
+/* A keyword marked on the paper, like a highlighter on a printout. */
+mark.kw {
+  color: inherit;
+  background: linear-gradient(100deg, transparent 0 2%, var(--mark) 2% 98%, transparent 98%);
+  border-radius: 2px;
+  padding: 0 1px;
+}
