@@ -279,3 +279,22 @@ def test_postings_guess_fetch_and_ocr(client, monkeypatch):
     assert r["source"] == "page" and not r["complete"] and r["duplicates"] == {"link": None, "similar": []}
     assert client.post("/api/postings/fetch", json={"url": "mailto:x@y.z"}).status_code == 400
     assert client.post("/api/postings/ocr", data={}, content_type="multipart/form-data").status_code == 400
+
+
+def test_lan_mode_needs_the_key_from_other_devices():
+    from backend import create_app
+    app = create_app(lan_key="s3cret")
+    phone = app.test_client()
+    lan = {"REMOTE_ADDR": "192.168.1.7"}
+    host = {"Host": "192.168.1.20:8000"}
+    assert phone.get("/api/meta", headers=host, environ_base=lan).status_code == 401
+    assert phone.get("/?key=wrong-קוד", headers=host, environ_base=lan).status_code == 401
+    r = phone.get("/jobs?key=s3cret", headers=host, environ_base=lan)
+    assert r.status_code == 302 and r.headers["Location"] == "/jobs" and "HttpOnly" in r.headers["Set-Cookie"]
+    assert phone.get("/api/meta", headers=host, environ_base=lan).status_code == 200  # the cookie now
+    assert phone.post("/api/jobs", json={"title": "x"}, headers={**host, "Origin": "https://evil.example"},
+                      environ_base=lan).status_code == 403
+    assert phone.get("/api/meta", headers={"Host": "rebind.evil.example:8000"}, environ_base=lan).status_code == 403
+    this_machine = app.test_client()
+    assert this_machine.get("/api/meta", headers=host).status_code == 200  # no key needed locally
+    assert create_app().test_client().get("/api/meta", headers=host).status_code == 403  # LAN mode off

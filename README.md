@@ -18,7 +18,7 @@ for each one from `verified` facts and parts.
 This repository holds the code, tests, docs and keyword dictionary only. Your profile, parts, verdict cache, jobs and
 saved resumes live in a Postgres database in a Docker volume outside the repository; the source resumes stay in
 `reference material/`. `.gitignore` keeps all of them, `.env` and any exports out. The app answers on 127.0.0.1 only
-and has no login, so don't expose it to a network.
+unless you start it with `scripts/serve-lan.sh`, which lets other devices in with an access key.
 
 ## Setup
 
@@ -41,7 +41,13 @@ commit changes to `components/keywords.json`.
 ```bash
 make serve     # build the frontend and open http://127.0.0.1:8000
 make dev       # Flask on :5000 + Vite on http://127.0.0.1:5173 with hot reload
+scripts/serve-lan.sh   # also for your phone or laptop on the same network (or: make serve-lan)
 ```
+
+On the LAN, other devices open the link the script prints once (`http://<this machine's IP>:8000/?key=…`); the key is
+then kept in a cookie. The key is created in `.env` (`LAN_ACCESS_KEY`) the first time; delete that line to get a new
+one, which locks out every device holding the old link. This machine needs no key. Anyone with the link can see and
+change your data, so use it on a network you trust.
 
 The parts build reads the source resumes and writes to the database:
 
