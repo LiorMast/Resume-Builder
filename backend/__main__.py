@@ -6,9 +6,10 @@
 import argparse
 import secrets
 import socket
+import sys
 from pathlib import Path
 
-from waitress import serve
+from waitress import create_server
 
 from backend import create_app
 
@@ -39,17 +40,30 @@ def access_key() -> str:
     return key
 
 
+def run(app, host: str, port: int, lines: list[str]) -> None:
+    """Bind first, then print where to open the app, so a busy port fails before any link is shown."""
+    try:
+        server = create_server(app, host=host, port=port, threads=8)
+    except OSError as e:
+        sys.exit(f"Can't use port {port}: {e.strerror}. Is Resume Builder already running? "
+                 f"Stop it, or pick another port with --port.")
+    print("\n".join(lines), flush=True)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lan", action="store_true", help="also answer other devices on the local network")
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
+    local = f"Resume Builder on http://127.0.0.1:{args.port}"
     if args.lan:
         key = access_key()
-        print(f"Resume Builder on http://127.0.0.1:{args.port}")
-        print(f"On other devices, open once:  http://{lan_ip()}:{args.port}/?key={key}")
-        print("Anyone with that link can see and change your data. Use it on a network you trust; Ctrl+C stops it.")
-        serve(create_app(lan_key=key), host="0.0.0.0", port=args.port, threads=8)
+        run(create_app(lan_key=key), "0.0.0.0", args.port, [
+            local, f"On other devices, open once:  http://{lan_ip()}:{args.port}/?key={key}",
+            "Anyone with that link can see and change your data. Use it on a network you trust; Ctrl+C stops it."])
     else:
-        print(f"Resume Builder on http://127.0.0.1:{args.port}")
-        serve(create_app(), host="127.0.0.1", port=args.port, threads=8)
+        run(create_app(), "127.0.0.1", args.port, [local])
