@@ -1,4 +1,4 @@
-"""Profile helpers for the editor: blank entries, entry titles, validation and the checks before saving."""
+"""Profile validation and the checks before saving."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,26 +9,6 @@ REQUIRED_SECTIONS = ("meta", "basics", "work", "military", "education", "certifi
 ENTITY_SECTIONS = ("work", "military", "education", "certificates", "projects")
 FACT_STATUSES = ("verified", "unconfirmed")
 SKILL_TIERS = ("evidenced", "listed", "rare", "rejected")
-
-
-def blank_like(value):
-    """An empty value with the same shape, used as the template for a new entry."""
-    if isinstance(value, dict):
-        return {k: blank_like(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return []
-    if isinstance(value, bool):
-        return False
-    if isinstance(value, (int, float)):
-        return type(value)(0)
-    return "" if isinstance(value, str) else None
-
-
-def entry_title(entry: dict, fallback: str) -> str:
-    for k in ("name", "position", "institution", "unit", "language", "id"):
-        if isinstance(entry.get(k), str) and entry[k].strip():
-            return entry[k]
-    return fallback
 
 
 def validate_profile(profile) -> list[str]:

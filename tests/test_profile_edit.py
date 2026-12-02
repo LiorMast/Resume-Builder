@@ -3,7 +3,7 @@ import datetime as dt
 import pytest
 
 from tests.profile_fixture import mini_profile
-from tools.profile_edit import blank_like, entry_title, prepare_profile, validate_profile
+from tools.profile_edit import prepare_profile, validate_profile
 
 
 def full_profile():
@@ -11,14 +11,6 @@ def full_profile():
     p.update({"meta": {"lastModified": "2026-01-01"}, "basics": {"name": "Test Person"}, "skills": [],
               "softSkills": [], "assessments": [], "targetTracks": []})
     return p
-
-
-def test_blank_like_and_entry_title():
-    entry = {"id": "x", "grade": 97, "avg": 9.5, "ok": True, "facts": [{"id": "x.a"}], "he": {"name": "שם"}}
-    assert blank_like(entry) == {"id": "", "grade": 0, "avg": 0.0, "ok": False, "facts": [], "he": {"name": ""}}
-    assert entry_title({"id": "dell", "name": "Dell"}, "?") == "Dell"
-    assert entry_title({"language": "Hebrew"}, "?") == "Hebrew"
-    assert entry_title({"name": " "}, "Entry 2") == "Entry 2"
 
 
 def test_validate_accepts_good_profile():
