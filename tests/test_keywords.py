@@ -36,6 +36,12 @@ def test_hebrew_prefix():
     assert "Databases" in tags("תכנון מסדי נתונים ושאילתות SQL")
 
 
+def test_hints_only_skip_regexes_that_cannot_match():
+    kws = load_keywords(KW_PATH)
+    text = "TECHNICAL\n  Support,  ci/cd and ניהול ידע ותיעוד; react native, C/C++ and node.JS"
+    assert tag_keywords(text, kws) == sorted({k.name for k in kws if k.regex.search(text)})
+
+
 def test_keywords_json_valid():
     data = json.loads(KW_PATH.read_text(encoding="utf-8"))
     assert len(data) >= 150

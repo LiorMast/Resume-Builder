@@ -1,5 +1,6 @@
 """The Flask API end to end, against the test database (skipped when Postgres is not running)."""
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -167,7 +168,7 @@ def test_versions_sent_downloads_similar_and_base(client):
     assert docx.data[:2] == b"PK" and "Test_Person_CV_Backend_Engineer_Acme.docx" in docx.headers["Content-Disposition"]
     md = client.get(f"/api/versions/{saved['id']}/download?format=md")
     assert md.data.startswith(b"# Test Person")
-    assert client.get(f"/api/versions/{saved['id']}/download?format=pdf").status_code == 400
+    assert client.get(f"/api/versions/{saved['id']}/download?format=rtf").status_code == 400
 
     [listed] = client.get("/api/versions").json
     assert listed["sent"] and listed["job_title"] == "Backend Engineer"
@@ -298,3 +299,72 @@ def test_lan_mode_needs_the_key_from_other_devices():
     this_machine = app.test_client()
     assert this_machine.get("/api/meta", headers=host).status_code == 200  # no key needed locally
     assert create_app().test_client().get("/api/meta", headers=host).status_code == 403  # LAN mode off
+
+
+def test_remove_and_restore_a_whole_entry_and_a_skill_category(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = _bullets(view)[0]
+    client.put(f"/api/jobs/{jid}/slots/{first['slot']}", json={"text": "Ran Kubernetes upgrades."})
+    r = client.patch(f"/api/jobs/{jid}", json={"removed": ["dell", "skills:Languages"]})
+    headings = [s["heading"] for s in r.json["resume"]["sections"]]
+    assert "PROFESSIONAL EXPERIENCE" not in headings and not _bullets(r.json)
+    skills = next(s for s in r.json["resume"]["sections"] if s["heading"] == "SKILLS")["entries"][0]["lines"]
+    assert not any(x.startswith("Languages:") for x in skills)
+    assert r.json["hidden"] == [{"key": "dell", "label": "Dell Technologies"},
+                                {"key": "skills:Languages", "label": "Skills: Languages"}]
+    assert r.json["stale_edits"] == []  # the removed job's edit is kept for when it comes back
+
+    r = client.patch(f"/api/jobs/{jid}", json={"removed": []})
+    assert next(b for b in _bullets(r.json) if b["slot"] == first["slot"])["text"] == "Ran Kubernetes upgrades."
+    assert r.json["hidden"] == []
+
+
+def test_page_goal_option(client):
+    jid = _job(client)["job"]["id"]
+    assert client.get(f"/api/jobs/{jid}").json["options"]["page_goal"] == 1.0
+    assert client.patch(f"/api/jobs/{jid}", json={"options": {"page_goal": 1.46}}).json["options"]["page_goal"] == 1.5
+    assert client.patch(f"/api/jobs/{jid}", json={"options": {"page_goal": 9}}).json["options"]["page_goal"] == 5.0
+
+
+def test_shorten_everything_then_apply_the_chosen(client, monkeypatch):
+    from backend.api import jobs as jobs_api
+    short = {"variants": ["Patched Linux."]}
+    fake = FakeClient([short] * 20)
+    monkeypatch.setattr(jobs_api, "make_client", lambda provider: fake)
+    view = _job(client)
+    jid = view["job"]["id"]
+    r = client.post(f"/api/jobs/{jid}/shorten", json={})
+    assert r.status_code == 200, r.json
+    items = r.json["items"]
+    assert items and all(i["after"] == "Patched Linux." for i in items) and r.json["failed"] == 0
+    assert all(len(i["after"].split()) < len(i["before"].split()) for i in items)  # only real shortenings
+    assert "make it clearly shorter" in json.dumps(fake.calls).lower()
+    assert client.get(f"/api/jobs/{jid}").json["job"]["edits"] == {}  # nothing saved yet
+
+    pick = items[0]
+    r = client.post(f"/api/jobs/{jid}/edits", json={"items": [{"slot": pick["slot"], "text": pick["after"]}]})
+    edit = r.json["job"]["edits"][pick["slot"]]
+    assert (edit["text"], edit["status"], edit["source"]) == ("Patched Linux.", "llm", "llm")
+    assert client.post(f"/api/jobs/{jid}/edits", json={"items": []}).status_code == 400
+    assert client.post(f"/api/jobs/{jid}/edits", json={"items": [{"slot": "nope", "text": "x"}]}).status_code == 404
+
+
+def _can_make_pdf() -> bool:
+    from tools.generate import _calibri_font
+    return bool(shutil.which("soffice") or shutil.which("libreoffice")) and _calibri_font()
+
+
+@pytest.mark.skipif(not _can_make_pdf(), reason="LibreOffice or the Carlito font is not installed")
+def test_pdf_download(client):
+    jid = _job(client)["job"]["id"]
+    r = client.get(f"/api/jobs/{jid}/download?format=pdf")
+    assert r.status_code == 200 and r.data[:5] == b"%PDF-" and ".pdf" in r.headers["Content-Disposition"]
+
+
+def test_pdf_download_without_libreoffice(client, monkeypatch):
+    from tools import generate
+    monkeypatch.setattr(generate.shutil, "which", lambda name: None)
+    jid = _job(client)["job"]["id"]
+    r = client.get(f"/api/jobs/{jid}/download?format=pdf")
+    assert r.status_code == 503 and "LibreOffice is not installed" in r.json["error"]

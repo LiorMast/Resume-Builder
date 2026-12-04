@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { dateTime } from '@/lib/format'
-import { PROVIDER_LABELS, PROVIDERS, STATUSES } from '@/lib/labels'
+import { OPTION_NUMBERS, PROVIDER_LABELS, PROVIDERS, STATUSES } from '@/lib/labels'
 
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
@@ -31,10 +31,6 @@ function Defaults({ value }: { value: Options }) {
     onSuccess: () => { toast.success('Defaults saved'); qc.invalidateQueries({ queryKey: keys.settings }); qc.invalidateQueries({ queryKey: ['job'] }) },
     onError: toastError,
   })
-  const num = (key: 'max_bullets' | 'max_projects' | 'per_cat', label: string) => (
-    <label className="flex items-center justify-between gap-3"><span>{label}</span>
-      <Input type="number" className="bg-card h-8 w-20" value={o[key]} onChange={(e) => setO({ ...o, [key]: Number(e.target.value) })} /></label>
-  )
   return (
     <div className="max-w-sm space-y-3 text-[13px]">
       <div className="space-y-1">
@@ -44,9 +40,11 @@ function Defaults({ value }: { value: Options }) {
             onCheckedChange={(c) => setO({ ...o, allow: c ? [...o.allow, s] : o.allow.filter((x) => x !== s) })} />{s}</label>
         ))}
       </div>
-      {num('max_bullets', 'Bullets per job')}
-      {num('max_projects', 'Projects')}
-      {num('per_cat', 'Skills per category')}
+      {OPTION_NUMBERS.map((n) => (
+        <label key={n.key} className="flex items-center justify-between gap-3"><span>{n.label}</span>
+          <Input type="number" min={n.min} max={n.max} step={n.step} className="bg-card h-8 w-20" value={o[n.key]}
+            onChange={(e) => setO({ ...o, [n.key]: Number(e.target.value) })} /></label>
+      ))}
       <Button size="sm" disabled={save.isPending || JSON.stringify(o) === JSON.stringify(value)} onClick={() => save.mutate()}>Save defaults</Button>
     </div>
   )

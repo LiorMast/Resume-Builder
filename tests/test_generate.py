@@ -163,3 +163,18 @@ def test_apply_changes_without_changes_is_the_generated_resume():
     a = generate_resume("Linux admin", _profile(), ROWS, KWS)
     b = apply_changes(generate_resume("Linux admin", _profile(), ROWS, KWS), KWS)
     assert to_markdown(a) == to_markdown(b) and a["matched"] == b["matched"]
+
+
+def test_apply_changes_removes_whole_entries_and_skill_categories():
+    r = generate_resume("Linux admin", _profile(), ROWS, KWS)
+    skills = next(s for s in r["sections"] if s["heading"] == "SKILLS")["entries"][0]["lines"]
+    assert any(x.startswith("Languages: ") for x in skills) and len(skills) > 1
+    apply_changes(r, KWS, removed=["dell", "skills:Languages"])
+    assert [s["heading"] for s in r["sections"]] == ["SKILLS"]  # the experience section was left empty
+    lines = r["sections"][0]["entries"][0]["lines"]
+    assert lines and not any(x.startswith("Languages: ") for x in lines)
+    assert "Dell" not in to_markdown(r)
+
+    every = [f"skills:{x.split(': ')[0]}" for x in skills]
+    r = apply_changes(generate_resume("Linux admin", _profile(), ROWS, KWS), KWS, removed=every)
+    assert "SKILLS" not in [s["heading"] for s in r["sections"]]

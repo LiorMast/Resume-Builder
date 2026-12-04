@@ -1,7 +1,9 @@
-"""Command-line tools for moving data between the old files and Postgres.
+"""Command-line tools: moving data between the old files and Postgres, and the job feed.
 
   .venv/bin/flask --app backend import-files [--replace]   # one-time: components/ and profile/ into the database
   .venv/bin/flask --app backend export-files --out DIR     # the database back out, in the same file formats
+  .venv/bin/flask --app backend fetch-jobs                 # fetch the followed companies' open jobs (cron-friendly)
+  .venv/bin/flask --app backend list-jobs [--top 20] [--window week] [--preset NAME]   # the best matches
 """
 from __future__ import annotations
 
@@ -14,6 +16,10 @@ from pathlib import Path
 import click
 
 from backend import store
+from backend.feed import data as feed_data
+from backend.feed.boards import is_enabled
+from backend.feed.filters import WINDOWS, feed, my_keywords
+from backend.feed.pool import job_from_dict
 from tools.keywords import INDEX_COLUMNS
 from tools.library import load_custom, write_part_dicts
 from tools.matching import load_parts
@@ -23,6 +29,7 @@ from tools.repository import load_repository
 ROOT = Path(__file__).resolve().parent.parent
 JSON_DOCS = {"keywords": 1, "custom_parts": 2, "status_overrides": 2, "generate_defaults": 2}  # name -> indent
 INT_INDEX_COLUMNS = ("n_parts", "n_verified", "n_resumes")
+FEED_DOCS = {"feed_profile": "search_profile", "feed_companies": "companies", "feed_presets": "presets"}  # -> jobs/
 
 
 def _read_json(path: Path):
@@ -77,6 +84,38 @@ def import_files(components: Path, profile_dir: Path, *, echo=print) -> None:
         store.save_version(job_id, rec)
     if by_posting:
         echo(f"saved resumes: {len(by_posting)} jobs")
+    import_feed(components.parent / "jobs", echo=echo)
+
+
+def import_feed(folder: Path, *, echo=print) -> None:
+    """The job feed's settings and kept postings, as export_feed wrote them."""
+    for key, name in FEED_DOCS.items():
+        value = _read_json(folder / f"{name}.json")
+        if value is not None:
+            store.put_doc(key, value)
+            echo(f"jobs/{name}.json")
+    kept = _read_json(folder / "kept.json") or []
+    if kept:
+        feed_data.save_pool({k["job"]["id"]: job_from_dict(k["job"]) for k in kept})
+        for k in kept:
+            if k["status"]:
+                store.set_feed_status(k["job"]["id"], k["status"])
+        echo(f"jobs/kept.json: {len(kept)} postings")
+
+
+def export_feed(folder: Path, *, echo=print) -> None:
+    """The feed's settings, and the postings worth keeping: saved ones and those added by hand (the rest are fetched
+    again)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for key, name in FEED_DOCS.items():
+        value = store.get_doc(key)
+        if value is not None:
+            (folder / f"{name}.json").write_text(json.dumps(value, indent=1, ensure_ascii=False) + "\n",
+                                                 encoding="utf-8")
+    kept = [{"status": r["status"], "job": r["data"]} for r in store.load_feed()
+            if r["status"] == "saved" or r["data"].get("source") == "manual"]
+    (folder / "kept.json").write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    echo(f"jobs/: search profile, companies, saved filters, {len(kept)} kept postings")
 
 
 def _profile_name(profile: dict) -> str:
@@ -115,6 +154,7 @@ def export_files(out: Path, *, echo=print) -> None:
         (components / "resumes" / f"{v['content_id']}.json").write_text(
             json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     echo(f"components/: parts, keyword index, LLM cache, {len(versions)} saved resumes")
+    export_feed(out / "jobs", echo=echo)
 
 
 def register(app) -> None:
@@ -135,3 +175,33 @@ def register(app) -> None:
     def export_cmd(out: str) -> None:
         """Write the database out in the old file formats (backup, or to commit keywords.json)."""
         export_files(Path(out), echo=click.echo)
+
+    @app.cli.command("fetch-jobs")
+    def fetch_jobs_cmd() -> None:
+        """Fetch open jobs from every followed company into the job feed (cron-friendly)."""
+        if not any(is_enabled(c) for c in feed_data.companies()):
+            raise click.ClickException("No companies yet: add some on the Job search setup page.")
+        r = feed_data.refresh()
+        click.echo(f"{r['fetched']} open jobs fetched: {r['added']} new, {r['updated']} updated, {r['pruned']} "
+                   f"closed removed. {r['total']} jobs in the pool.")
+        for company, err in r["errors"].items():
+            click.echo(f"  ! {company}: {err}")
+
+    @app.cli.command("list-jobs")
+    @click.option("--top", default=20, show_default=True, help="How many to print.")
+    @click.option("--window", type=click.Choice(list(WINDOWS)), help="Posted within (default: two_weeks).")
+    @click.option("--preset", help="A saved filter set from the job feed.")
+    def list_jobs_cmd(top: int, window: str | None, preset: str | None) -> None:
+        """The job feed's best matches for your search profile."""
+        presets = feed_data.presets()
+        if preset and preset not in presets:
+            raise click.ClickException(f"No saved filter set named {preset!r}. Saved: {', '.join(presets) or 'none'}.")
+        facets = {**presets.get(preset or "", {}), **({"window": window} if window else {})}
+        jobs, status, tags = feed_data.load_pool()
+        d = store.data()
+        results = feed(jobs.values(), feed_data.profile(), d.keywords, my_keywords(d.profile, d.rows), status,
+                       facets, tags=tags)
+        for job, sc in results[:top]:
+            pct = f"{sc.percent:>3}%" if sc.percent is not None else "  ? "
+            click.echo(f"{pct}  {job.title} — {job.company} ({job.location or 'n/a'})  {job.url}")
+        click.echo(f"{len(results)} matching job{'' if len(results) == 1 else 's'}.")

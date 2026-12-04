@@ -1,6 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { HoverTools, ToolButton } from './HoverTools'
 
 interface Props {
   children: React.ReactNode
@@ -18,10 +18,10 @@ export function EditableItem({ children, edited, onEdit, onRemove }: Props) {
         className="block cursor-text pr-14 outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40" title="Click to edit">
         {children}
       </span>
-      <span className="absolute top-0 right-0 flex gap-0.5 font-sans opacity-0 transition-opacity group-hover/item:opacity-100 group-focus-within/item:opacity-100">
-        <Button size="icon-xs" variant="ghost" className="text-[#444] hover:bg-white" aria-label="Edit" onClick={onEdit}><Pencil /></Button>
-        {onRemove && <Button size="icon-xs" variant="ghost" className="text-[#444] hover:bg-white" aria-label="Remove from this resume" onClick={onRemove}><Trash2 /></Button>}
-      </span>
+      <HoverTools>
+        <ToolButton label="Edit" onClick={onEdit}><Pencil /></ToolButton>
+        {onRemove && <ToolButton label="Remove from this resume" onClick={onRemove}><Trash2 /></ToolButton>}
+      </HoverTools>
     </span>
   )
 }

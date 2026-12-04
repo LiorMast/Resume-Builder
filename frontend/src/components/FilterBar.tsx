@@ -22,15 +22,16 @@ interface FacetProps {
   options: { value: string; label?: string; count?: number }[]
   selected: string[]
   onChange: (values: string[]) => void
+  className?: string
 }
 
 /** A multi-select filter in a popover; shows how many values are chosen. */
-export function FacetSelect({ label, options, selected, onChange }: FacetProps) {
+export function FacetSelect({ label, options, selected, onChange, className }: FacetProps) {
   const toggle = (v: string) => onChange(selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v])
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" className={cn('bg-card', selected.length && 'border-foreground/30')}>
+        <Button variant="outline" size="sm" className={cn('bg-card', selected.length && 'border-foreground/30', className)}>
           {label}
           {selected.length > 0 && <span className="bg-primary text-primary-foreground rounded px-1 text-[11px]">{selected.length}</span>}
           <ChevronDown className="opacity-50" />

@@ -23,6 +23,12 @@ class Keyword:
     category: str
     regex: re.Pattern
     aliases: tuple[str, ...] = ()
+    hints: tuple[str, ...] = ()  # the regex can only match text whose _fold holds one of these; () always runs it
+
+
+def _fold(text: str) -> str:
+    """Case-folded, whitespace collapsed to single spaces: where `hints` are looked for."""
+    return " ".join(text.casefold().split())
 
 
 def _alias_regex(alias: str) -> str:
@@ -46,12 +52,17 @@ def parse_keywords(data: dict) -> list[Keyword]:
             alts.append("(?i:" + "|".join(_alias_regex(a) for a in aliases) + ")")
         if entry.get("pattern"):
             alts.append("(?:" + entry["pattern"] + ")")
-        out.append(Keyword(name=name, category=entry["category"], regex=re.compile("|".join(alts)), aliases=aliases))
+        hints = () if entry.get("pattern") else tuple(_fold(a) for a in aliases)
+        out.append(Keyword(name=name, category=entry["category"], regex=re.compile("|".join(alts)), aliases=aliases,
+                           hints=hints))
     return out
 
 
 def tag_keywords(text: str, keywords: list[Keyword]) -> list[str]:
-    return sorted({k.name for k in keywords if k.regex.search(text)})
+    """The keywords found in `text`. A plain substring check skips most regexes (several times faster on postings)."""
+    folded = _fold(text)
+    return sorted({k.name for k in keywords
+                   if (not k.hints or any(h in folded for h in k.hints)) and k.regex.search(text)})
 
 
 def skill_token_stats(rows) -> Counter:

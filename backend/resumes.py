@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from backend import store
-from tools.generate import apply_changes, generate_resume, resume_slots
+from tools.generate import SKILLS_KEY, apply_changes, find_entity, generate_resume, resume_slots
 from tools.keywords import tag_keywords
 from tools.repository import retarget
 
-DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8}
+DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "page_goal": 1.0}
 EXTRA_STATUSES = ("unconfirmed", "unreviewed")
 LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30)}
+PAGE_GOAL = (0.5, 5.0)  # pages, in tenths
 
 
 class NoProfile(Exception):
@@ -25,6 +26,9 @@ def clean_options(raw) -> dict:
             v = raw.get(k)
             if isinstance(v, int) and not isinstance(v, bool):
                 out[k] = min(max(v, lo), hi)
+        v = raw.get("page_goal")
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out["page_goal"] = round(min(max(float(v), PAGE_GOAL[0]), PAGE_GOAL[1]), 1)
     return out
 
 
@@ -53,9 +57,28 @@ def job_resume(job: dict) -> dict:
 
 
 def stale_edits(job: dict, resume: dict) -> list[str]:
-    """Edited slots that are no longer in the resume (the library or profile changed under them)."""
+    """Edited slots that are no longer in the resume (the library or profile changed under them).
+
+    Edits inside an entry the user removed are kept for when it comes back, so they are not stale."""
     present = {s["slot"] for s in resume_slots(resume)}
-    return sorted(slot for slot in job["edits"] if slot not in present)
+    removed = set(job["removed"])
+    return sorted(slot for slot in job["edits"] if slot not in present and slot.split("|")[0] not in removed)
+
+
+def hidden(job: dict) -> list[dict]:
+    """Whole entries and skill categories removed from this resume, named for a restore list."""
+    profile = store.data().profile or {}
+    out = []
+    for key in job["removed"]:
+        if "|" in key:  # a single bullet: brought back from the library instead
+            continue
+        if key.startswith(SKILLS_KEY):
+            label = f"Skills: {key.removeprefix(SKILLS_KEY)}"
+        else:
+            entry = find_entity(profile, key)[1] or {}
+            label = entry.get("name") or entry.get("unit") or key
+        out.append({"key": key, "label": label})
+    return out
 
 
 def coverage(resume: dict) -> dict:

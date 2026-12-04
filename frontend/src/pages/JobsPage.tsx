@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useJobs } from '@/api/hooks'
 import type { JobSummary } from '@/api/types'
 import { DataTable } from '@/components/DataTable'
@@ -8,9 +8,7 @@ import { FacetSelect, FilterBar, SearchInput } from '@/components/FilterBar'
 import { MetricStrip } from '@/components/MetricStrip'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
-import { AddJobDialog } from '@/features/jobs/AddJobDialog'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
-import { LinkStart } from '@/features/jobs/LinkStart'
 import { shortDate } from '@/lib/format'
 
 function resumeState(j: JobSummary) {
@@ -22,22 +20,18 @@ function resumeState(j: JobSummary) {
 export function JobsPage() {
   const { data: jobs, isLoading } = useJobs()
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<{ open: boolean; url?: string; paste?: boolean }>({ open: false })
   const [q, setQ] = useState('')
   const [sent, setSent] = useState<string[]>([])
 
-  const add = <Button onClick={() => setDialog({ open: true })}><Plus />Add a job</Button>
-  const dialogEl = <AddJobDialog open={dialog.open} startUrl={dialog.url} startPaste={dialog.paste}
-    onOpenChange={(open) => setDialog({ open })} />
+  const add = <Button asChild><Link to="/"><Plus />Add a job</Link></Button>
 
   if (isLoading) return null
   if (!jobs?.length) {
     return (
       <div className="mx-auto max-w-xl pt-10">
-        <h1 className="text-xl font-semibold tracking-tight">Found a job? Let's add it 👍</h1>
-        <p className="text-muted-foreground mt-1 mb-5">Paste its link and you'll get a resume tailored to it, built from your verified facts.</p>
-        <LinkStart autoFocus onLink={(url) => setDialog({ open: true, url })} onPaste={() => setDialog({ open: true, paste: true })} />
-        {dialogEl}
+        <h1 className="text-xl font-semibold tracking-tight">No jobs yet</h1>
+        <p className="text-muted-foreground mt-1 mb-5">Add a job and you'll get a resume tailored to it, built from your verified facts.</p>
+        {add}
       </div>
     )
   }
@@ -78,7 +72,6 @@ export function JobsPage() {
           { header: 'Edited', className: 'text-right', cell: (j) => <span className="text-muted-foreground">{shortDate(j.updated_at)}</span> },
         ]}
       />
-      {dialogEl}
     </div>
   )
 }

@@ -6,6 +6,9 @@ import { AppShell } from '@/app/AppShell'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { applyTheme } from '@/lib/theme'
+import { AddJobPage } from '@/pages/AddJobPage'
+import { FeedPage } from '@/pages/FeedPage'
+import { FeedSetupPage } from '@/pages/FeedSetupPage'
 import { JobPage } from '@/pages/JobPage'
 import { JobsPage } from '@/pages/JobsPage'
 import { KeywordsPage } from '@/pages/KeywordsPage'
@@ -23,15 +26,17 @@ const router = createBrowserRouter([
   {
     element: <AppShell />,
     children: [
-      { index: true, element: <Navigate to="/jobs" replace /> },
+      { index: true, element: <AddJobPage /> },
       { path: 'jobs', element: <JobsPage /> },
       { path: 'jobs/:id', element: <JobPage /> },
+      { path: 'feed', element: <FeedPage /> },
+      { path: 'feed/setup', element: <FeedSetupPage /> },
       { path: 'resumes', element: <ResumesPage /> },
       { path: 'library/parts', element: <PartsPage /> },
       { path: 'library/keywords', element: <KeywordsPage /> },
       { path: 'profile', element: <ProfilePage /> },
       { path: 'settings', element: <SettingsPage /> },
-      { path: '*', element: <Navigate to="/jobs" replace /> },
+      { path: '*', element: <Navigate to="/" replace /> },
     ],
   },
 ])

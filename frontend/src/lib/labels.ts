@@ -27,3 +27,51 @@ export const PROVIDERS = ['gemini', 'groq', 'nvidia', 'bedrock'] as const
 export const PROVIDER_LABELS: Record<string, string> = {
   gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA', bedrock: 'Claude on Bedrock',
 }
+
+/** The numeric resume options, as the Options popover and the Settings defaults both show them. */
+export const OPTION_NUMBERS = [
+  { key: 'max_bullets', label: 'Bullets per job', min: 1, max: 10, step: 1 },
+  { key: 'max_projects', label: 'Projects', min: 1, max: 20, step: 1 },
+  { key: 'per_cat', label: 'Skills per category', min: 2, max: 30, step: 1 },
+  { key: 'page_goal', label: 'Length goal (pages)', min: 0.5, max: 5, step: 0.1 },
+] as const
+export type OptionNumber = (typeof OPTION_NUMBERS)[number]
+
+// ---------------------------------------------------------------- job feed (values from backend/feed)
+export const WINDOW_LABELS: Record<string, string> = {
+  today: 'Past 24 hours', three_days: 'Past 3 days', week: 'Past week', two_weeks: 'Past 2 weeks', month: 'Past month', all: 'Any time',
+}
+export const SHOW_LABELS: Record<string, string> = { feed: 'Matching my profile', saved: 'Saved', removed: 'Removed', all: 'Every job' }
+export const SORT_LABELS: Record<string, string> = { match: 'Best match', newest: 'Newest', fewest_years: 'Fewest years asked' }
+export const SOURCE_LABELS: Record<string, string> = {
+  greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', manual: 'Added by hand',
+}
+export const LANGUAGE_LABELS: Record<string, string> = { en: 'English', he: 'Hebrew' }
+export const LEVEL_LABELS: Record<string, string> = {
+  student: 'Student / intern', junior: 'Junior / entry', mid: 'Mid-level', senior: 'Senior', lead: 'Lead / principal', executive: 'Head / VP',
+}
+export const WORK_LABELS: Record<string, string> = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' }
+export const JOB_TYPE_LABELS: Record<string, string> = {
+  full_time: 'Full-time', part_time: 'Part-time', contract: 'Contract / freelance', temporary: 'Temporary', internship: 'Internship',
+}
+export const TIER_LABELS: Record<string, string> = { high: 'High match', good: 'Good match', low: 'Low match', unknown: 'Too few keywords to score' }
+
+/** The fixed order of a facet's choices (the backend's tuples); facets not listed are ordered by count. */
+export const FACET_ORDER: Partial<Record<string, string[]>> = {
+  category: ['Software Development', 'Testing & QA', 'DevOps & Infrastructure', 'Data & AI', 'Security', 'Hardware & Embedded',
+    'IT & Support', 'Design', 'Product', 'Customer Success', 'Sales & Marketing', 'Finance', 'HR & Recruiting',
+    'Operations & Logistics', 'Legal', 'Other'],
+  level: Object.keys(LEVEL_LABELS),
+  region: ['Gush Dan', 'Center', 'Sharon', 'Shfela', 'Jerusalem', 'Haifa', 'North', 'South'],
+  job_type: Object.keys(JOB_TYPE_LABELS),
+  work_model: Object.keys(WORK_LABELS),
+  language: Object.keys(LANGUAGE_LABELS),
+}
+export const FACET_TITLES: Record<string, string> = {
+  category: 'Category', level: 'Level', region: 'Region', city: 'City', job_type: 'Job type', work_model: 'Work model',
+  skills: 'Skills', source: 'Source', language: 'Language',
+}
+/** Labels for a facet's values; values without one show as they are. */
+export const FACET_LABELS: Record<string, Record<string, string>> = {
+  level: LEVEL_LABELS, job_type: JOB_TYPE_LABELS, work_model: WORK_LABELS, source: SOURCE_LABELS, language: LANGUAGE_LABELS,
+}

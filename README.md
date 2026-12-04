@@ -34,7 +34,9 @@ make test                         # pytest (DB tests use the resume_builder_test
 ```
 
 `flask --app backend export-files --out DIR` writes the database back out in the old file formats, for a backup or to
-commit changes to `components/keywords.json`.
+commit changes to `components/keywords.json`. It also writes the job feed's setup to `jobs/` (`search_profile.json`,
+`companies.json`, `presets.json`) with the postings you saved or added by hand (`kept.json`); `import-files` reads
+them back.
 
 ## Running
 
@@ -58,6 +60,13 @@ The parts build reads the source resumes and writes to the database:
 .venv/bin/python tools/build_components.py --llm --provider nvidia --batch-size 6 --concurrency 1
 ```
 
+The job feed can also be fetched and read from the command line (for a cron job, say):
+
+```bash
+.venv/bin/flask --app backend fetch-jobs                          # fetch the companies you follow
+.venv/bin/flask --app backend list-jobs --top 10 --window week    # best matches; --preset NAME uses saved filters
+```
+
 ### The app
 
 - **Jobs**: every job you're tailoring a resume for. Add one by pasting its link (LinkedIn, AllJobs, Drushim or a
@@ -71,6 +80,21 @@ The parts build reads the source resumes and writes to the database:
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
   library. The side panel also keeps the job's notes, contacts, links and which saved version you sent, and lists
   resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
+- **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever,
+  Ashby, Comeet; no scraping of LinkedIn or job sites). Postings found on several boards are shown once, and jobs no
+  board lists for 60 days are dropped (saved ones are kept). The feed hides titles that match none of your roles and
+  jobs your search profile rules out; the filter panel narrows it further by category, level, region and city, job
+  type, work model, skills, years asked and language, each choice showing how many jobs it would leave. The search
+  assistant turns a sentence ("junior python in Tel Aviv, no experience", or the same in Hebrew) into those filters,
+  and a filter set can be saved by name. Each job is scored by the share of its dictionary keywords your resume backs
+  up. Save it, remove it, or press Tailor resume to add it to Jobs with the posting filled in. A posting from
+  anywhere else can be added by hand.
+- **Job search setup**: the roles you're looking for (with suggested titles in English and Hebrew), what to rule out
+  (levels, work models, job types, years asked, languages), and the companies to follow with their board names.
+  Until you save your own list, the feed follows about 90 companies hiring in Israel whose boards are public
+  (`backend/feed/companies.json`).
+  Keyword tags are found when postings are saved, so after a change to the keyword dictionary the scores catch up at
+  the next fetch.
 - **Resumes**: every saved version with the job and posting link it was made for.
 - **Parts / Keywords**: the library, filterable, with fact-check statuses and keyword evidence.
 - **Profile**: the facts every resume is built from, as forms (facts with a verified/unconfirmed switch, skills as a
@@ -95,6 +119,6 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/library.py` | parts added or replaced in the app, merged into every build |
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `postings.py` reading postings, `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

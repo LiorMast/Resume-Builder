@@ -5,13 +5,13 @@ import { useNavigate } from 'react-router'
 import { api, ApiError } from '@/api/client'
 import { toastError } from '@/api/hooks'
 import type { Duplicates, JobView, PostingRead } from '@/api/types'
+import { PageHeader } from '@/components/PageHeader'
 import { PasteDropzone } from '@/components/PasteDropzone'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { shortDate } from '@/lib/format'
-import { LinkStart } from './LinkStart'
-import { openBeside, readScreenshot } from './posting'
+import { LinkStart } from '@/features/jobs/LinkStart'
+import { openBeside, readScreenshot } from '@/features/jobs/posting'
 
 type Field = 'title' | 'company' | 'location'
 const FIELDS: { key: Field; label: string; placeholder: string }[] = [
@@ -20,15 +20,7 @@ const FIELDS: { key: Field; label: string; placeholder: string }[] = [
   { key: 'location', label: 'Location (if known)', placeholder: 'e.g. Tel Aviv' },
 ]
 
-interface Props {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Start straight at the posting step for this link (from the inline link box). */
-  startUrl?: string | null
-  startPaste?: boolean
-}
-
-export function AddJobDialog({ open, onOpenChange, startUrl, startPaste }: Props) {
+export function AddJobPage() {
   const navigate = useNavigate()
   const [step, setStep] = useState<'start' | 'details'>('start')
   const [url, setUrl] = useState('')
@@ -75,15 +67,6 @@ export function AddJobDialog({ open, onOpenChange, startUrl, startPaste }: Props
     fetchLink.mutate(link)
   }
 
-  // Entering from outside: a link to read, or straight to pasting.
-  useEffect(() => {
-    if (!open) return
-    reset()
-    if (startUrl) startWith(startUrl)
-    else if (startPaste) setStep('details')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, startUrl, startPaste])
-
   // Pasted or edited text: guess the fields we are not sure about, and look for duplicates.
   useEffect(() => {
     if (step !== 'details' || !text.trim() || text === read?.text) return
@@ -98,7 +81,7 @@ export function AddJobDialog({ open, onOpenChange, startUrl, startPaste }: Props
 
   const create = useMutation({
     mutationFn: () => api<JobView>('/jobs', { json: { url, posting: text, ...fields } }),
-    onSuccess: (view) => { onOpenChange(false); navigate(`/jobs/${view.job.id}`) },
+    onSuccess: (view) => navigate(`/jobs/${view.job.id}`),
     onError: (e) => {
       if (e instanceof ApiError && e.status === 409) {
         setDupes((d) => ({ ...d, link: { id: e.data.job_id as number, title: String(e.data.title), company: String(e.data.company) } }))
@@ -108,104 +91,98 @@ export function AddJobDialog({ open, onOpenChange, startUrl, startPaste }: Props
 
   const addLinkTo = useMutation({
     mutationFn: (jobId: number) => api<JobView>(`/jobs/${jobId}/links`, { json: { url } }),
-    onSuccess: (view) => { onOpenChange(false); navigate(`/jobs/${view.job.id}`) },
+    onSuccess: (view) => navigate(`/jobs/${view.job.id}`),
     onError: toastError,
   })
 
   const similar = !keepBoth && !dupes.link ? dupes.similar[0] : undefined
-  const goTo = (id: number) => { onOpenChange(false); navigate(`/jobs/${id}`) }
+  const goTo = (id: number) => navigate(`/jobs/${id}`)
   const incomplete = read && (read.error || !read.complete)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92svh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="text-lg">Found a job? Let's add it 👍</DialogTitle>
-          <DialogDescription>
-            {step === 'start' ? "Paste the link and we'll bring in the details." : 'Check the posting, fill in what we missed, and add it.'}
-          </DialogDescription>
-        </DialogHeader>
+    <div className="mx-auto max-w-2xl">
+      <PageHeader title="Found a job? Let's add it 👍"
+        description={step === 'start' ? "Paste the link and we'll bring in the details." : 'Check the posting, fill in what we missed, and add it.'} />
 
-        {step === 'start' ? (
-          <LinkStart autoFocus onLink={startWith} onPaste={() => setStep('details')} />
-        ) : (
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
-            <section className="space-y-3 rounded-lg border bg-card p-4">
-              <div>
-                <h3 className="font-medium">The posting</h3>
-                <p className="text-muted-foreground text-[13px]">
-                  {read ? "This is what we read from the job page. Anything missing? Copy it from the page that opened beside this window and paste it here."
-                    : 'Paste the whole posting, or a screenshot of it.'}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Job link (optional)" aria-label="Job link" dir="ltr" />
-                <Button type="button" variant="outline" disabled={!url.trim() || fetchLink.isPending} onClick={() => fetchLink.mutate(url)}>
-                  {fetchLink.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}Reload
-                </Button>
-                <Button type="button" variant="outline" disabled={!url.trim()} onClick={() => openBeside(url.includes('://') ? url : `https://${url}`)}>
-                  <ExternalLink />Open beside
-                </Button>
-              </div>
-              {incomplete && (
-                <p className="bg-warn/10 flex gap-2 rounded-md p-2.5 text-[13px]">
-                  <TriangleAlert className="text-warn mt-0.5 size-4 shrink-0" />
-                  <span>
-                    {read.error ? `We couldn't read the page: ${read.error} ` : "We couldn't read the whole posting from the site. This happens on protected sites. "}
-                    Select the posting in the window beside this one, copy it, and paste it here in full.
-                  </span>
-                </p>
-              )}
-              {fetchLink.isPending ? (
-                <div className="text-muted-foreground flex h-40 items-center justify-center gap-2 rounded-lg border-2 border-dashed"><Loader2 className="size-4 animate-spin" />Reading the job page…</div>
-              ) : (
-                <PasteDropzone value={text} onChange={setText} readImage={readScreenshot} autoFocus={!read}
-                  placeholder="Paste the posting text or a screenshot here (Ctrl+V), or drag an image in…" />
-              )}
-            </section>
-
-            <section className="space-y-3 rounded-lg border bg-card p-4">
-              <h3 className="font-medium">Fill in what we're not sure about</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {FIELDS.map((f) => (
-                  <label key={f.key} className={f.key === 'location' ? 'sm:col-span-2' : ''}>
-                    <span className="mb-1 flex items-center gap-1 text-[13px] font-medium">
-                      {f.label}{f.key === 'title' && <span className="text-bad">*</span>}
-                      {sure[f.key] && <span className="text-ok inline-flex items-center gap-0.5 text-xs font-normal"><Check className="size-3" />from the page</span>}
-                    </span>
-                    <Input value={fields[f.key]} placeholder={f.placeholder} dir="auto" required={f.key === 'title'}
-                      onChange={(e) => { touched.current.add(f.key); setFields({ ...fields, [f.key]: e.target.value }) }} />
-                  </label>
-                ))}
-              </div>
-            </section>
-
-            {dupes.link && (
-              <p className="bg-primary/8 flex flex-wrap items-center gap-2 rounded-md p-3 text-[13px]">
-                <span className="flex-1" dir="auto">You already have this job: <b>{dupes.link.title}{dupes.link.company && ` at ${dupes.link.company}`}</b>.</span>
-                <Button type="button" size="sm" onClick={() => goTo(dupes.link!.id)}>Open it</Button>
+      {step === 'start' ? (
+        <LinkStart autoFocus onLink={startWith} onPaste={() => setStep('details')} />
+      ) : (
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate() }}>
+          <section className="space-y-3 rounded-lg border bg-card p-4">
+            <div>
+              <h3 className="font-medium">The posting</h3>
+              <p className="text-muted-foreground text-[13px]">
+                {read ? "This is what we read from the job page. Anything missing? Copy it from the page that opened beside this one and paste it here."
+                  : 'Paste the whole posting, or a screenshot of it.'}
               </p>
-            )}
-            {similar && (
-              <p className="bg-primary/8 flex flex-wrap items-center gap-2 rounded-md p-3 text-[13px]">
-                <span className="flex-1" dir="auto">
-                  This looks like <b>{similar.title}{similar.company && ` at ${similar.company}`}</b>, added {shortDate(similar.created_at)}.
-                </span>
-                <Button type="button" size="sm" variant="outline" className="bg-card" onClick={() => goTo(similar.id)}>Open it</Button>
-                {url.trim() && <Button type="button" size="sm" variant="outline" className="bg-card" onClick={() => addLinkTo.mutate(similar.id)}>Add this link to it</Button>}
-                <Button type="button" size="sm" variant="ghost" onClick={() => setKeepBoth(true)}>Keep both</Button>
-              </p>
-            )}
-
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="submit" disabled={!fields.title.trim() || create.isPending || !!dupes.link}>
-                {create.isPending && <Loader2 className="animate-spin" />}Add job
+            </div>
+            <div className="flex gap-2">
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Job link (optional)" aria-label="Job link" dir="ltr" />
+              <Button type="button" variant="outline" disabled={!url.trim() || fetchLink.isPending} onClick={() => fetchLink.mutate(url)}>
+                {fetchLink.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}Reload
+              </Button>
+              <Button type="button" variant="outline" disabled={!url.trim()} onClick={() => openBeside(url.includes('://') ? url : `https://${url}`)}>
+                <ExternalLink />Open beside
               </Button>
             </div>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            {incomplete && (
+              <p className="bg-warn/10 flex gap-2 rounded-md p-2.5 text-[13px]">
+                <TriangleAlert className="text-warn mt-0.5 size-4 shrink-0" />
+                <span>
+                  {read.error ? `We couldn't read the page: ${read.error} ` : "We couldn't read the whole posting from the site. This happens on protected sites. "}
+                  Select the posting in the window beside this one, copy it, and paste it here in full.
+                </span>
+              </p>
+            )}
+            {fetchLink.isPending ? (
+              <div className="text-muted-foreground flex h-40 items-center justify-center gap-2 rounded-lg border-2 border-dashed"><Loader2 className="size-4 animate-spin" />Reading the job page…</div>
+            ) : (
+              <PasteDropzone value={text} onChange={setText} readImage={readScreenshot} autoFocus={!read}
+                placeholder="Paste the posting text or a screenshot here (Ctrl+V), or drag an image in…" />
+            )}
+          </section>
+
+          <section className="space-y-3 rounded-lg border bg-card p-4">
+            <h3 className="font-medium">Fill in what we're not sure about</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {FIELDS.map((f) => (
+                <label key={f.key} className={f.key === 'location' ? 'sm:col-span-2' : ''}>
+                  <span className="mb-1 flex items-center gap-1 text-[13px] font-medium">
+                    {f.label}{f.key === 'title' && <span className="text-bad">*</span>}
+                    {sure[f.key] && <span className="text-ok inline-flex items-center gap-0.5 text-xs font-normal"><Check className="size-3" />from the page</span>}
+                  </span>
+                  <Input value={fields[f.key]} placeholder={f.placeholder} dir="auto" required={f.key === 'title'}
+                    onChange={(e) => { touched.current.add(f.key); setFields({ ...fields, [f.key]: e.target.value }) }} />
+                </label>
+              ))}
+            </div>
+          </section>
+
+          {dupes.link && (
+            <p className="bg-primary/8 flex flex-wrap items-center gap-2 rounded-md p-3 text-[13px]">
+              <span className="flex-1" dir="auto">You already have this job: <b>{dupes.link.title}{dupes.link.company && ` at ${dupes.link.company}`}</b>.</span>
+              <Button type="button" size="sm" onClick={() => goTo(dupes.link!.id)}>Open it</Button>
+            </p>
+          )}
+          {similar && (
+            <p className="bg-primary/8 flex flex-wrap items-center gap-2 rounded-md p-3 text-[13px]">
+              <span className="flex-1" dir="auto">
+                This looks like <b>{similar.title}{similar.company && ` at ${similar.company}`}</b>, added {shortDate(similar.created_at)}.
+              </span>
+              <Button type="button" size="sm" variant="outline" className="bg-card" onClick={() => goTo(similar.id)}>Open it</Button>
+              {url.trim() && <Button type="button" size="sm" variant="outline" className="bg-card" onClick={() => addLinkTo.mutate(similar.id)}>Add this link to it</Button>}
+              <Button type="button" size="sm" variant="ghost" onClick={() => setKeepBoth(true)}>Keep both</Button>
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={reset}>Start over</Button>
+            <Button type="submit" disabled={!fields.title.trim() || create.isPending || !!dupes.link}>
+              {create.isPending && <Loader2 className="animate-spin" />}Add job
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
   )
 }

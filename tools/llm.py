@@ -624,6 +624,10 @@ def entity_facts_sheet(profile: dict, entity_id: str) -> str:
     return ""
 
 
+SHORTEN_INSTRUCTION = ("Make it clearly shorter: about a third fewer words. Keep its facts and the target keywords "
+                       "it already has.")
+
+
 def rewrite_part(client, profile: dict, *, kind: str, entity_id: str, text: str, wanted: list[str],
                  instruction: str = "", n: int = 3, cache=None) -> tuple[list[str], dict]:
     """Up to `n` rewrites of a bullet (kind="bullet") or the summary (kind="summary"). Returns (variants, usage).

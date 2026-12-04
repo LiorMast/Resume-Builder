@@ -9,11 +9,11 @@ import datetime as dt
 import threading
 from dataclasses import dataclass, field
 
-from sqlalchemy import delete, func, insert, select, text, update
+from sqlalchemy import bindparam, delete, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend.db import (documents, engine, job_links, jobs, keyword_index, llm_cache, parts, profile_versions,
-                        resume_versions)
+from backend.db import (documents, engine, feed_postings, job_links, jobs, keyword_index, llm_cache, parts,
+                        profile_versions, resume_versions)
 from tools.keywords import INDEX_COLUMNS, parse_keywords
 from tools.library import CSV_COLUMNS
 from tools.profile_edit import prepare_profile
@@ -394,7 +394,46 @@ def delete_version(version_id: int) -> None:
         c.execute(delete(resume_versions).where(resume_versions.c.id == version_id))
 
 
-ALL_TABLES = (job_links, resume_versions, jobs, parts, keyword_index, documents, llm_cache, profile_versions)
+# ---------------------------------------------------------------- job feed
+def load_feed() -> list[dict]:
+    """Every posting in the feed's pool: {id, data (the job as a dict), tags, tag_key, status}."""
+    with engine().connect() as c:
+        return [dict(r._mapping) for r in c.execute(select(
+            feed_postings.c.id, feed_postings.c.data, feed_postings.c.tags, feed_postings.c.tag_key,
+            feed_postings.c.status))]
+
+
+def feed_tag_keys() -> dict[str, str]:
+    with engine().connect() as c:
+        return dict(c.execute(select(feed_postings.c.id, feed_postings.c.tag_key)).all())
+
+
+def save_feed(postings: dict[str, dict], tags: dict[str, tuple[list[str], str]], gone=()) -> None:
+    """Write postings ({id: job as a dict}), new tags ({id: (keywords, tag_key)}) and delete the ids in `gone`.
+    Statuses, and the tags of postings not in `tags`, are kept."""
+    items = [{"id": k, "data": v} for k, v in postings.items()]
+    with engine().begin() as c:
+        if gone:
+            c.execute(delete(feed_postings).where(feed_postings.c.id.in_(list(gone))))
+        for i in range(0, len(items), 1000):
+            stmt = pg_insert(feed_postings).values(items[i:i + 1000])
+            c.execute(stmt.on_conflict_do_update(index_elements=["id"], set_={"data": stmt.excluded.data}))
+        if tags:
+            c.execute(update(feed_postings).where(feed_postings.c.id == bindparam("pid"))
+                      .values(tags=bindparam("new_tags"), tag_key=bindparam("new_key")),
+                      [{"pid": k, "new_tags": kws, "new_key": key} for k, (kws, key) in tags.items()])
+
+
+def set_feed_status(posting_id: str, status: str) -> bool:
+    """'saved', 'removed' or '' (neither). False when there is no such posting."""
+    with engine().begin() as c:
+        result = c.execute(update(feed_postings).where(feed_postings.c.id == posting_id)
+                           .values(status=status, status_at=func.now() if status else None))
+    return result.rowcount > 0
+
+
+ALL_TABLES = (job_links, resume_versions, jobs, parts, keyword_index, documents, llm_cache, profile_versions,
+              feed_postings)
 
 
 def clear_all() -> None:

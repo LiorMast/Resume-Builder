@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Briefcase, FileText, Library, Moon, RefreshCw, Settings, Sun, Tags, User } from 'lucide-react'
+import { Briefcase, FileText, Library, Moon, Plus, RefreshCw, Rss, Settings, Settings2, Sun, Tags, User } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -9,19 +9,22 @@ import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const NAV = [
+  { to: '/', label: 'Add a job', icon: Plus, end: true },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/resumes', label: 'Resumes', icon: FileText },
   { to: '/library/parts', label: 'Parts', icon: Library, group: 'Library' },
   { to: '/library/keywords', label: 'Keywords', icon: Tags, group: 'Library' },
   { to: '/profile', label: 'Profile', icon: User },
   { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/feed', label: 'Job feed', icon: Rss, end: true, group: 'Find jobs' },
+  { to: '/feed/setup', label: 'Job search setup', icon: Settings2, group: 'Find jobs' },
 ]
 
-function NavItem({ to, label, icon: Icon, small }: { to: string; label: string; icon?: typeof Briefcase; small?: boolean }) {
+function NavItem({ to, label, icon: Icon, small, end }: { to: string; label: string; icon?: typeof Briefcase; small?: boolean; end?: boolean }) {
   return (
     <NavLink
       to={to}
-      end={small}
+      end={end || small}
       className={({ isActive }) => cn(
         'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] transition-colors',
         isActive ? 'bg-accent text-foreground font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
@@ -68,16 +71,20 @@ export function AppShell() {
         <div className="mb-5 px-2.5 text-[15px] font-semibold tracking-tight">Resume Builder</div>
         <nav className="flex flex-col gap-0.5" aria-label="Main">
           <NavItem {...NAV[0]} />
+          <NavItem {...NAV[1]} />
           {jobs?.slice(0, 5).map((j) => (
             <NavItem key={j.id} to={`/jobs/${j.id}`} label={j.company ? `${j.title} · ${j.company}` : j.title} small />
           ))}
-          <NavItem {...NAV[1]} />
-          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
           <NavItem {...NAV[2]} />
+          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Find jobs</div>
+          <NavItem {...NAV[7]} />
+          <NavItem {...NAV[8]} />
+          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
           <NavItem {...NAV[3]} />
-          <div className="mt-3" />
           <NavItem {...NAV[4]} />
+          <div className="mt-3" />
           <NavItem {...NAV[5]} />
+          <NavItem {...NAV[6]} />
         </nav>
         <div className="text-muted-foreground mt-auto space-y-3 px-2.5 text-xs">
           {meta && <p>{meta.parts.toLocaleString()} parts · {meta.keywords} keywords</p>}
@@ -90,7 +97,7 @@ export function AppShell() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <nav className="bg-card flex gap-1 overflow-x-auto border-b px-3 py-2 md:hidden" aria-label="Main">
-          {NAV.map((n) => <NavItem key={n.to} to={n.to} label={n.label} icon={n.icon} />)}
+          {NAV.map((n) => <NavItem key={n.to} to={n.to} label={n.label} icon={n.icon} end={n.end} />)}
         </nav>
         <RebuildBanner />
         <main className="flex-1 px-4 py-6 md:px-8"><Outlet /></main>

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
 
 from flask import jsonify, request
 
@@ -13,7 +14,7 @@ from tools.generate import (BULLET_SECTIONS, ENTITY_KINDS, SUMMARY_SECTIONS, alt
                             find_entity, resume_slots, slot_id)
 from tools.keywords import tag_keywords
 from tools.library import add_part, new_part, replace_part
-from tools.llm import LLMUnavailable, make_client, rewrite_part, write_summary
+from tools.llm import SHORTEN_INSTRUCTION, LLMUnavailable, make_client, rewrite_part, write_summary
 from tools.matching import coverage_gaps, rank_parts
 from tools.repository import suggest
 
@@ -43,7 +44,7 @@ def job_view(job: dict) -> dict:
     wanted = set(resume["wanted"])
     index = [{k: row[k] for k in INDEX_FIELDS} for row in store.data().index if row["keyword"] in wanted]
     return {"job": {**job, "coverage": cov}, "resume": resume, "options": resumes.options_for(job),
-            "stale_edits": resumes.stale_edits(job, resume), "keywords": index}
+            "stale_edits": resumes.stale_edits(job, resume), "hidden": resumes.hidden(job), "keywords": index}
 
 
 def _view(job_id: int):
@@ -89,6 +90,12 @@ def _target_for(job: dict, slot: str, item: dict) -> tuple[str, dict | None]:
     otherwise what was generated there."""
     orig = job["edits"].get(slot, {}).get("orig") or item["source"]
     return _library_target(item["source"] if item["source"].startswith(("part:", "fact:")) else orig)
+
+
+def _edit_record(job: dict, slot: str, item: dict, label: str, text: str, source: str, status: str) -> dict:
+    """A job's edit of one slot; `orig` remembers what was generated there before the first edit."""
+    return {"label": label, "text": text, "source": source, "status": status,
+            "orig": job["edits"].get(slot, {}).get("orig") or item["source"]}
 
 
 def _llm(provider: str, call):
@@ -234,9 +241,8 @@ def save_slot(job_id: int, slot: str):
     save = data.get("save", "resume")
     if save not in ("resume", "library", "replace"):
         raise ApiError(400, "'save' must be resume, library or replace.")
-    record = {"label": label, "text": text, "source": text_field(data, "source") or "edited",
-              "status": text_field(data, "status") or "edited",
-              "orig": job["edits"].get(slot, {}).get("orig") or s["item"]["source"]}
+    record = _edit_record(job, slot, s["item"], label, text, text_field(data, "source") or "edited",
+                          text_field(data, "status") or "edited")
     kind, target = _target_for(job, slot, s["item"])
     if save == "replace" and (target is None or bullet_text(target) == bullet_text(record)):
         raise ApiError(400, "There is no original to replace with this text.")
@@ -267,6 +273,27 @@ def save_slot(job_id: int, slot: str):
             raise ApiError(409, f"Could not change the profile: {e}") from None
         record.update(source=f"fact:{fact['id']}", status=fact["status"])
     store.update_job(job_id, edits={**job["edits"], slot: record})
+    return _view(job_id)
+
+
+@bp.post("/jobs/<int:job_id>/edits")
+def save_edits(job_id: int):
+    """Put AI-written text in several slots at once, for this resume only (the shorten review)."""
+    job = get_job(job_id)
+    resume = job_resume(job)
+    items = body().get("items")
+    if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+        raise ApiError(400, "'items' must be a list of {slot, label, text}.")
+    edits = dict(job["edits"])
+    for item in items:
+        slot = text_field(item, "slot")
+        s = _slot(resume, slot)
+        text = text_field(item, "text")
+        if not text:
+            raise ApiError(400, "The text is empty.")
+        label = "" if s["kind"] == "summary" else text_field(item, "label")
+        edits[slot] = _edit_record(job, slot, s["item"], label, text, "llm", "llm")
+    store.update_job(job_id, edits=edits)
     return _view(job_id)
 
 
@@ -314,12 +341,52 @@ def rewrite(job_id: int, slot: str):
     is_summary = s["kind"] == "summary"
     text = bullet_text({"label": "" if is_summary else text_field(data, "label"), "text": text_field(data, "text")})
     d = store.data()
+    instruction = " ".join(x for x in (SHORTEN_INSTRUCTION if data.get("shorten") else "",
+                                       text_field(data, "instruction")) if x)
     variants, _usage = _llm(text_field(data, "provider"), lambda client: rewrite_part(
         client, d.profile, kind="summary" if is_summary else "bullet", entity_id=s["entity"], text=text,
-        wanted=resume["wanted"], instruction=text_field(data, "instruction"), cache=store.PgCache()))
+        wanted=resume["wanted"], instruction=instruction, cache=store.PgCache()))
     wanted = set(resume["wanted"])
     return jsonify({"variants": [{"label": "", "text": v, "source": "llm", "status": "llm",
                                   "matched": sorted(wanted & set(tag_keywords(v, d.keywords)))} for v in variants]})
+
+
+@bp.post("/jobs/<int:job_id>/shorten")
+def shorten(job_id: int):
+    """A shorter version of the summary and of every bullet, to review before applying. Nothing is saved.
+
+    Each piece is rewritten on its own, from the verified facts of its entry; pieces the AI could not shorten (or
+    whose call failed) are left out, and `failed` counts the failures."""
+    resume = job_resume(get_job(job_id))
+    d, cache = store.data(), store.PgCache()
+    wanted = set(resume["wanted"])
+    slots = [s for s in resume_slots(resume) if s["item"]["text"]]
+
+    def one(client, s):
+        variants, _usage = rewrite_part(client, d.profile, kind=s["kind"], entity_id=s["entity"],
+                                        text=bullet_text(s["item"]), wanted=resume["wanted"],
+                                        instruction=SHORTEN_INSTRUCTION, n=1, cache=cache)
+        return variants[0]
+
+    def run(client):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [(s, pool.submit(one, client, s)) for s in slots]
+        done, errors = [], []
+        for s, f in futures:
+            try:
+                done.append((s, f.result()))
+            except Exception as e:  # one piece failing should not lose the others
+                errors.append(e)
+        if errors and not done:
+            raise errors[0]
+        return done, len(errors)
+
+    done, failed = _llm(text_field(body(), "provider"), run)
+    kws = lambda text: sorted(wanted & set(tag_keywords(text, d.keywords)))  # noqa: E731
+    items = [{"slot": s["slot"], "heading": s["heading"], "entry": s["entry"], "before": bullet_text(s["item"]),
+              "after": after, "matched_before": kws(bullet_text(s["item"])), "matched_after": kws(after)}
+             for s, after in done if len(after.split()) < len(bullet_text(s["item"]).split())]
+    return jsonify({"items": items, "failed": failed})
 
 
 @bp.post("/jobs/<int:job_id>/summary/write")

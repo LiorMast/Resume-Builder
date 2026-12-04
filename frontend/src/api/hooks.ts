@@ -1,8 +1,8 @@
 // TanStack Query hooks: one per thing the pages read, plus a shared mutation for job changes.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from './client'
-import type { JobSummary, JobView, Meta, Settings, VersionSummary } from './types'
+import type { Facets, FeedCompanies, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Settings, VersionSummary } from './types'
 
 export const keys = {
   meta: ['meta'] as const,
@@ -10,6 +10,10 @@ export const keys = {
   job: (id: number) => ['job', id] as const,
   versions: ['versions'] as const,
   settings: ['settings'] as const,
+  feed: ['feed'] as const,
+  feedProfile: ['feed', 'profile'] as const,
+  feedCompanies: ['feed', 'companies'] as const,
+  feedPresets: ['feed', 'presets'] as const,
 }
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: () => api<Meta>('/meta') })
@@ -21,6 +25,14 @@ export const useVersions = (jobId?: number) =>
     queryFn: () => api<VersionSummary[]>(`/versions${jobId ? `?job=${jobId}` : ''}`),
   })
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => api<Settings>('/settings') })
+
+export interface FeedQuery { facets: Facets; show: FeedShow; sort: FeedSort; page: number }
+/** One page of the job feed; the last answer stays on screen while the next one loads. */
+export const useFeedSearch = (q: FeedQuery) =>
+  useQuery({ queryKey: [...keys.feed, 'search', q], queryFn: () => api<FeedSearch>('/feed/search', { json: q }), placeholderData: keepPreviousData })
+export const useFeedProfile = () => useQuery({ queryKey: keys.feedProfile, queryFn: () => api<FeedProfile>('/feed/profile') })
+export const useFeedCompanies = () => useQuery({ queryKey: keys.feedCompanies, queryFn: () => api<FeedCompanies>('/feed/companies') })
+export const useFeedPresets = () => useQuery({ queryKey: keys.feedPresets, queryFn: () => api<Record<string, Facets>>('/feed/presets') })
 
 /** Show an error from any mutation as a toast. */
 export const toastError = (e: Error) => toast.error(e.message)

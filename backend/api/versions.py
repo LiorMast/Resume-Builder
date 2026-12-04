@@ -1,4 +1,4 @@
-"""Saved resume versions: save, list (the Resumes page), view, delete, download (.docx / .md)."""
+"""Saved resume versions: save, list (the Resumes page), view, delete, download (.docx / .pdf / .md)."""
 from __future__ import annotations
 
 import io
@@ -9,11 +9,13 @@ from flask import jsonify, request, send_file
 from backend import store
 from backend.api import ApiError, bp, found
 from backend.api.jobs import get_job, job_resume
-from tools.generate import to_docx, to_markdown
+from tools.generate import PdfUnavailable, to_docx, to_markdown, to_pdf
 from tools.repository import make_record
 
-FORMATS = {"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-           "md": "text/markdown; charset=utf-8"}
+# format: (mimetype, renderer)
+FORMATS = {"docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", to_docx),
+           "pdf": ("application/pdf", to_pdf),
+           "md": ("text/markdown; charset=utf-8", lambda resume: to_markdown(resume).encode("utf-8"))}
 
 
 def _save(job: dict, resume: dict) -> dict:
@@ -29,9 +31,13 @@ def download_stem(resume: dict, title: str, company: str) -> str:
 def _file(resume: dict, stem: str):
     fmt = request.args.get("format", "docx")
     if fmt not in FORMATS:
-        raise ApiError(400, "format must be docx or md.")
-    data = to_docx(resume) if fmt == "docx" else to_markdown(resume).encode("utf-8")
-    return send_file(io.BytesIO(data), mimetype=FORMATS[fmt], as_attachment=True, download_name=f"{stem}.{fmt}")
+        raise ApiError(400, "format must be docx, pdf or md.")
+    mimetype, render = FORMATS[fmt]
+    try:
+        data = render(resume)
+    except PdfUnavailable as e:
+        raise ApiError(503, f"Can't make the PDF: {e}.") from None
+    return send_file(io.BytesIO(data), mimetype=mimetype, as_attachment=True, download_name=f"{stem}.{fmt}")
 
 
 @bp.post("/jobs/<int:job_id>/versions")

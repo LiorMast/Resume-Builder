@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import io
 import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 from tools.keywords import CATEGORIES, tag_keywords
 
@@ -244,11 +248,22 @@ def apply_edits(resume: dict, edits: dict, keywords) -> dict:
     return rescore(resume, keywords)
 
 
+SKILLS_KEY = "skills:"
+
+
+def skill_label(line: str) -> str:
+    """The category of a SKILLS line ("Cloud: AWS, GCP" -> "Cloud"); "" when it has none."""
+    label, sep, _ = line.partition(": ")
+    return label if sep else ""
+
+
 def apply_changes(resume: dict, keywords, *, edits: dict | None = None, added=(), removed=()) -> dict:
-    """Apply a job's hand changes in place: append `added` bullets, drop `removed` slots, then `apply_edits`.
+    """Apply a job's hand changes in place: append `added` bullets, drop what is `removed`, then `apply_edits`.
 
     An added bullet is {entity, label, text, source, status}; it goes to the entry for its entity (skipped when that
     entry is not in the resume or already has that source). Edits may target added bullets.
+    `removed` holds bullet slots ("entity|source"), entity ids (a whole job, project or service) and
+    "skills:<Category>" (one SKILLS line). A section left empty is dropped.
     """
     entries = {e["entity"]: e for sec in resume["sections"] for e in sec["entries"] if e.get("entity")}
     wanted = set(resume["wanted"])
@@ -263,8 +278,14 @@ def apply_changes(resume: dict, keywords, *, edits: dict | None = None, added=()
         entry["bullets"].append(b)
     gone = set(removed)
     for sec in resume["sections"]:
+        sec["entries"] = [e for e in sec["entries"] if e.get("entity") not in gone]
         for e in sec["entries"]:
             e["bullets"] = [b for b in e["bullets"] if b["slot"] not in gone]
+            if sec["heading"] == H_SKILLS:
+                e["lines"] = [x for x in e["lines"] if SKILLS_KEY + skill_label(x) not in gone]
+        if sec["heading"] == H_SKILLS:
+            sec["entries"] = [e for e in sec["entries"] if e["lines"]]
+    resume["sections"] = [sec for sec in resume["sections"] if sec["entries"]]
     return apply_edits(resume, edits or {}, keywords)
 
 
@@ -423,6 +444,43 @@ def to_docx(resume: dict) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
+
+
+class PdfUnavailable(RuntimeError):
+    """LibreOffice is not installed, or it could not convert the document."""
+
+
+def _calibri_font() -> bool:
+    """Whether LibreOffice will set Calibri in Calibri or its metric twin Carlito (not some other font)."""
+    fc = shutil.which("fc-match")
+    if not fc:  # no fontconfig to ask: let LibreOffice decide
+        return True
+    family = subprocess.run([fc, "-f", "%{family}", "Calibri"], capture_output=True, text=True).stdout
+    return bool(re.search(r"Calibri|Carlito", family))
+
+
+def to_pdf(resume: dict) -> bytes:
+    """The .docx converted by LibreOffice, so both files have the same layout."""
+    office = shutil.which("soffice") or shutil.which("libreoffice")
+    if not office:
+        raise PdfUnavailable("LibreOffice is not installed (sudo apt install libreoffice-writer)")
+    if not _calibri_font():
+        raise PdfUnavailable("the Carlito font is not installed, so the PDF would not match the .docx "
+                             "(sudo apt install fonts-crosextra-carlito)")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "resume.docx"
+        src.write_bytes(to_docx(resume))
+        # A profile per call: LibreOffice refuses to run twice at once on one profile.
+        cmd = [office, f"-env:UserInstallation={(Path(tmp) / 'profile').as_uri()}", "--headless",
+               "--convert-to", "pdf", "--outdir", tmp, str(src)]
+        try:
+            subprocess.run(cmd, check=True, capture_output=True, timeout=60)
+        except (subprocess.SubprocessError, OSError) as e:
+            raise PdfUnavailable(f"LibreOffice could not convert the resume: {e}") from None
+        out = src.with_suffix(".pdf")
+        if not out.exists():
+            raise PdfUnavailable("LibreOffice did not write a PDF")
+        return out.read_bytes()
 
 
 def file_stem(resume: dict) -> str:

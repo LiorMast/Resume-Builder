@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { Resume } from '@/api/types'
 import { Marked } from '@/components/Marked'
 import { ResumePaper } from '@/components/ResumePaper'
+import { activeChips, ago, clearedFacets, DEFAULT_FACETS, dropChip, facetOptions, fromLines } from './feed'
 import { keywordPattern } from './keywords'
 import { blankLike, isTable, problemSections } from './profile'
+import { withPreview } from './resume'
 
 describe('keywordPattern', () => {
   it('matches aliases as whole words, like the Python tagger', () => {
@@ -40,6 +42,21 @@ describe('ResumePaper', () => {
     expect(screen.getByTestId('acme|part:1')).toHaveTextContent('Ops: Ran servers.unreviewed')
     expect(screen.getByTestId('summary')).toHaveTextContent('Builds things.')
   })
+  it('lets the page wrap entry titles and skill categories, and prints without status tags', () => {
+    const withSkills: Resume = { ...resume, sections: [...resume.sections, { heading: 'SKILLS', entries: [{ title: '', dates: '', lines: ['Cloud: AWS'], bullets: [] }] }] }
+    const { container } = render(<ResumePaper resume={withSkills} print
+      renderEntryTitle={(entity, content) => <div data-testid={`entry-${entity}`}>{content}</div>}
+      renderSkill={(label, content) => <div data-testid={`skill-${label}`}>{content}</div>} />)
+    expect(screen.getByTestId('entry-acme')).toHaveTextContent('Dev — Acme2020–2021')
+    expect(screen.getByTestId('skill-Cloud')).toHaveTextContent('Cloud: AWS')
+    expect(container).not.toHaveTextContent('unreviewed')
+  })
+  it('shows previewed text in place of the saved text', () => {
+    const shown = withPreview(resume, [{ slot: 'acme|part:1', label: '', text: 'Kept servers up.' }, { slot: 'summary', label: '', text: 'Ships.' }])
+    expect(shown.summary.text).toBe('Ships.')
+    expect(shown.sections[0].entries[0].bullets[0]).toMatchObject({ label: '', text: 'Kept servers up.', status: 'unreviewed' })
+    expect(resume.summary.text).toBe('Builds things.')  // the saved resume is untouched
+  })
 })
 
 describe('profile helpers', () => {
@@ -52,5 +69,29 @@ describe('profile helpers', () => {
     const profile = { basics: { name: '' }, work: [{ id: 'dell' }], skillInventory: [] }
     expect(problemSections(["basics.name is empty.", "Fact 'dell.x' has no text.", "Skill 'Go' tier must be one of a"], profile))
       .toEqual(new Set(['basics', 'work', 'skillInventory']))
+  })
+})
+
+describe('job feed facets', () => {
+  const f = { ...DEFAULT_FACETS, window: 'week', query: ' python ', level: ['junior'], city: ['Haifa'], years_max: 0, keep_unknown: false }
+  it('shows a chip per value that narrows the feed', () => {
+    expect(activeChips(f).map((c) => c.label)).toEqual(['Posted: Past week', 'Text: “python”', 'Junior / entry', 'Haifa', 'No experience asked'])
+    expect(activeChips(DEFAULT_FACETS)).toEqual([])
+  })
+  it('removing a chip drops only its value', () => {
+    const [, , level, city] = activeChips(f)
+    expect(dropChip(f, level).level).toEqual([])
+    expect(dropChip(f, city)).toEqual({ ...f, city: [] })
+    expect(dropChip(f, activeChips(f)[0]).window).toBe('two_weeks')
+    expect(clearedFacets(f)).toEqual({ ...DEFAULT_FACETS, keep_unknown: false })
+  })
+  it('offers choices in the fixed order, or by count, keeping picked ones', () => {
+    expect(facetOptions('level', { senior: 3, junior: 1, '': 4 }, ['student'])).toEqual(['student', 'junior', 'senior'])
+    expect(facetOptions('city', { Haifa: 1, 'Tel Aviv': 5, Eilat: 0 }, ['Eilat'])).toEqual(['Tel Aviv', 'Haifa', 'Eilat'])
+  })
+  it('reads lists one per line and dates as days ago', () => {
+    expect(fromLines(' Senior \n\nבכיר\n')).toEqual(['Senior', 'בכיר'])
+    const now = new Date('2026-12-04T10:00:00Z')
+    expect([ago('2026-12-04T01:00:00Z', now), ago('2026-12-03T09:00:00Z', now), ago('2026-12-01T10:00:00Z', now)]).toEqual(['today', 'yesterday', '3 days ago'])
   })
 })

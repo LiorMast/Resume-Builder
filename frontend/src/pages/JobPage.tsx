@@ -1,4 +1,4 @@
-import { Loader2, Plus, Save, Undo2 } from 'lucide-react'
+import { Loader2, Plus, Save, Scissors, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { ResumePaper } from '@/components/ResumePaper'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
+import { PageMeter } from '@/features/jobs/PageMeter'
 import { DownloadButtons } from '@/features/resumes/DownloadButtons'
 import { DetailsPanel } from '@/features/workspace/DetailsPanel'
 import { EditableItem } from '@/features/workspace/EditableItem'
@@ -19,13 +20,16 @@ import { EditPanel } from '@/features/workspace/EditPanel'
 import { LibraryPanel, type LibraryFilter } from '@/features/workspace/LibraryPanel'
 import { OptionsPopover } from '@/features/workspace/OptionsPopover'
 import { PostingSheet } from '@/features/workspace/PostingSheet'
+import { RemovableRow } from '@/features/workspace/RemovableRow'
+import { ShortenPanel } from '@/features/workspace/ShortenPanel'
 import { SimilarPanel } from '@/features/workspace/SimilarPanel'
 import { VersionsMenu } from '@/features/workspace/VersionsMenu'
 import { keywordPattern } from '@/lib/keywords'
+import { type Preview, withPreview } from '@/lib/resume'
 import { useQueryClient } from '@tanstack/react-query'
 import { keys } from '@/api/hooks'
 
-type Tab = 'details' | 'edit' | 'library' | 'similar'
+type Tab = 'details' | 'shorten' | 'library' | 'similar'
 
 export function JobPage() {
   const id = Number(useParams().id)
@@ -43,19 +47,28 @@ function Workspace({ view }: { view: JobView }) {
   const [slot, setSlot] = useState<string | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const [libFilter, setLibFilter] = useState<LibraryFilter>({})
+  // Text shown on the sheet before it is saved (the editor or the Shorten tab); downloading saves it first.
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const shown = useMemo(() => (preview ? withPreview(resume, preview.items) : resume), [resume, preview])
 
   const aliases = useMemo(() => new Map(view.keywords.map((k) => [k.keyword, k.aliases])), [view.keywords])
   const highlight = hover ? keywordPattern(hover, aliases.get(hover)) : null
-  const patch = (json: object) => change.mutate(() => api<JobView>(`/jobs/${job.id}`, { method: 'PATCH', json }))
-  const edit = (s: string) => { setSlot(s); setTab('edit') }
-  const library = (f: LibraryFilter) => { setLibFilter(f); setTab('library') }
+  const patch = (json: object, opts?: { onSuccess?: () => void }) =>
+    change.mutate(() => api<JobView>(`/jobs/${job.id}`, { method: 'PATCH', json }), opts)
+  // Opening another tool closes the editor, which otherwise takes over the sidebar.
+  const show = (t: Tab) => { setSlot(null); setTab(t) }
+  const library = (f: LibraryFilter) => { setLibFilter(f); show('library') }
+  const closeEdit = (gone: (slot: string) => boolean) => { if (slot && gone(slot)) setSlot(null) }
+  const removed = (message: string) => toast(message, { action: { label: 'Undo', onClick: () => patch({ removed: job.removed }) } })
 
   const remove = (s: string) => change.mutate(() => api<JobView>(`${slotPath(job.id, s)}/remove`, { json: {} }), {
-    onSuccess: () => {
-      if (slot === s) { setSlot(null); setTab('details') }
-      toast('Removed from this resume', { action: { label: 'Undo', onClick: () => patch({ removed: job.removed }) } })
-    },
+    onSuccess: () => { closeEdit((x) => x === s); removed('Removed from this resume') },
   })
+  // A whole entry (its entity id) or a skill category ("skills:<Category>").
+  const hide = (key: string, message: string) => patch({ removed: [...job.removed, key] }, {
+    onSuccess: () => { closeEdit((x) => x.startsWith(`${key}|`)); removed(message) },
+  })
+  const savePreview = () => (preview?.commit ? change.mutateAsync(preview.commit) : Promise.resolve())
 
   return (
     <div className="mx-auto max-w-[1320px]">
@@ -80,12 +93,18 @@ function Workspace({ view }: { view: JobView }) {
               api(`/jobs/${job.id}/versions`, { json: {} }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
               <Save />Save version
             </Button>
-            <DownloadButtons path={`/jobs/${job.id}/download`} />
+            <DownloadButtons path={`/jobs/${job.id}/download`} beforeDownload={savePreview} />
           </div>
         </div>
 
         <div className="bg-card flex flex-wrap items-start gap-x-6 gap-y-2 rounded-lg border px-4 py-3">
-          <div className="pt-0.5"><CoverageBar matched={resume.matched.length} wanted={resume.wanted.length} /></div>
+          <div className="space-y-1.5 pt-0.5">
+            <CoverageBar matched={resume.matched.length} wanted={resume.wanted.length} />
+            <div className="flex items-center gap-1">
+              <PageMeter resume={shown} goal={view.options.page_goal} />
+              <Button size="xs" variant="ghost" onClick={() => show('shorten')}><Scissors />Shorten</Button>
+            </div>
+          </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             <KeywordChips keywords={resume.matched} tone="matched" active={hover} onHover={setHover} />
             {resume.gaps.length > 0 && (
@@ -106,6 +125,17 @@ function Workspace({ view }: { view: JobView }) {
             </Button>
           </p>
         )}
+        {view.hidden.length > 0 && (
+          <div className="bg-muted/60 flex flex-wrap items-center gap-1.5 rounded-md px-3 py-2 text-[13px]">
+            <span className="text-muted-foreground">Removed from this resume:</span>
+            {view.hidden.map((h) => (
+              <Button key={h.key} size="xs" variant="outline" className="bg-card" title="Put it back"
+                onClick={() => patch({ removed: job.removed.filter((k) => k !== h.key) })}>
+                <Undo2 />{h.label}
+              </Button>
+            ))}
+          </div>
+        )}
         {view.stale_edits.length > 0 && (
           <p className="bg-warn/10 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-[13px]">
             {view.stale_edits.length} of your edits no longer have a place: the library or profile changed under them.
@@ -117,14 +147,20 @@ function Workspace({ view }: { view: JobView }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
         <ResumePaper
-          resume={resume}
+          resume={shown}
           highlight={highlight}
-          selected={tab === 'edit' ? slot : null}
+          selected={slot}
           renderItem={(item, content) => (
-            <EditableItem edited={item.slot in job.edits || !!item.added} onEdit={() => edit(item.slot)}
+            <EditableItem edited={item.slot in job.edits || !!item.added} onEdit={() => setSlot(item.slot)}
               onRemove={item.slot === 'summary' ? undefined : () => remove(item.slot)}>
               {content}
             </EditableItem>
+          )}
+          renderEntryTitle={(entity, content) => (
+            <RemovableRow label="Remove this entry from the resume" onRemove={() => hide(entity, 'Removed the entry')}>{content}</RemovableRow>
+          )}
+          renderSkill={(label, content) => (
+            <RemovableRow label={`Remove ${label} from the resume`} onRemove={() => hide(`skills:${label}`, `Removed ${label}`)}>{content}</RemovableRow>
           )}
           renderEntryEnd={(entity) => (
             <button type="button" onClick={() => library({ entity })}
@@ -135,20 +171,24 @@ function Workspace({ view }: { view: JobView }) {
         />
 
         <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:overflow-y-auto">
-          <Tabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
-            <TabsList className="w-full">
-              <TabsTrigger value="details">Details</TabsTrigger>
-              <TabsTrigger value="edit" disabled={!slot}>Edit</TabsTrigger>
-              <TabsTrigger value="library">Library</TabsTrigger>
-              <TabsTrigger value="similar">Similar</TabsTrigger>
-            </TabsList>
-            <div className="pt-3">
-              <TabsContent value="details"><DetailsPanel view={view} /></TabsContent>
-              <TabsContent value="edit">{slot && <EditPanel view={view} slot={slot} onDone={() => toast.success('Applied')} />}</TabsContent>
-              <TabsContent value="library"><LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /></TabsContent>
-              <TabsContent value="similar"><SimilarPanel view={view} /></TabsContent>
-            </div>
-          </Tabs>
+          {slot ? (
+            <EditPanel key={slot} view={view} slot={slot} onDone={() => toast.success('Applied')} onClose={() => setSlot(null)} onPreview={setPreview} />
+          ) : (
+            <Tabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
+              <TabsList className="w-full">
+                <TabsTrigger value="details">Details</TabsTrigger>
+                <TabsTrigger value="shorten">Shorten</TabsTrigger>
+                <TabsTrigger value="library">Library</TabsTrigger>
+                <TabsTrigger value="similar">Similar</TabsTrigger>
+              </TabsList>
+              <div className="pt-3">
+                <TabsContent value="details"><DetailsPanel view={view} /></TabsContent>
+                <TabsContent value="shorten"><ShortenPanel view={view} onPreview={setPreview} /></TabsContent>
+                <TabsContent value="library"><LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /></TabsContent>
+                <TabsContent value="similar"><SimilarPanel view={view} /></TabsContent>
+              </div>
+            </Tabs>
+          )}
         </aside>
       </div>
     </div>

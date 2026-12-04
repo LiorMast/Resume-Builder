@@ -51,6 +51,8 @@ export interface Options {
   max_bullets: number
   max_projects: number
   per_cat: number
+  /** Target length in pages, in tenths (e.g. 1.5). Only reported, never enforced. */
+  page_goal: number
 }
 
 export interface Edit {
@@ -103,7 +105,19 @@ export interface JobView {
   resume: Resume
   options: Options
   stale_edits: string[]
+  /** Whole entries and skill categories removed from this resume, to restore. */
+  hidden: { key: string; label: string }[]
   keywords: IndexRow[]
+}
+
+export interface ShortenItem {
+  slot: string
+  heading: string
+  entry: string
+  before: string
+  after: string
+  matched_before: string[]
+  matched_after: string[]
 }
 
 export interface Candidate {
@@ -211,4 +225,124 @@ export interface Meta {
 export interface Settings {
   generate_defaults: Options
   llm_provider: string
+}
+
+// ---------------------------------------------------------------- job feed
+export type FeedTier = 'high' | 'good' | 'low' | 'unknown'
+export type FeedStatus = '' | 'saved' | 'removed'
+export type FeedShow = 'feed' | 'saved' | 'removed' | 'all'
+export type FeedSort = 'match' | 'newest' | 'fewest_years'
+
+export interface FeedJob {
+  id: string
+  source: string
+  company: string
+  title: string
+  url: string
+  location: string
+  description: string
+  posted_at: string
+  found_at: string
+  last_seen: string
+  language: string
+  seniority: string
+  work_model: string
+  employment_type: string
+  min_years: number | null
+  category: string
+  city: string
+  region: string
+  also_at: { source: string; url: string; id: string }[]
+  is_new: boolean
+}
+
+export interface FeedScore {
+  percent: number | null
+  tier: FeedTier
+  matched: string[]
+  missing: string[]
+  role: string
+  recommended: boolean
+}
+
+export interface FeedResult {
+  job: FeedJob
+  score: FeedScore
+  status: FeedStatus
+}
+
+/** Facets with a list of choices (within one, choices are alternatives; across them, all must hold). */
+export type ListFacet = 'category' | 'level' | 'region' | 'city' | 'job_type' | 'work_model' | 'skills' | 'source' | 'language'
+
+export type Facets = Record<ListFacet, string[]> & {
+  window: string
+  query: string
+  skills_mode: 'any' | 'all'
+  years_min: number | null
+  years_max: number | null
+  keep_unknown: boolean
+}
+
+export interface FeedSearch {
+  results: FeedResult[]
+  total: number
+  base_total: number
+  page: number
+  n_pages: number
+  hidden: number
+  counts: Record<ListFacet, Record<string, number>>
+  years: { stated: number; unknown: number }
+  facets: Facets
+  active: string[]
+  pool_size: number
+  n_companies: number
+  fetched_at: string
+  errors: Record<string, string>
+  has_roles: boolean
+  can_score: boolean
+}
+
+export interface FeedRefresh {
+  fetched: number
+  added: number
+  updated: number
+  pruned: number
+  total: number
+  errors: Record<string, string>
+}
+
+export interface ParsedQuery {
+  facets: Facets
+  applied: Partial<Facets>
+  leftover: string[]
+}
+
+export interface FeedRole {
+  name: string
+  titles: string[]
+  active: boolean
+}
+
+export interface FeedProfile {
+  roles: FeedRole[]
+  exclude_title: string[]
+  exclude_text: string[]
+  seniority: string[]
+  work_model: string[]
+  employment_type: string[]
+  locations: string[]
+  languages: string[]
+  max_years: number | null
+}
+
+export interface FeedCompany {
+  company: string
+  ats: string
+  board: string
+  enabled: boolean
+}
+
+export interface FeedCompanies {
+  companies: FeedCompany[]
+  systems: { ats: string; help: string }[]
 }

@@ -105,6 +105,19 @@ resume_versions = Table(
     UniqueConstraint("job_id", "content_id"))
 
 
+# The job feed's pool: postings fetched from job boards or added by hand. `data` is a backend.feed.pool.Job as a
+# dict; `status` is '' or what the user did with it ('saved', 'removed'). `tags` are the posting's dictionary
+# keywords; `tag_key` says which dictionary and text they were found with (tagging is too slow to redo per search).
+feed_postings = Table(
+    "feed_postings", metadata,
+    Column("id", Text, primary_key=True),
+    Column("data", JSONB, nullable=False),
+    Column("tags", _list(), nullable=False, server_default="{}"),
+    Column("tag_key", Text, nullable=False, server_default=""),
+    Column("status", Text, nullable=False, server_default=""),
+    Column("status_at", DateTime(timezone=True)))
+
+
 def database_url() -> str:
     return os.environ.get("DATABASE_URL") or DEFAULT_URL
 

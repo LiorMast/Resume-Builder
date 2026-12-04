@@ -8,14 +8,24 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from 'sonner'
+import { OPTION_NUMBERS, type OptionNumber } from '@/lib/labels'
 
-const NUMBERS: { key: 'max_bullets' | 'max_projects' | 'per_cat'; label: string; min: number; max: number }[] = [
-  { key: 'max_bullets', label: 'Bullets per job', min: 1, max: 10 },
-  { key: 'max_projects', label: 'Projects', min: 1, max: 20 },
-  { key: 'per_cat', label: 'Skills per category', min: 2, max: 30 },
-]
 
-/** How the resume is generated for this job, and "make these my defaults". */
+const GENERATION = OPTION_NUMBERS.filter((n) => n.key !== 'page_goal')
+const PAGE_GOAL = OPTION_NUMBERS.find((n) => n.key === 'page_goal')!
+
+/** A number saved when the field loses focus. */
+function NumberField({ field, value, onSave }: { field: OptionNumber; value: number; onSave: (v: number) => void }) {
+  return (
+    <label className="flex items-center justify-between gap-3">
+      <span className="text-[13px]">{field.label}</span>
+      <Input type="number" min={field.min} max={field.max} step={field.step} defaultValue={value} key={value} className="h-8 w-20"
+        onBlur={(e) => Number(e.target.value) !== value && onSave(Number(e.target.value))} />
+    </label>
+  )
+}
+
+/** How the resume is generated for this job, its length goal, and "make these my defaults". */
 export function OptionsPopover({ view }: { view: JobView }) {
   const change = useJobChange(view.job.id)
   const qc = useQueryClient()
@@ -43,14 +53,10 @@ export function OptionsPopover({ view }: { view: JobView }) {
             ))}
             <p className="text-muted-foreground mt-1 text-xs">They're tagged on the resume so you can check them before sending.</p>
           </div>
-          {NUMBERS.map((n) => (
-            <label key={n.key} className="flex items-center justify-between gap-3">
-              <span className="text-[13px]">{n.label}</span>
-              <Input type="number" min={n.min} max={n.max} defaultValue={o[n.key]} key={o[n.key]} className="h-8 w-20"
-                onBlur={(e) => Number(e.target.value) !== o[n.key] && set({ [n.key]: Number(e.target.value) })} />
-            </label>
-          ))}
+          {GENERATION.map((n) => <NumberField key={n.key} field={n} value={o[n.key]} onSave={(v) => set({ [n.key]: v })} />)}
         </fieldset>
+        {/* The goal applies to any resume, a saved version's too. */}
+        <NumberField field={PAGE_GOAL} value={o.page_goal} onSave={(v) => set({ page_goal: v })} />
         <Button variant="outline" size="sm" className="w-full" onClick={() => saveDefaults.mutate()}>Make these my defaults</Button>
       </PopoverContent>
     </Popover>
