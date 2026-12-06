@@ -235,3 +235,19 @@ def test_backed_keywords_follow_the_allowed_statuses():
     rows = [_row("A", "x", kws=["SQL"]), _row("B", "y", status="unreviewed", kws=["Go"])]
     assert backed_keywords(_profile(), rows) == {"Documentation", "Linux", "SQL"}
     assert "Go" in backed_keywords(_profile(), rows, {"verified", "unreviewed"})
+
+
+def test_only_relevant_skill_categories_up_to_the_limit_and_languages_always():
+    p = _profile()
+    p["skillInventory"] += [{"name": n, "category": c, "tier": "evidenced"} for n, c in
+                            (("Python", "Languages"), ("Go", "Languages"), ("SQL", "Databases"))]
+
+    def skills(posting, **kw):
+        r = generate_resume(posting, p, ROWS, KWS, **kw)
+        return [x.split(":")[0] for x in next(s for s in r["sections"] if s["heading"] == "SKILLS")["entries"][0]["lines"]]
+
+    assert skills("Linux") == ["Systems & Networking", "Languages"]            # no unasked-for categories
+    assert skills("Python, Go, SQL and Linux") == ["Programming Languages", "Databases", "Systems & Networking",
+                                                   "Languages"]
+    assert skills("Python, Go, SQL and Linux", max_skill_categories=1) == ["Programming Languages", "Languages"]
+    assert skills("Nothing we know.") == ["Languages"]                         # spoken languages are always listed

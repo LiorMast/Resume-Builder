@@ -128,9 +128,10 @@ def backed_keywords(profile: dict | None, rows: list[dict], statuses=frozenset({
     return mine
 
 
-def _skills(profile, wanted, per_category, extra: dict[str, str] | None = None) -> list[str]:
-    """Skill lines by category: evidenced skills, the wanted ones first. `extra` ({keyword: category}) adds
-    keywords the posting wants that other parts back up but no evidenced skill names."""
+def _skills(profile, wanted, per_category, max_categories, extra: dict[str, str] | None = None) -> list[str]:
+    """Skill lines by category: evidenced skills, the wanted ones first. Only categories holding a skill the posting
+    wants are shown, at most `max_categories` of them (those with the most wanted skills). `extra`
+    ({keyword: category}) adds keywords the posting wants that other parts back up but no evidenced skill names."""
     groups: dict[str, list[dict]] = {}
     for s in profile.get("skillInventory", []):
         if s.get("tier") == "evidenced":
@@ -138,8 +139,11 @@ def _skills(profile, wanted, per_category, extra: dict[str, str] | None = None) 
     for name, cat in (extra or {}).items():
         if not any(s["name"] == name for s in groups.get(cat, [])):
             groups.setdefault(cat, []).append({"name": name, "category": cat})
+    order = {c: CATEGORIES.index(c) if c in CATEGORIES else len(CATEGORIES) for c in groups}
+    hits = {c: sum(s["name"] in wanted for s in items) for c, items in groups.items()}
+    relevant = sorted((c for c in groups if hits[c]), key=lambda c: (-hits[c], order[c]))[:max_categories]
     lines = []
-    for cat in sorted(groups, key=lambda c: CATEGORIES.index(c) if c in CATEGORIES else len(CATEGORIES)):
+    for cat in sorted(relevant, key=order.get):
         items = sorted(groups[cat], key=lambda s: (s["name"] not in wanted, -s.get("resumeCount", 0), s["name"]))
         keep = [s["name"] for s in items if s["name"] in wanted]
         keep += [s["name"] for s in items if s["name"] not in wanted][: max(0, per_category - len(keep))]
@@ -149,8 +153,9 @@ def _skills(profile, wanted, per_category, extra: dict[str, str] | None = None) 
 
 def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, statuses=frozenset({"verified"}),
                     max_bullets: int = 5, min_bullets: int = 3, max_projects: int = 3,
-                    skills_per_category: int = 8, job_title: str = "") -> dict:
-    """`job_title` (the posting's title) counts toward the wanted keywords and picks the resume's headline."""
+                    skills_per_category: int = 8, max_skill_categories: int = 5, job_title: str = "") -> dict:
+    """`job_title` (the posting's title) counts toward the wanted keywords and picks the resume's headline. Spoken
+    languages are always listed, on a line of their own that `max_skill_categories` does not count."""
     statuses = set(statuses)
     wanted = set(tag_keywords(f"{job_title}\n{posting}", keywords))
     basics = profile.get("basics", {})
@@ -221,7 +226,7 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
         sections.append({"heading": H_MILITARY, "entries": mil})
 
     def skills(extra: dict[str, str] | None = None) -> list[dict]:
-        lines = _skills(profile, wanted, skills_per_category, extra)
+        lines = _skills(profile, wanted, skills_per_category, max_skill_categories, extra)
         langs = profile.get("languages", [])
         if langs:
             lines.append("Languages: " + ", ".join(f"{x['language']} ({x['fluency']})" for x in langs))

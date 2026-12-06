@@ -6,9 +6,9 @@ from tools.generate import SKILLS_KEY, apply_changes, find_entity, generate_resu
 from tools.keywords import tag_keywords
 from tools.repository import retarget
 
-DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "page_goal": 1.0}
+DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0}
 EXTRA_STATUSES = ("unconfirmed", "unreviewed")
-LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30)}
+LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30), "max_cats": (1, 15)}
 PAGE_GOAL = (0.5, 5.0)  # pages, in tenths
 
 
@@ -44,7 +44,8 @@ def generate(title: str, posting: str, profile: dict, rows: list[dict], keywords
     """A fresh resume for a posting, with the job's generation options."""
     return generate_resume(posting, profile, rows, keywords, statuses=allowed_statuses(options),
                            max_bullets=options["max_bullets"], max_projects=options["max_projects"],
-                           skills_per_category=options["per_cat"], job_title=title)
+                           skills_per_category=options["per_cat"], max_skill_categories=options["max_cats"],
+                           job_title=title)
 
 
 def job_resume(job: dict) -> dict:

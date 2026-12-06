@@ -51,6 +51,8 @@ export interface Options {
   max_bullets: number
   max_projects: number
   per_cat: number
+  /** Most skill categories shown; only those the posting asks for. Spoken languages are always added. */
+  max_cats: number
   /** Target length in pages, in tenths (e.g. 1.5). Only reported, never enforced. */
   page_goal: number
 }
