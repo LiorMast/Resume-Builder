@@ -1,0 +1,165 @@
+"""backend/feed/boards.py: the careers-site readers (SmartRecruiters, Jobvite, Radancy, a page of job links, and the
+sites whose own job feed is read). Every test is offline: responses are small fixtures shaped like the real sites."""
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from backend.feed import boards as B
+
+NOW = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+TEXT = "<p>Python and SQL. 3+ years of experience. Hybrid work.</p>"
+
+
+def serve(pages: dict):
+    """A fake fetch serving `pages` ({url: response}); it records what was asked."""
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        if url not in pages:
+            raise OSError(f"404 {url}")
+        return pages[url]
+    return fetch, asked
+
+
+def fetch_one(company: dict, pages: dict, known=frozenset()):
+    fetch, asked = serve(pages)
+    jobs, errors = B.fetch_all([company], fetch, seen=NOW, known=set(known))
+    assert errors == {}
+    return jobs, asked
+
+
+# ---------------------------------------------------------------- SmartRecruiters
+SR_LIST = {"content": [
+    {"id": "7001", "name": "QA Engineer", "releasedDate": "2026-12-03T11:44:34.508Z",
+     "location": {"city": "Tel Aviv-Yafo", "country": "il", "fullLocation": "Tel Aviv-Yafo, Tel Aviv District, Israel"}},
+    {"id": "7002", "name": "Data Analyst", "releasedDate": "2026-12-01T08:00:00Z",
+     "location": {"city": "Haifa", "country": "il"}}]}
+SR_AD = {"jobAd": {"sections": {
+    "companyDescription": {"title": "Company Description", "text": "<p>We are big.</p>"},
+    "jobDescription": {"title": "Job Description", "text": TEXT},
+    "qualifications": {"title": "Qualifications", "text": "<ul><li>Linux</li></ul>"}}}}
+SR = "https://api.smartrecruiters.com/v1/companies/Acme2"
+
+
+def test_smartrecruiters_lists_one_country_and_reads_new_job_ads():
+    pages = {B.board_url("smartrecruiters", "Acme2"): SR_LIST, B.board_url("smartrecruiters", "Acme2", 2): {"content": []},
+             f"{SR}/postings/7001": SR_AD}
+    jobs, asked = fetch_one({"ats": "smartrecruiters", "board": "Acme2", "company": "Acme"}, pages,
+                            known={"smartrecruiters:Acme2:7002"})
+    assert [(j.id, j.city) for j in jobs] == [("smartrecruiters:Acme2:7001", "Tel Aviv"), ("smartrecruiters:Acme2:7002", "Haifa")]
+    j = jobs[0]
+    assert (j.company, j.url, j.posted_at) == ("Acme", "https://jobs.smartrecruiters.com/Acme2/7001",
+                                               "2026-12-03T11:44:34+00:00")
+    assert "Job Description\nPython and SQL" in j.description and "- Linux" in j.description
+    assert "We are big" not in j.description and j.min_years == 3
+    assert f"{SR}/postings/7002" not in asked                             # known: its ad is not read again
+    assert "country=il&limit=100&offset=0" in asked[0]
+    assert "country=gb" in B.board_url("smartrecruiters", "Acme2:GB")
+    with pytest.raises(ValueError):
+        B.board_url("smartrecruiters", "acme/../x")
+
+
+# ---------------------------------------------------------------- Jobvite
+JV_LIST = """<ul><li><a href="/acme/job/oA1?nl=1"><div class="job-item"><div class="jv-job-list-name"> QA Engineer </div>
+<div class="jv-job-list-location"><span>R&amp;D</span><span> Herzliya, Israel </span></div></div></a></li>
+<li><a href="/acme/job/oB2?nl=1"><div class="jv-job-list-name">Sales Lead</div>
+<div class="jv-job-list-location"><span>Sales</span><span> United States </span></div></a></li></ul>"""
+JV_JOB = f"<html><body><main><h2>QA Engineer</h2>{TEXT}</main></body></html>"
+
+
+def test_jobvite_keeps_one_country_and_reads_its_job_pages():
+    pages = {"https://jobs.jobvite.com/acme/jobs": JV_LIST, "https://jobs.jobvite.com/acme/job/oA1": JV_JOB}
+    jobs, asked = fetch_one({"ats": "jobvite", "board": "acme", "company": "Acme"}, pages)
+    assert [(j.id, j.title, j.location, j.city) for j in jobs] == [
+        ("jobvite:acme:oA1", "QA Engineer", "Herzliya, Israel", "Herzliya")]
+    assert "Python and SQL" in jobs[0].description and not any("oB2" in u for u in asked)
+    jobs, _ = fetch_one({"ats": "jobvite", "board": "acme:United States"},
+                        {**pages, "https://jobs.jobvite.com/acme/job/oB2": JV_JOB})
+    assert [j.id for j in jobs] == ["jobvite:acme:oB2"]
+
+
+# ---------------------------------------------------------------- Radancy
+RD_BOARD = "jobs.acme.com/en/location/israel-jobs/1/2/2"
+RD_LIST = """<section id="search-results-list"><ul><li><a href="/en/job/tel-aviv/qa-engineer/1/9001" data-job-id="9001">
+<h2>QA Engineer</h2><span class="section29__result-location newLoc">Tel Aviv, Israel</span></a></li></ul></section>"""
+RD_JOB = """<html><head><script type="application/ld+json">%s</script></head><body><h1>Revolutionizing</h1></body></html>""" \
+    % json.dumps({"@type": "JobPosting", "title": "QA Engineer", "description": TEXT, "datePosted": "2026-12-02",
+                  "jobLocation": {"address": {"addressLocality": "Tel Aviv"}}})
+
+
+def test_radancy_reads_numbered_pages_and_job_posting_data():
+    pages = {f"https://{RD_BOARD}/1": RD_LIST, f"https://{RD_BOARD}/2": "<ul></ul>",
+             "https://jobs.acme.com/en/job/tel-aviv/qa-engineer/1/9001": RD_JOB}
+    jobs, asked = fetch_one({"ats": "radancy", "board": f"https://{RD_BOARD}/", "company": "Acme"}, pages)
+    assert [(j.id, j.title, j.location, j.posted_at) for j in jobs] == [
+        ("radancy:jobs.acme.com:9001", "QA Engineer", "Tel Aviv, Israel", "2026-12-02T00:00:00+00:00")]
+    assert "Python and SQL" in jobs[0].description and asked[:2] == [f"https://{RD_BOARD}/1", f"https://{RD_BOARD}/2"]
+    with pytest.raises(ValueError):
+        B.board_url("radancy", "jobs.acme.com")
+
+
+# ---------------------------------------------------------------- a careers site's page of job links
+CP_LIST = """<html><body><h1>Careers</h1><a href="/careers#open">Open positions</a><a href="/careers/">All</a>
+<div class="card"><div><span>Backend Developer</span><span>Netanya, Israel</span></div>
+  <a href="/careers/position/13">More details</a><a href="/careers/position/13#apply">Apply</a></div>
+<div class="card"><h3>QA Engineer</h3><a href="https://www.acme.com/careers/position/14/">More details</a></div>
+<a href="https://other.com/careers/position/15">Elsewhere</a><a href="/about">About</a></body></html>"""
+CP_JOB = """<html><body><main><h1>Backend Developer</h1><p>Location: Netanya</p>{text}
+<aside><h4>Other openings</h4><div><a href="/careers/position/14">QA Engineer in Haifa</a><p>Testing in Haifa</p></div></aside>
+</main></body></html>"""
+
+
+def test_careers_page_follows_its_own_job_links_and_drops_other_openings():
+    pages = {"https://www.acme.com/careers": CP_LIST,
+             "https://www.acme.com/careers/position/13": CP_JOB.format(text=TEXT),
+             "https://www.acme.com/careers/position/14/": CP_JOB.format(text="<p>Manual testing.</p>")}
+    jobs, _ = fetch_one({"ats": "careers_page", "board": "www.acme.com/careers", "company": "Acme"}, pages,
+                        known={"careers_page:www.acme.com:position/14"})
+    assert [(j.id, j.title, j.url) for j in jobs] == [
+        ("careers_page:www.acme.com:position/13", "Backend Developer", "https://www.acme.com/careers/position/13"),
+        ("careers_page:www.acme.com:position/14", "QA Engineer", "https://www.acme.com/careers/position/14/")]
+    j = jobs[0]
+    assert (j.city, j.min_years) == ("Netanya", 3) and "Python and SQL" in j.description
+    assert "Haifa" not in j.description                       # the sidebar of other openings is not this job's text
+
+
+def test_careers_page_board_takes_a_job_path_and_rejects_non_addresses():
+    url, host, prefix = B.careers_page("www.matrix.co.il/jobs/tag/המשרות-החמות/ /jobs/משרה/")
+    assert (host, prefix) == ("www.matrix.co.il", "/jobs/משרה/") and url.startswith("https://www.matrix.co.il/jobs/tag/")
+    cards = B.parse_job_links('<a href="/jobs/%D7%9E%D7%A9%D7%A8%D7%94/qa-1/">QA</a><a href="/jobs/tag/x/">Tag</a>',
+                              url, prefix)
+    assert [(c["id"], c["title"]) for c in cards] == [("qa-1", "QA")]
+    for bad in ("", "javascript:alert(1)", "localhost/careers"):
+        with pytest.raises(ValueError):
+            B.careers_page(bad)
+
+
+# ---------------------------------------------------------------- sites read through their own job feed
+ELBIT = [{"jobId": "21276", "jobTitle": "Mechanical Engineer", "openDate": "2026-12-03T01:46:00", "status": "1",
+          "description": "&lt;div&gt;Design with SolidWorks. 3+ years.&lt;/div&gt;", "requirements": "", "skills": "",
+          "area": "North"},
+         {"jobId": "21277", "jobTitle": "Closed", "status": "0", "description": "x", "area": "Center"}]
+NESS = {"getTotalCount": 1, "allOrderDetailsList": [
+    {"index": "43350", "title": "ראש צוות בדיקות", "posLocation": "אזור המרכז", "lastUpdated": "29/11/2026",
+     "posDescription": "דרוש/ה ראש צוות בדיקות<BR><BR>ניסיון של 3 שנים לפחות", "rakazName": "someone",
+     "rakazEmail": "someone@example.com"}]}
+
+
+def test_site_feeds_are_chosen_by_host_and_read_whole():
+    jobs, asked = fetch_one({"ats": "careers_page", "board": "elbitsystemscareer.com", "company": "Elbit Systems"},
+                            {"https://elbitsystemscareer.com/cron/jobs.json": json.dumps(ELBIT)})
+    assert asked == ["https://elbitsystemscareer.com/cron/jobs.json"]
+    assert [(j.id, j.url, j.region, j.country, j.min_years) for j in jobs] == [
+        ("careers_page:elbitsystemscareer.com:21276", "https://elbitsystemscareer.com/job/?jid=21276", "North",
+         "Israel", 3)]
+    assert jobs[0].description == "Design with SolidWorks. 3+ years." and jobs[0].posted_at == "2026-12-03T01:46:00+00:00"
+
+    jobs, _ = fetch_one({"ats": "careers_page", "board": "www.ness-tech.co.il/careers/", "company": "Ness"},
+                        {"https://www.ness-tech.co.il/careers/api/Careers/GetAllItems": NESS})
+    j = jobs[0]
+    assert (j.id, j.url, j.region, j.posted_at, j.language) == (
+        "careers_page:www.ness-tech.co.il:43350", "https://www.ness-tech.co.il/careers/job/43350", "Center",
+        "2026-11-29T00:00:00+00:00", "he")
+    assert "someone" not in j.description and "\n" in j.description          # recruiter not kept; <BR> breaks lines

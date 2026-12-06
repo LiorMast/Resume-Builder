@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 
 from tools.keywords import CATEGORIES
+from tools.pace import Pacer
 
 MODEL = "anthropic.claude-opus-5-5"          # Bedrock (unavailable on Lior's AWS account as of 2026-11-18)
 GEMINI_MODEL = "gemini-3.5-flash"  # Pro models have no free-tier quota on Lior's key (2026-11-18)
@@ -70,28 +71,18 @@ class GeminiClient:
         self._model_index = 0
         self._rotate_lock = threading.Lock()
         self.opener = opener or urllib.request.urlopen
-        self.sleep, self.clock, self.min_interval = sleep, clock, min_interval
-        self._pace_lock = threading.Lock()
-        self._last_request = None
+        self.sleep = sleep
+        self._pacer = Pacer(min_interval, sleep, clock)
 
     @property
     def model(self) -> str:
         return self.models[self._model_index]
 
-    def _pace(self) -> None:
-        """Free-tier friendly: keep at least min_interval seconds between request starts (across threads)."""
-        with self._pace_lock:
-            if self._last_request is not None and self.min_interval > 0:
-                wait = self.min_interval - (self.clock() - self._last_request)
-                if wait > 0:
-                    self.sleep(wait)
-            self._last_request = self.clock()
-
     def _post(self, body: dict, model: str) -> dict:
         url = f"{self.BASE}/{model}:generateContent"
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         for attempt in range(self.max_retries + 1):
-            self._pace()
+            self._pacer.wait()  # free-tier friendly: min_interval seconds between request starts
             req = urllib.request.Request(url, data=payload, method="POST",
                                          headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key})
             try:

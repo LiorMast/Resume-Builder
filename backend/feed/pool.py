@@ -110,6 +110,9 @@ def merge(jobs: dict[str, Job], incoming: list[Job]) -> tuple[int, int]:
             jobs[new.id] = new
             by_key[new.dedupe_key] = new
             added += 1
+        elif old.description and not new.description:  # listed without its text (LinkedIn): keep what was read
+            old.last_seen = max(old.last_seen, new.last_seen)
+            updated += 1
         else:
             new.found_at, new.also_at = old.found_at or new.found_at, old.also_at
             new.posted_at = new.posted_at or old.posted_at

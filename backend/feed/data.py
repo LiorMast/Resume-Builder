@@ -102,7 +102,9 @@ def refresh(fetch: Fetch | None = None) -> dict:
     Returns a summary: fetched, added, updated, pruned, total, errors."""
     jobs, status, _ = load_pool()
     seen = now_utc()
-    incoming, errors = fetch_all([c for c in companies() if is_enabled(c)], fetch or boards.http_get_json, seen=seen)
+    known = set(jobs) | {a["id"] for j in jobs.values() for a in j.also_at if a.get("id")}
+    incoming, errors = fetch_all([c for c in companies() if is_enabled(c)], fetch or boards.http_get, seen=seen,
+                                 known=known)
     added, updated = merge(jobs, incoming)
     before = set(jobs)
     pruned = prune(jobs, seen, keep={jid for jid, s in status.items() if s == "saved"})

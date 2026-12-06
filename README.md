@@ -92,23 +92,26 @@ backs. Use those as a list of what to learn or add to the profile.
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
   library. The side panel also keeps the job's notes, contacts, links and which saved version you sent, and lists
   resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
-- **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever,
-  Ashby, Comeet; no scraping of LinkedIn or job sites). Postings found on several boards are shown once, and jobs no
+- **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever, Ashby,
+  Comeet, SmartRecruiters), their careers site (Jobvite, SAP SuccessFactors, Radancy, or any page listing job links;
+  Elbit's and Ness's sites through their own job feeds), or their LinkedIn jobs (LinkedIn's pages for logged-out
+  visitors). Boards that list every country are searched in Israel unless the board names another place
+  (`careers.example.com:GB`, `COMPANY_ID:Location`). Where a list carries no job text, a job's own page is read the
+  first time it is seen, for at most 25 new jobs per company per fetch. LinkedIn requests are spaced 5 seconds apart,
+  and when LinkedIn asks for a pause it is waited out. Postings found on several boards are shown once, and jobs no
   board lists for 60 days are dropped (saved ones are kept). The feed hides titles that match none of your roles and
   jobs your search profile rules out; the filter panel narrows it further by category, level, country (Israel by
-  default, read from the posting's location), region and city, job type, work model, skills, years asked and
-  language, each choice showing how many jobs it would leave. The search
-  assistant turns a sentence ("junior python in Tel Aviv, no experience", or the same in Hebrew) into those filters,
-  and a filter set can be saved by name. Each job is scored by the share of its dictionary keywords your resume backs
-  up. Save it, remove it, or press Tailor resume to add it to Jobs with the posting filled in. A posting from
-  anywhere else can be added by hand.
+  default, read from the posting's location), region and city, job type, work model, skills, years asked and language,
+  each choice showing how many jobs it would leave. The search assistant turns a sentence ("junior python in Tel Aviv,
+  no experience", or the same in Hebrew) into those filters, and a filter set can be saved by name. Each job is scored
+  by the share of its dictionary keywords your resume backs up. Save it, remove it, or press Tailor resume to add it
+  to Jobs with the posting filled in. A posting from anywhere else can be added by hand.
 - **Job search setup**: the roles you're looking for (with suggested titles in English and Hebrew; level words such as
   "Junior" are ignored when matching titles, since the level is a filter of its own), what to rule out (levels, work
-  models, job types, a from–to range of years asked, languages), and the companies to follow with their board names.
-  Until you save your own list, the feed follows about 90 companies hiring in Israel whose boards are public
-  (`backend/feed/companies.json`).
-  Keyword tags are found when postings are saved, so after a change to the keyword dictionary the scores catch up at
-  the next fetch.
+  models, job types, a from–to range of years asked, languages), and the companies to follow with their board names
+  (and, for reference, a link to each one's careers page). Until you save your own list, the feed follows about 105
+  companies hiring in Israel whose boards are public (`backend/feed/companies.json`). Keyword tags are found when
+  postings are saved, so after a change to the keyword dictionary the scores catch up at the next fetch.
 - **Resumes**: every saved version with the job and posting link it was made for.
 - **Parts / Keywords**: the library, filterable, with fact-check statuses and keyword evidence.
 - **Profile**: the facts every resume is built from, as forms (facts with a verified/unconfirmed switch, skills as a

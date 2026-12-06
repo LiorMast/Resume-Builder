@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from backend.feed import boards as B, detect as D, filters as F, pool as P, query as Q
+from backend.postings import PostingError
 from tools.keywords import load_keywords
+from tools.pace import Pacer
 
 ROOT = Path(__file__).resolve().parent.parent
 KEYWORDS = load_keywords(ROOT / "components" / "keywords.json")
@@ -92,6 +94,192 @@ def test_comeet_hebrew_posting():
 def test_comeet_needs_a_token():
     with pytest.raises(ValueError):
         B.board_url("comeet", "only-uid")
+
+
+LI_CARD = """<li><div class="base-card base-search-card job-search-card" data-entity-urn="urn:li:jobPosting:{id}">
+<a class="base-card__full-link" href="https://il.linkedin.com/jobs/view/x-{id}?trk=y"></a>
+<h3 class="base-search-card__title"> {title} </h3><h4 class="base-search-card__subtitle"><a> Delta Ltd </a></h4>
+<span class="job-search-card__location"> Tel Aviv-Yafo, Israel </span>
+<time class="job-search-card__listdate" datetime="2026-12-02">2 days ago</time></div></li>"""
+LI_POSTING = """<html><body><h2 class="top-card-layout__title">{title}</h2>
+<div class="show-more-less-html__markup"><p>Python and SQL. 3+ years. Hybrid work.</p></div></body></html>"""
+LI_PAGE = B.board_url("linkedin", "1441", 0)
+
+
+def li_fetch(pages: list[list[tuple[str, str]]], fail=()):
+    """A fake LinkedIn: list pages of (job id, title), each job's own page, and the urls it was asked for."""
+    asked = []
+    served, start = {}, 0
+    for cards in pages:
+        served[B.board_url("linkedin", "1441", start)] = "".join(LI_CARD.format(id=i, title=t) for i, t in cards)
+        start += len(cards)
+    served[B.board_url("linkedin", "1441", start)] = ""
+    for cards in pages:
+        for i, t in cards:
+            served[B.linkedin_posting_url(i)] = LI_POSTING.format(title=t)
+
+    def fetch(url):
+        asked.append(url)
+        if url not in served or any(f in url for f in fail):
+            raise OSError(f"429 {url}")
+        return served[url]
+    return fetch, asked
+
+
+def test_linkedin_reads_list_pages_and_new_postings():
+    fetch, asked = li_fetch([[("4001", "Backend Engineer"), ("4002", "QA Engineer")], [("4003", "Data Analyst")]])
+    jobs, errors = B.fetch_all([{"ats": "linkedin", "board": "1441"}], fetch, seen=NOW)
+    assert errors == {} and [j.title for j in jobs] == ["Backend Engineer", "QA Engineer", "Data Analyst"]
+    j = jobs[0]
+    assert j.id == "linkedin:1441:4001" and j.url == "https://www.linkedin.com/jobs/view/4001"
+    assert (j.source, j.company, j.location, j.posted_at) == ("linkedin", "Delta Ltd", "Tel Aviv-Yafo, Israel",
+                                                              "2026-12-02T00:00:00+00:00")
+    assert "Python and SQL" in j.description and (j.work_model, j.min_years, j.city) == ("hybrid", 3, "Tel Aviv")
+    assert sum("jobPosting/" in u for u in asked) == 3 and asked[0] == LI_PAGE
+
+
+def test_linkedin_skips_known_postings_and_waits_on_failed_ones():
+    fetch, asked = li_fetch([[("4001", "Backend Engineer"), ("4002", "QA Engineer"), ("4003", "Data Analyst")]],
+                            fail=("jobPosting/4003",))
+    jobs, errors = B.fetch_all([{"ats": "linkedin", "board": "1441"}], fetch, seen=NOW, known={"linkedin:1441:4001"})
+    assert errors == {} and [(j.id, bool(j.description)) for j in jobs] == [("linkedin:1441:4001", False),
+                                                                           ("linkedin:1441:4002", True)]
+    assert B.linkedin_posting_url("4001") not in asked
+
+
+def test_linkedin_relisting_keeps_the_read_description():
+    fetch, _ = li_fetch([[("4001", "Backend Engineer")]])
+    pool = {}
+    P.merge(pool, B.fetch_all([{"ats": "linkedin", "board": "1441"}], fetch, seen=NOW)[0])
+    later = NOW + timedelta(days=2)
+    again, _ = B.fetch_all([{"ats": "linkedin", "board": "1441"}], fetch, seen=later, known=set(pool))
+    assert P.merge(pool, again) == (0, 1)
+    kept = pool["linkedin:1441:4001"]
+    assert "Python and SQL" in kept.description and kept.min_years == 3 and kept.last_seen == P.iso(later)
+
+
+def test_linkedin_board_is_a_company_number_with_an_optional_location():
+    with pytest.raises(ValueError):
+        B.board_url("linkedin", "acme")
+    assert "f_C=1441&location=Israel&start=0" in LI_PAGE
+    assert "location=Remote&start=20" in B.board_url("linkedin", "1441:Remote", 20)
+    assert "f_C=3090%2C1065&location=Israel" in B.board_url("linkedin", "3090,1065")    # a company with several pages
+    fetch, _ = li_fetch([[("4001", "Backend Engineer")]])
+    jobs, errors = B.fetch_all([{"ats": "linkedin", "board": "999"}], fetch, seen=NOW)
+    assert jobs == [] and "429" in errors["999"]                    # a failing first page is the company's error
+
+
+def test_linkedin_reads_at_most_so_many_new_postings_per_fetch(monkeypatch):
+    monkeypatch.setattr(B, "NEW_PAGES_PER_FETCH", 1)
+    fetch, asked = li_fetch([[("4001", "Backend Engineer"), ("4002", "QA Engineer"), ("4003", "Data Analyst")]])
+    jobs, _ = B.fetch_all([{"ats": "linkedin", "board": "1441"}], fetch, seen=NOW, known={"linkedin:1441:4003"})
+    assert [j.id for j in jobs] == ["linkedin:1441:4001", "linkedin:1441:4003"]     # 4002 waits for the next fetch
+    assert sum("jobPosting/" in u for u in asked) == 1
+
+
+def test_linkedin_pause_stops_reading_postings_but_keeps_known_ones():
+    fetch, asked = li_fetch([[("4001", "Backend Engineer"), ("4002", "QA Engineer"), ("4003", "Data Analyst")]])
+
+    def paused(url):
+        if "jobPosting/" in url:
+            asked.append(url)
+            raise B.RateLimited("pause")
+        return fetch(url)
+    jobs, errors = B.fetch_all([{"ats": "linkedin", "board": "1441"}], paused, seen=NOW, known={"linkedin:1441:4003"})
+    assert errors == {} and [j.id for j in jobs] == ["linkedin:1441:4003"]
+    assert asked.count(B.linkedin_posting_url("4001")) == 1 and B.linkedin_posting_url("4002") not in asked
+
+
+def limited_linkedin(monkeypatch, answers: list):
+    """linkedin_get against a fake clock and a fake LinkedIn that gives `answers` in turn (a status means an error)."""
+    now, slept, asked = [0.0], [], []
+
+    def sleep(s):
+        slept.append(s)
+        now[0] += s
+
+    def fetch_html(url):
+        asked.append(url)
+        answer = answers.pop(0)
+        if isinstance(answer, int):
+            raise PostingError("blocked", answer)
+        return answer
+    monkeypatch.setattr(B, "_linkedin", Pacer(B.LINKEDIN_GAP, sleep, lambda: now[0]))
+    monkeypatch.setattr(B, "fetch_html", fetch_html)
+    return now, slept, asked
+
+
+def test_linkedin_requests_are_spaced_and_too_many_requests_is_waited_out(monkeypatch):
+    now, slept, asked = limited_linkedin(monkeypatch, ["a", 429, "b"])
+    assert B.http_get(LI_PAGE) == "a" and slept == []
+    assert B.http_get(LI_PAGE) == "b"
+    assert slept == [B.LINKEDIN_GAP, B.LINKEDIN_BACKOFF[0]] and len(asked) == 3
+
+
+def test_linkedin_still_limited_after_backing_off_pauses_every_request(monkeypatch):
+    now, slept, asked = limited_linkedin(monkeypatch, [429, 999, 429, "late"])
+    with pytest.raises(B.RateLimited):
+        B.http_get(LI_PAGE)
+    assert slept == list(B.LINKEDIN_BACKOFF) and len(asked) == 3
+    with pytest.raises(B.RateLimited):                                  # in the cooldown: no request at all
+        B.http_get(LI_PAGE)
+    assert len(asked) == 3
+    now[0] += B.LINKEDIN_COOLDOWN
+    assert B.http_get(LI_PAGE) == "late"
+
+
+def test_linkedin_other_errors_are_not_retried(monkeypatch):
+    _, slept, asked = limited_linkedin(monkeypatch, [404])
+    with pytest.raises(PostingError):
+        B.http_get(LI_PAGE)
+    assert slept == [] and len(asked) == 1
+
+
+SF_ROW = """<tr class="data-row"><td class="colTitle" headers="hdrTitle"><span class="jobTitle hidden-phone">
+<a href="/job/Petach-_-Tikva-{id}/{id}/" class="jobTitle-link">{title}</a></span>
+<span class="jobLocation"> Petach-. Tikva, IL </span></td>
+<td class="colDate hidden-phone" headers="hdrDate"><span class="jobDate">Dec 6, 2026
+</span></td><td headers="hdrFacility"><span>#{id}</span></td>
+<td headers="hdrDepartment"><span>{city}</span></td><td headers="hdrShifttype"><span>Israel</span></td></tr>"""
+SF_PAGE = """<table><thead><tr><th id="hdrTitle"><a>Job Title</a></th><th id="hdrDate">Date</th>
+<th id="hdrFacility">Job ID</th><th id="hdrDepartment"> City </th><th id="hdrShifttype">Country</th></tr></thead>
+<tbody>{rows}</tbody></table>"""
+SF_JOB = """<html><body><span class="jobdescription"><p>Manual and automation testing in Python.</p>
+<ul><li>2+ years of QA</li></ul></span></body></html>"""
+
+
+def test_successfactors_reads_the_country_search_and_new_job_pages():
+    rows = [SF_ROW.format(id=i, title=t, city=c) for i, t, c in
+            (("491", "20614 - Integrator", "Haifa"), ("492", "23032 - QA tester- HQ", "Netanya"))]
+    served = {B.board_url("successfactors", "careers.quality-ai.com", 0): SF_PAGE.format(rows="".join(rows)),
+              B.board_url("successfactors", "careers.quality-ai.com", 2): SF_PAGE.format(rows=""),
+              "https://careers.quality-ai.com/job/Petach-_-Tikva-492/492/": SF_JOB}
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        if url not in served:
+            raise OSError(f"404 {url}")
+        return served[url]
+    company = {"ats": "successfactors", "board": "careers.quality-ai.com", "company": "Qualitest"}
+    jobs, errors = B.fetch_all([company], fetch, seen=NOW, known={"successfactors:careers.quality-ai.com:491"})
+    assert errors == {} and [(j.id, j.location) for j in jobs] == [
+        ("successfactors:careers.quality-ai.com:491", "Haifa, Israel"),
+        ("successfactors:careers.quality-ai.com:492", "Netanya, Israel")]  # the City column, not the head office
+    j = jobs[1]
+    assert (j.company, j.url, j.posted_at) == ("Qualitest", "https://careers.quality-ai.com/job/Petach-_-Tikva-492/492/",
+                                               "2026-12-06T00:00:00+00:00")
+    assert "- 2+ years of QA" in j.description and (j.min_years, j.city, j.country) == (2, "Netanya", "Israel")
+    assert not any("491/" in u for u in asked)                               # a known job's page is not read again
+    assert "optionsFacetsDD_country=IL&locale=en_US&startrow=0" in asked[0]
+
+
+def test_successfactors_board_is_a_site_address_with_an_optional_country():
+    assert B.board_url("successfactors", "careers.example.com:gb", 25) == \
+        "https://careers.example.com/search/?optionsFacetsDD_country=GB&locale=en_US&startrow=25"
+    for bad in ("https://careers.example.com/search", "localhost", ""):
+        with pytest.raises(ValueError):
+            B.board_url("successfactors", bad)
 
 
 def test_failing_company_is_reported_not_raised():
@@ -195,10 +383,17 @@ def test_clean_profile_and_companies():
     typed = F.clean_profile({"roles": [{"name": "Dev", "titles": ["Junior Developer, Junior QA,", "junior qa"]}]})
     assert typed["roles"][0]["titles"] == ["Junior Developer", "Junior QA"]
     assert B.clean_companies([{"ats": "lever", "board": " "}, {"ats": "bogus", "board": "x"},
-                              {"ats": "ashby", "board": "gee", "company": "Gee", "enabled": True}]) == \
-        [{"ats": "ashby", "board": "gee", "company": "Gee", "enabled": True}]
+                              {"ats": "ashby", "board": "gee", "company": "Gee", "enabled": True, "url": ""}]) == \
+        [{"ats": "ashby", "board": "gee", "company": "Gee", "enabled": True, "url": ""}]
     assert B.clean_companies([{"ats": "lever", "board": " beta ", "enabled": False}]) == \
-        [{"ats": "lever", "board": "beta", "company": "", "enabled": False}]
+        [{"ats": "lever", "board": "beta", "company": "", "enabled": False, "url": ""}]
+    assert B.clean_companies([{"ats": "linkedin", "board": "1441:Remote"}]) == \
+        [{"ats": "linkedin", "board": "1441:Remote", "company": "", "enabled": True, "url": ""}]
+    assert B.clean_companies([{"ats": "jobvite", "board": "acme", "url": " https://acme.com/careers "},
+                              {"ats": "jobvite", "board": "beta", "url": "javascript:alert(1)"}]) == \
+        [{"ats": "jobvite", "board": "acme", "company": "", "enabled": True, "url": "https://acme.com/careers"},
+         {"ats": "jobvite", "board": "beta", "company": "", "enabled": True, "url": ""}]
+
 
 # ---------------------------------------------------------------- filters
 PROFILE = {**F.DEFAULT_PROFILE,

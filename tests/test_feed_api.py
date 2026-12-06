@@ -14,7 +14,7 @@ ALL = {"window": "all"}
 
 @pytest.fixture
 def feed(client, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(boards, "http_get_json", fake_fetch)
+    monkeypatch.setattr(boards, "http_get", fake_fetch)
     r = client.put("/api/feed/companies", json={"companies": COMPANIES})
     assert r.status_code == 200 and len(r.json["companies"]) == 4
     return client
@@ -91,7 +91,7 @@ def test_closed_postings_pruned_unless_saved(feed, monkeypatch):
     for j in jobs.values():
         j.last_seen = long_ago
     data.save_pool(jobs)
-    monkeypatch.setattr(boards, "http_get_json", lambda url: [] if "lever" in url or "comeet" in url else {"jobs": []})
+    monkeypatch.setattr(boards, "http_get", lambda url: [] if "lever" in url or "comeet" in url else {"jobs": []})
     assert feed.post("/api/feed/fetch", json={}).json["pruned"] == 3     # Greenhouse, Ashby and Comeet closed
     jobs, status, _ = data.load_pool()
     assert {j.source for j in jobs.values()} == {"lever", "manual"} and status == {"lever:beta:abc": "saved"}
@@ -129,8 +129,9 @@ def test_assistant_presets_companies_and_titles(feed):
 
     got = feed.put("/api/feed/companies", json={"companies": [{"ats": "bogus", "board": "x"},
                                                               {"ats": "lever", "board": " beta ", "enabled": False}]})
-    assert got.json["companies"] == [{"ats": "lever", "board": "beta", "company": "", "enabled": False}]
-    assert [s["ats"] for s in got.json["systems"]] == ["greenhouse", "lever", "ashby", "comeet"]
+    assert got.json["companies"] == [{"ats": "lever", "board": "beta", "company": "", "enabled": False, "url": ""}]
+    assert [s["ats"] for s in got.json["systems"]] == ["greenhouse", "lever", "ashby", "comeet", "smartrecruiters",
+                                                      "jobvite", "successfactors", "radancy", "careers_page", "linkedin"]
     assert feed.post("/api/feed/fetch", json={}).status_code == 400   # the only company is switched off
     assert "SDET" in feed.get("/api/feed/suggest-titles?role=QA Automation").json
 

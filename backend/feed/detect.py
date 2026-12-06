@@ -164,13 +164,13 @@ def detect_category(title: str) -> str:
 REGIONS = ("Gush Dan", "Center", "Sharon", "Shfela", "Jerusalem", "Haifa", "North", "South")
 REGION_ALIASES = {
     "Gush Dan": ["gush dan", "גוש דן", "tel aviv district", "מחוז תל אביב"],
-    "Center": ["center district", "central district", "center", "central", "מרכז", "מחוז המרכז"],
+    "Center": ["center district", "central district", "center", "central", "מרכז", "המרכז", "מחוז המרכז"],
     "Sharon": ["sharon", "השרון", "שרון"],
     "Shfela": ["shfela", "shephelah", "שפלה"],
     "Jerusalem": ["jerusalem district", "מחוז ירושלים"],
     "Haifa": ["haifa district", "מחוז חיפה"],
-    "North": ["north district", "northern district", "north", "צפון", "מחוז הצפון"],
-    "South": ["south district", "southern district", "south", "דרום", "מחוז הדרום"],
+    "North": ["north district", "northern district", "north", "צפון", "הצפון", "מחוז הצפון"],
+    "South": ["south district", "southern district", "south", "דרום", "הדרום", "מחוז הדרום"],
 }
 # city -> (region, spellings). The first city named in a location wins.
 CITIES = {

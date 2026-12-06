@@ -1,9 +1,12 @@
 """Fetch open jobs from the public job-board APIs that applicant-tracking systems publish for careers pages
-(Greenhouse, Lever, Ashby, Comeet): no login and no HTML scraping. Postings found elsewhere are added by hand."""
+(Greenhouse, Lever, Ashby, Comeet, SmartRecruiters), from careers sites (Jobvite, SAP SuccessFactors, Radancy, or a
+plain list of job links), and from LinkedIn's job pages for logged-out visitors: no login. Postings found elsewhere
+are added by hand."""
 from __future__ import annotations
 
 import hashlib
 import html
+import json
 import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -11,16 +14,34 @@ from datetime import datetime
 from typing import Callable
 
 import httpx
+from bs4 import BeautifulSoup
 
+from backend.feed.detect import detect_country, find_cities, find_regions
 from backend.feed.pool import Job, finish, iso, now_utc, parse_time
-from backend.postings import html_to_text
+from backend.postings import (PostingError, fetch_html, html_to_text, linkedin_posting_url, node_text, parse_jsonld,
+                              parse_linkedin, parse_posting)
+from tools.pace import Pacer
 
-ATS = ("greenhouse", "lever", "ashby", "comeet")
+ATS = ("greenhouse", "lever", "ashby", "comeet", "smartrecruiters", "jobvite", "successfactors", "radancy",
+       "careers_page", "linkedin")
 ATS_HELP = {
     "greenhouse": "board token from boards.greenhouse.io/<token>",
     "lever": "company name from jobs.lever.co/<company>",
     "ashby": "organization from jobs.ashbyhq.com/<org>",
     "comeet": "COMPANY_UID:TOKEN from the company's Comeet careers API",
+    "smartrecruiters": "company ID from jobs.smartrecruiters.com/<company>; searched in Israel, add :COUNTRY_CODE "
+                       "to search elsewhere (Acme:gb)",
+    "jobvite": "company name from jobs.jobvite.com/<company>; jobs in Israel, add :Country for another (acme:Germany)",
+    "radancy": "the address of the site's list of jobs in one place, without a page number "
+               "(jobs.example.com/en/location/israel-jobs/1234/5678/2), for careers sites run on Radancy",
+    "careers_page": "the address of a page listing the company's jobs (www.example.com/careers); job links must lie "
+                    "under it, or add a space and the path they start with (www.example.com/jobs/hot/ /jobs/job/)",
+    "successfactors": "the careers site's address (careers.example.com) when it runs on SAP SuccessFactors (its job "
+                      "links look like /job/<title>/<number>/); searched in Israel, add :COUNTRY_CODE to search "
+                      "elsewhere (careers.example.com:GB)",
+    "linkedin": "company ID, the number after f_C= in the link of the company's LinkedIn jobs (several, comma "
+                "separated, when the link lists more); searched in Israel, add :Location to search elsewhere "
+                "(1441:Remote)",
 }
 
 
@@ -42,8 +63,46 @@ _LEVEL_MAP = {"entrylevel": "junior", "junior": "junior", "student": "student", 
 Fetch = Callable[[str], object]
 
 
-def http_get_json(url: str, timeout: float = 20) -> object:
-    """GET a board API (always one of the fixed https hosts in board_url) as JSON."""
+# LinkedIn limits how often one address may read its pages, so every LinkedIn request (all companies together) is
+# spaced out, and "too many requests" is waited out before LinkedIn is left alone for a while.
+LINKEDIN_GAP = 5.0                 # seconds between LinkedIn requests
+LINKEDIN_BACKOFF = (30.0, 120.0)   # waits after "too many requests" before trying again
+LINKEDIN_COOLDOWN = 15 * 60.0      # then no LinkedIn requests for this long
+_LIMITED = (429, 999)              # LinkedIn's "too many requests" and "request denied"
+_linkedin = Pacer(LINKEDIN_GAP)
+
+
+class RateLimited(Exception):
+    """LinkedIn asked for a pause: no more LinkedIn requests until it is over."""
+
+
+def linkedin_get(url: str) -> str:
+    """A LinkedIn page, paced by LINKEDIN_GAP; "too many requests" is retried after each LINKEDIN_BACKOFF wait and
+    then starts LINKEDIN_COOLDOWN, during which RateLimited is raised at once."""
+    for backoff in (*LINKEDIN_BACKOFF, None):
+        if not _linkedin.wait(limit=max(LINKEDIN_BACKOFF)):
+            raise RateLimited("LinkedIn asked for a pause; it is read again in a few minutes")
+        try:
+            return fetch_html(url)
+        except PostingError as e:
+            if e.status not in _LIMITED:
+                raise
+            _linkedin.hold(backoff if backoff is not None else LINKEDIN_COOLDOWN)
+    raise RateLimited("LinkedIn asked for a pause; it is read again in a few minutes")
+
+
+_API_HOSTS = ("boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com", "www.comeet.co", "api.smartrecruiters.com")
+FEED_MAX_BYTES = 20_000_000  # a careers site's whole job feed can be a few MB
+
+
+def http_get(url: str, timeout: float = 20) -> object:
+    """GET a board (an address board_url made): the hiring systems' APIs as JSON, LinkedIn's pages paced, and the
+    pages of careers sites (any host, so only public ones) as HTML."""
+    host = urllib.parse.urlsplit(url).hostname
+    if host == "www.linkedin.com":
+        return linkedin_get(url)
+    if host not in _API_HOSTS:
+        return fetch_html(url, FEED_MAX_BYTES)
     resp = httpx.get(url, timeout=timeout, follow_redirects=True,
                      headers={"User-Agent": "resume-builder-job-fetcher/1.0", "Accept": "application/json"})
     resp.raise_for_status()
@@ -59,7 +118,24 @@ def _text(markup: str) -> str:
     return html_to_text(markup)
 
 
-def board_url(ats: str, board: str) -> str:
+_HOST = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+")
+
+
+def careers_page(board: str) -> tuple[str, str, str]:
+    """(list page address, host, path job links start with) of a careers_page board."""
+    page, _, prefix = board.strip().partition(" ")
+    parts = urllib.parse.urlsplit(page if "://" in page else "https://" + page)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not _HOST.fullmatch(host):
+        raise ValueError("A careers site needs the address of the page listing its jobs (www.example.com/careers)")
+    prefix = urllib.parse.unquote(prefix.strip() or parts.path or "/")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, "")), host, \
+        "/" + prefix.strip("/") + "/" if prefix.strip("/") else "/"
+
+
+def board_url(ats: str, board: str, start: int = 0, page: int = 0) -> str:
+    """The board's API address; for the boards read page by page, the list page holding jobs `start` onwards (page
+    `page`, counted from 0)."""
     q = urllib.parse.quote
     if ats == "greenhouse":
         return f"https://boards-api.greenhouse.io/v1/boards/{q(board)}/jobs?content=true"
@@ -72,6 +148,38 @@ def board_url(ats: str, board: str) -> str:
         if not token:
             raise ValueError("Comeet needs COMPANY_UID:TOKEN")
         return f"https://www.comeet.co/careers-api/2.0/company/{q(uid)}/positions?token={q(token)}&details=true"
+    if ats == "smartrecruiters":
+        name, _, country = board.partition(":")
+        if not re.fullmatch(r"[\w-]+", name):
+            raise ValueError("SmartRecruiters needs the company ID (COMPANY_ID or COMPANY_ID:COUNTRY_CODE)")
+        query = urllib.parse.urlencode({"country": country.strip().lower() or "il", "limit": 100, "offset": start})
+        return f"https://api.smartrecruiters.com/v1/companies/{name}/postings?{query}"
+    if ats == "jobvite":
+        name = board.partition(":")[0]
+        if not re.fullmatch(r"[\w-]+", name):
+            raise ValueError("Jobvite needs the company name (COMPANY or COMPANY:Country)")
+        return f"https://jobs.jobvite.com/{name}/jobs"
+    if ats == "radancy":
+        path = re.sub(r"^https?://", "", board.strip()).rstrip("/")
+        if not _HOST.fullmatch(path.partition("/")[0].lower()) or "/" not in path:
+            raise ValueError("Radancy needs the address of the site's list of jobs (jobs.example.com/en/location/...)")
+        return f"https://{path}/{page + 1}"
+    if ats == "careers_page":
+        return careers_page(board)[0]
+    if ats == "successfactors":
+        host, _, country = board.partition(":")
+        if not _HOST.fullmatch(host.lower()):
+            raise ValueError("SuccessFactors needs the careers site's address (careers.example.com or "
+                             "careers.example.com:COUNTRY_CODE)")
+        query = urllib.parse.urlencode({"optionsFacetsDD_country": country.strip().upper() or "IL",
+                                        "locale": "en_US", "startrow": start})
+        return f"https://{host.lower()}/search/?{query}"
+    if ats == "linkedin":
+        cid, _, place = board.partition(":")
+        if not re.fullmatch(r"\d+(?:,\d+)*", cid):
+            raise ValueError("LinkedIn needs the company's number (COMPANY_ID or COMPANY_ID:Location)")
+        query = urllib.parse.urlencode({"f_C": cid, "location": place.strip() or "Israel", "start": start})
+        return f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?{query}"
     raise ValueError(f"unknown source {ats!r}; expected one of {', '.join(ATS)}")
 
 
@@ -140,9 +248,341 @@ def parse_comeet(data, board: str, company: str, seen: datetime) -> list[Job]:
 PARSERS = {"greenhouse": parse_greenhouse, "lever": parse_lever, "ashby": parse_ashby, "comeet": parse_comeet}
 
 
-def fetch_company(entry: dict, fetch: Fetch = http_get_json, seen: datetime | None = None) -> list[Job]:
+# ---------------------------------------------------------------- boards read page by page
+# Their list pages hold each job's title, place and date but not its text, so a job's own page is read too.
+NEW_PAGES_PER_FETCH = 25  # job pages read per company per fetch; the other new jobs wait for the next fetch
+
+
+def read_list_pages(read_page: Callable[[int, int], list[dict]], max_pages: int) -> list[dict]:
+    """The cards of a board's list pages, `read_page(start, page)` each (`start` = cards so far, `page` counted from
+    0), until an empty page or `max_pages`. A failing first page is the company's error; a failing later one ends the
+    list."""
+    cards = []
+    for page in range(max_pages):
+        try:
+            found = read_page(len(cards), page)
+        except Exception:  # noqa: BLE001
+            if not cards:
+                raise
+            break
+        if not found:
+            break
+        cards += found
+    return cards
+
+
+def listed_jobs(source: str, key: str, cards: list[dict], company: str, known: set[str],
+                read_job: Callable[[dict], dict], seen: datetime) -> list[Job]:
+    """Jobs from list-page cards ({id, title, company, location, posted, url}). A job in `known` comes without its
+    text (the pool keeps it); a new job's page is read with read_job(card) -> {text, and title or location where the
+    page knows them better}, for at most NEW_PAGES_PER_FETCH of them. A job whose page is not read (over that number,
+    unreadable, empty, or the site asked for a pause) waits for the next fetch. read_job may also give `posted`."""
+    out, reads, paused = [], 0, False
+    for card in {c["id"]: c for c in cards}.values():
+        jid, page = f"{source}:{key}:{card['id']}", {}
+        if jid not in known:
+            if paused or reads >= NEW_PAGES_PER_FETCH:
+                continue
+            reads += 1
+            try:
+                page = read_job(card)
+            except RateLimited:
+                paused = True
+                continue
+            except Exception:  # noqa: BLE001 (network or shape errors: try again next time)
+                continue
+            if not page.get("text"):
+                continue
+        job = Job(id=jid, source=source, company=card["company"] or company, title=page.get("title") or card["title"],
+                  url=card["url"], location=page.get("location") or card["location"], description=page.get("text", ""),
+                  posted_at=iso(parse_time(page.get("posted") or card["posted"])))
+        out.append(finish(job, seen))
+    return out
+
+
+def _sf_date(text: str) -> str:
+    """ISO date of a list page's "Dec 6, 2026" (the en_US pages) or "6 Dec 2026"; '' when neither."""
+    for form in ("%b %d, %Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(text.strip(), form).date().isoformat()
+        except ValueError:
+            pass
+    return ""
+
+
+def parse_successfactors_rows(markup: str, base: str) -> list[dict]:
+    """The job rows of a SuccessFactors search page. The place is read from the columns headed City, Country or
+    Location when the site has them (some sites show the head office in the job's own location field)."""
+    soup = BeautifulSoup(markup or "", "html.parser")
+    place_cols = [th["id"] for th in soup.select("th[id]") if node_text(th).lower() in ("city", "country", "location")]
+    out = []
+    for row in soup.select("tr.data-row"):
+        link = row.select_one("a.jobTitle-link")
+        m = re.search(r"/(\d+)/?$", link.get("href", "")) if link else None
+        if not m:
+            continue
+        place = ", ".join(t for col in place_cols if (t := node_text(row.select_one(f'td[headers="{col}"]'))))
+        out.append({"id": m.group(1), "title": node_text(link), "company": "",
+                    "location": place or node_text(row.select_one(".jobLocation")),
+                    "posted": _sf_date(node_text(row.select_one(".jobDate"))),
+                    "url": urllib.parse.urljoin(base, link["href"])})
+    return out
+
+
+def parse_successfactors_job(markup: str) -> str:
+    """The text of a SuccessFactors job page."""
+    body = BeautifulSoup(markup or "", "html.parser").select_one(".jobdescription, [itemprop=description]")
+    return html_to_text(str(body)) if body else ""
+
+
+SUCCESSFACTORS_PAGES = 10  # list pages read per company (25 jobs each)
+
+
+def fetch_successfactors(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A careers site run on SAP SuccessFactors, searched in one country."""
+    host = board.partition(":")[0].lower()
+    cards = read_list_pages(lambda start, _: parse_successfactors_rows(
+        fetch(board_url("successfactors", board, start)), f"https://{host}/"), SUCCESSFACTORS_PAGES)
+    return listed_jobs("successfactors", host, cards, company, known,
+                       lambda card: {"text": parse_successfactors_job(fetch(card["url"]))}, seen)
+
+
+def parse_linkedin_cards(markup: str) -> list[dict]:
+    """The job cards of a LinkedIn list page: {id, title, company, location, posted, url}."""
+    out = []
+    for card in BeautifulSoup(markup or "", "html.parser").select(".base-search-card"):
+        m = re.search(r"jobPosting:(\d+)", card.get("data-entity-urn") or "")
+        if not m:
+            continue
+        posted = card.select_one("time")
+        out.append({"id": m.group(1), "title": node_text(card.select_one(".base-search-card__title")),
+                    "company": node_text(card.select_one(".base-search-card__subtitle")),
+                    "location": node_text(card.select_one(".job-search-card__location")),
+                    "posted": posted.get("datetime", "") if posted else "",
+                    "url": f"https://www.linkedin.com/jobs/view/{m.group(1)}"})
+    return out
+
+
+LINKEDIN_PAGES = 10  # list pages read per company (about 10 jobs each)
+
+
+def fetch_linkedin(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A company's LinkedIn jobs."""
+    cards = read_list_pages(lambda start, _: parse_linkedin_cards(fetch(board_url("linkedin", board, start))),
+                            LINKEDIN_PAGES)
+    return listed_jobs("linkedin", board.partition(":")[0], cards, company, known,
+                       lambda card: parse_linkedin(fetch(linkedin_posting_url(card["id"]))) or {}, seen)
+
+
+# ---------------------------------------------------------------- SmartRecruiters (JSON list and job ads)
+SMARTRECRUITERS_PAGES = 5  # list pages read per company (100 jobs each)
+
+
+def parse_smartrecruiters_list(data, name: str) -> list[dict]:
+    out = []
+    for j in (data or {}).get("content", []):
+        loc = j.get("location") or {}
+        out.append({"id": str(j.get("id")), "title": (j.get("name") or "").strip(), "company": "",
+                    "location": loc.get("fullLocation") or ", ".join(x for x in (loc.get("city"), loc.get("country"))
+                                                                     if x),
+                    "posted": j.get("releasedDate") or "", "url": f"https://jobs.smartrecruiters.com/{name}/{j.get('id')}"})
+    return out
+
+
+def parse_smartrecruiters_ad(data) -> str:
+    """The text of a SmartRecruiters job ad (the company blurb left out)."""
+    sections = ((data or {}).get("jobAd") or {}).get("sections") or {}
+    parts = [sections.get(k) or {} for k in ("jobDescription", "qualifications", "additionalInformation")]
+    return "\n\n".join(f"{p.get('title', '')}\n{_text(p.get('text', ''))}".strip() for p in parts if p.get("text"))
+
+
+def fetch_smartrecruiters(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A company's SmartRecruiters jobs in one country."""
+    name = board.partition(":")[0]
+    cards = read_list_pages(lambda start, _: parse_smartrecruiters_list(
+        fetch(board_url("smartrecruiters", board, start)), name), SMARTRECRUITERS_PAGES)
+    ad = f"https://api.smartrecruiters.com/v1/companies/{name}/postings/"
+    return listed_jobs("smartrecruiters", name, cards, company, known,
+                       lambda card: {"text": parse_smartrecruiters_ad(fetch(ad + card["id"]))}, seen)
+
+
+# ---------------------------------------------------------------- Jobvite (one list page, job pages)
+def parse_jobvite_list(markup: str, name: str) -> list[dict]:
+    """The jobs on a Jobvite careers page: {id, title, location, url}, location the last part of its place line."""
+    out = []
+    for link in BeautifulSoup(markup or "", "html.parser").select(f'a[href*="/{name}/job/"]'):
+        m = re.search(rf"/{re.escape(name)}/job/(\w+)", link["href"])
+        if not m:
+            continue
+        place = [t for span in link.select(".jv-job-list-location span") if (t := node_text(span))]
+        out.append({"id": m.group(1), "title": node_text(link.select_one(".jv-job-list-name")) or node_text(link),
+                    "company": "", "location": place[-1] if place else "", "posted": "",
+                    "url": f"https://jobs.jobvite.com/{name}/job/{m.group(1)}"})
+    return out
+
+
+def fetch_jobvite(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A company's Jobvite jobs in one country (the careers page lists every country together)."""
+    name, _, country = board.partition(":")
+    country = country.strip() or "Israel"
+    cards = [c for c in parse_jobvite_list(fetch(board_url("jobvite", board)), name)
+             if detect_country(c["location"]).lower() == country.lower()]
+    return listed_jobs("jobvite", name, cards, company, known,
+                       lambda card: {"text": parse_posting(fetch(card["url"]))[0]["text"]}, seen)
+
+
+# ---------------------------------------------------------------- Radancy (list pages, JobPosting job pages)
+RADANCY_PAGES = 10  # list pages read per company (15 jobs each on the sites seen)
+
+
+def parse_radancy_list(markup: str, base: str) -> list[dict]:
+    out = []
+    for link in BeautifulSoup(markup or "", "html.parser").select("a[data-job-id]"):
+        out.append({"id": link["data-job-id"], "title": node_text(link.select_one("h1, h2, h3")) or node_text(link),
+                    "company": "", "location": node_text(link.select_one('[class*="location"]')), "posted": "",
+                    "url": urllib.parse.urljoin(base, link.get("href", ""))})
+    return out
+
+
+def fetch_radancy(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A careers site run on Radancy (TalentBrew): one place's list pages; each job page carries JobPosting data."""
+    cards = read_list_pages(lambda _, page: parse_radancy_list(
+        fetch(board_url("radancy", board, page=page)), board_url("radancy", board)), RADANCY_PAGES)
+    host = urllib.parse.urlsplit(board_url("radancy", board)).hostname
+    def read(card: dict) -> dict:  # the list's place reads better than the JobPosting's ("Petah Tikva, 02, IL")
+        found = parse_jsonld(fetch(card["url"])) or {}
+        return {k: found.get(k, "") for k in ("text", "title", "posted")}
+    return listed_jobs("radancy", host, cards, company, known, read, seen)
+
+
+# ---------------------------------------------------------------- a careers site's own page of job links
+def _job_links(soup, page_url: str, prefix: str) -> dict:
+    """{link: job address} for a page's links on its own host whose path lies under `prefix` (not the page itself,
+    nor the prefix), the fragment dropped."""
+    host, here = urllib.parse.urlsplit(page_url).hostname, urllib.parse.unquote(urllib.parse.urlsplit(page_url).path)
+    found = {}
+    for a in soup.find_all("a", href=True):
+        parts = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, a["href"]))
+        path = urllib.parse.unquote(parts.path)
+        if parts.hostname == host and path.startswith(prefix) and path.rstrip("/") not in (prefix.rstrip("/"),
+                                                                                            here.rstrip("/")):
+            found[a] = urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+    return found
+
+
+def _card(link, job_links: dict):
+    """The largest block around a job link that links to no other job and holds no <h1> it did not already hold
+    (a list item, or a card in a sidebar of other jobs)."""
+    card = link
+    while card.parent is not None and card.parent.name not in ("body", "html", "main") \
+            and {job_links.get(a) for a in card.parent.find_all("a", href=True)} - {None} <= {job_links[link]} \
+            and not (card.parent.find("h1") and not card.find("h1")):
+        card = card.parent
+    return card
+
+
+def _card_title(link, job_links: dict) -> str:
+    """A job link's title: a heading in its card, else the card's first line of text, else the link's own text."""
+    card = _card(link, job_links)
+    heading = card.select_one("h1, h2, h3, h4, h5")
+    first = next((s.strip() for s in card.stripped_strings), "")
+    return node_text(heading) or first or node_text(link)
+
+
+def parse_job_links(markup: str, page_url: str, prefix: str) -> list[dict]:
+    """The jobs a careers page links to (see _job_links), each titled from its card."""
+    job_links = _job_links(BeautifulSoup(markup or "", "html.parser"), page_url, prefix)
+    cards = {}
+    for a, url in job_links.items():
+        key = urllib.parse.unquote(urllib.parse.urlsplit(url).path)[len(prefix):].strip("/")
+        if key and key not in cards:
+            cards[key] = {"id": key, "title": _card_title(a, job_links), "company": "", "location": "", "posted": "",
+                          "url": url}
+    return list(cards.values())
+
+
+def read_job_page(markup: str, url: str, prefix: str) -> dict:
+    """A job page of a careers site: its text, its title (JobPosting data, else the first <h1>), its place
+    (JobPosting data, else the first city or region the text names) and date. Blocks linking to other jobs (a
+    sidebar of other openings) are dropped first, so their text is not taken for this job's."""
+    soup = BeautifulSoup(markup or "", "html.parser")
+    others = _job_links(soup, url, prefix)
+    for card in {id(c): c for c in (_card(a, others) for a in others)}.values():
+        card.decompose()
+    found, source = parse_posting(str(soup))
+    place = found["location"] if source == "jobposting" else ""
+    if not place:
+        place = next(iter(find_cities(found["text"]) or find_regions(found["text"])), "")
+    return {"text": found["text"], "title": found["title"] if source == "jobposting" else node_text(soup.select_one("h1")),
+            "location": place, "posted": found.get("posted", "")}
+
+
+def _json(raw):
+    return json.loads(raw) if isinstance(raw, str) else raw
+
+
+def parse_elbit_feed(data, company: str, seen: datetime) -> list[Job]:
+    """Elbit Systems' job feed (elbitsystemscareer.com/cron/jobs.json): every open job with its text."""
+    out = []
+    for j in data or []:
+        if str(j.get("status", "1")) != "1":
+            continue
+        text = "\n\n".join(t for t in (_text(j.get(k) or "") for k in ("description", "requirements", "skills")) if t)
+        area = (j.get("area") or "").strip()
+        job = Job(id=f"careers_page:elbitsystemscareer.com:{j.get('jobId')}", source="careers_page", company=company,
+                  title=(j.get("jobTitle") or "").strip(), url=f"https://elbitsystemscareer.com/job/?jid={j.get('jobId')}",
+                  location=f"{area}, Israel" if area else "Israel", description=text,
+                  posted_at=iso(parse_time(j.get("openDate"))))
+        out.append(finish(job, seen))
+    return out
+
+
+def parse_ness_feed(data, company: str, seen: datetime) -> list[Job]:
+    """Ness's job list (www.ness-tech.co.il/careers/api/Careers/GetAllItems): every open job with its text. The
+    recruiter's name and email in it are not kept."""
+    out = []
+    for j in (data or {}).get("allOrderDetailsList") or []:
+        try:
+            posted = datetime.strptime(j.get("lastUpdated") or "", "%d/%m/%Y").date().isoformat()
+        except ValueError:
+            posted = ""
+        job = Job(id=f"careers_page:www.ness-tech.co.il:{j.get('index')}", source="careers_page", company=company,
+                  title=(j.get("title") or "").strip(), url=f"https://www.ness-tech.co.il/careers/job/{j.get('index')}",
+                  location=(j.get("posLocation") or "").strip(), description=_text(j.get("posDescription") or ""),
+                  posted_at=iso(parse_time(posted)))
+        out.append(finish(job, seen))
+    return out
+
+
+# Careers sites whose own job feed (every job with its text, in one request) is read instead of their pages.
+SITE_FEEDS = {
+    "elbitsystemscareer.com": ("https://elbitsystemscareer.com/cron/jobs.json", parse_elbit_feed),
+    "www.ness-tech.co.il": ("https://www.ness-tech.co.il/careers/api/Careers/GetAllItems", parse_ness_feed),
+}
+
+
+def fetch_careers_page(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A careers site: its own job feed when SITE_FEEDS knows one, else the jobs its list page links to."""
+    url, host, prefix = careers_page(board)
+    if host in SITE_FEEDS:
+        feed_url, parse = SITE_FEEDS[host]
+        return parse(_json(fetch(feed_url)), company, seen)
+    cards = parse_job_links(fetch(url), url, prefix)
+    return listed_jobs("careers_page", host, cards, company, known,
+                       lambda card: read_job_page(fetch(card["url"]), card["url"], prefix), seen)
+
+
+PAGED = {"smartrecruiters": fetch_smartrecruiters, "jobvite": fetch_jobvite, "successfactors": fetch_successfactors,
+         "radancy": fetch_radancy, "careers_page": fetch_careers_page, "linkedin": fetch_linkedin}
+
+
+def fetch_company(entry: dict, fetch: Fetch = http_get, seen: datetime | None = None,
+                  known: set[str] = frozenset()) -> list[Job]:
+    """One company's open jobs; `known` holds the ids already in the pool (paged boards skip re-reading those)."""
     ats, board = entry["ats"], entry["board"].strip()
     company = (entry.get("company") or board.partition(":")[0]).strip()
+    if ats in PAGED:
+        return PAGED[ats](board, company, fetch, seen or now_utc(), known)
     return PARSERS[ats](fetch(board_url(ats, board)), board, company, seen or now_utc())
 
 
@@ -153,15 +593,15 @@ def is_enabled(company: dict) -> bool:
 FETCH_WORKERS = 8  # boards read at a time: quick for a long list, still easy on the boards
 
 
-def fetch_all(companies: list[dict], fetch: Fetch = http_get_json, *, seen: datetime | None = None
-              ) -> tuple[list[Job], dict[str, str]]:
+def fetch_all(companies: list[dict], fetch: Fetch = http_get, *, seen: datetime | None = None,
+              known: set[str] = frozenset()) -> tuple[list[Job], dict[str, str]]:
     """Every listed company's open jobs, in list order. A failing company is reported in `errors`, not raised."""
     seen = seen or now_utc()
     entries = [c for c in companies if c.get("ats") and c.get("board") and is_enabled(c)]
 
     def one(entry: dict) -> list[Job] | str:
         try:
-            return fetch_company(entry, fetch, seen)
+            return fetch_company(entry, fetch, seen, known)
         except Exception as e:  # noqa: BLE001 (network, JSON and shape errors all mean "skip this company")
             return f"{type(e).__name__}: {(str(e).splitlines() or [''])[0]}"  # httpx adds a help line
 
@@ -185,9 +625,15 @@ def manual_job(title: str, company: str = "", url: str = "", location: str = "",
                       location=location.strip(), description=description.strip(), posted_at=iso(seen)), seen)
 
 
+def _web_address(value) -> str:
+    url = str(value or "").strip()
+    return url if re.match(r"https?://\S+$", url, re.I) else ""
+
+
 def clean_companies(companies: list) -> list[dict]:
-    """The followed companies as stored: known hiring systems with a board name, trimmed, `enabled` a bool."""
+    """The followed companies as stored: known hiring systems with a board name, trimmed, `enabled` a bool, and `url`
+    the company's careers page (kept for reference; '' when not a web address)."""
     return [{"ats": c["ats"], "board": c["board"].strip(), "company": str(c.get("company") or "").strip(),
-             "enabled": is_enabled(c)}
+             "enabled": is_enabled(c), "url": _web_address(c.get("url"))}
             for c in companies or [] if isinstance(c, dict) and c.get("ats") in ATS
             and isinstance(c.get("board"), str) and c["board"].strip()]

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Plus, Save, Trash2 } from 'lucide-react'
+import { ExternalLink, Loader2, Plus, Save, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -11,7 +11,16 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { SOURCE_LABELS } from '@/lib/labels'
 
-const BLANK: FeedCompany = { company: '', ats: 'greenhouse', board: '', enabled: true }
+const BLANK: FeedCompany = { company: '', ats: 'greenhouse', board: '', enabled: true, url: '' }
+const BOARD_PLACEHOLDERS: Record<string, string> = {
+  comeet: 'COMPANY_UID:TOKEN',
+  smartrecruiters: 'COMPANY_ID or COMPANY_ID:GB',
+  jobvite: 'company or company:Country',
+  successfactors: 'careers.example.com or careers.example.com:GB',
+  radancy: 'jobs.example.com/en/location/…',
+  careers_page: 'www.example.com/careers',
+  linkedin: 'COMPANY_ID or COMPANY_ID:Location',
+}
 
 /** The companies whose job boards are fetched. */
 export function CompaniesTab({ data }: { data: FeedCompanies }) {
@@ -53,13 +62,18 @@ export function CompaniesTab({ data }: { data: FeedCompanies }) {
             {rows.length === 0 && <TableRow><TableCell colSpan={5} className="text-muted-foreground text-center">No companies yet.</TableCell></TableRow>}
             {rows.map((r, i) => (
               <TableRow key={i}>
-                <TableCell><Input value={r.company} onChange={(e) => edit(i, { company: e.target.value })} aria-label="Company" placeholder="Shown on the job cards" className="h-8" dir="auto" /></TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-1">
+                    <Input value={r.company} onChange={(e) => edit(i, { company: e.target.value })} aria-label="Company" placeholder="Shown on the job cards" className="h-8" dir="auto" />
+                    {r.url && <Button size="icon-sm" variant="ghost" asChild><a href={r.url} target="_blank" rel="noreferrer" aria-label="Open the careers page" title={r.url}><ExternalLink /></a></Button>}
+                  </div>
+                </TableCell>
                 <TableCell>
                   <select aria-label="Hiring system" value={r.ats} onChange={(e) => edit(i, { ats: e.target.value })} className="bg-card h-8 w-full rounded-md border px-2 text-[13px]">
                     {data.systems.map((s) => <option key={s.ats} value={s.ats}>{SOURCE_LABELS[s.ats] ?? s.ats}</option>)}
                   </select>
                 </TableCell>
-                <TableCell><Input value={r.board} onChange={(e) => edit(i, { board: e.target.value })} aria-label="Board name" placeholder={r.ats === 'comeet' ? 'COMPANY_UID:TOKEN' : 'board name'} className="h-8 font-mono text-xs" dir="ltr" /></TableCell>
+                <TableCell><Input value={r.board} onChange={(e) => edit(i, { board: e.target.value })} aria-label="Board name" placeholder={BOARD_PLACEHOLDERS[r.ats] ?? 'board name'} className="h-8 font-mono text-xs" dir="ltr" /></TableCell>
                 <TableCell><Checkbox checked={r.enabled} onCheckedChange={(on) => edit(i, { enabled: on === true })} aria-label="Fetch this company" /></TableCell>
                 <TableCell><Button size="icon-sm" variant="ghost" aria-label="Delete" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 /></Button></TableCell>
               </TableRow>

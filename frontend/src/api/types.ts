@@ -342,6 +342,8 @@ export interface FeedCompany {
   ats: string
   board: string
   enabled: boolean
+  /** The company's careers page, kept for reference ('' when none). */
+  url: string
 }
 
 export interface FeedCompanies {

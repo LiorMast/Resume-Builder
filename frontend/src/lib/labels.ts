@@ -44,7 +44,8 @@ export const WINDOW_LABELS: Record<string, string> = {
 export const SHOW_LABELS: Record<string, string> = { feed: 'Matching my profile', saved: 'Saved', removed: 'Removed', all: 'Every job' }
 export const SORT_LABELS: Record<string, string> = { match: 'Best match', newest: 'Newest', fewest_years: 'Fewest years asked' }
 export const SOURCE_LABELS: Record<string, string> = {
-  greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', manual: 'Added by hand',
+  greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', smartrecruiters: 'SmartRecruiters', jobvite: 'Jobvite',
+  successfactors: 'SuccessFactors', radancy: 'Radancy', careers_page: 'Careers site', linkedin: 'LinkedIn', manual: 'Added by hand',
 }
 export const LANGUAGE_LABELS: Record<string, string> = { en: 'English', he: 'Hebrew' }
 export const LEVEL_LABELS: Record<string, string> = {

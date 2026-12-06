@@ -27,7 +27,11 @@ LINKEDIN_ID = re.compile(r"/jobs/view/(?:[^/?#]*-)?(\d{6,})")
 
 
 class PostingError(Exception):
-    """The link or image cannot be read; the message is shown to the user."""
+    """The link or image cannot be read; the message is shown to the user. `status` is the site's HTTP answer."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 # ---------------------------------------------------------------- links
@@ -67,8 +71,8 @@ def _check_public(url: str) -> None:
             raise PostingError("Only public web pages can be read.")
 
 
-def fetch_html(url: str) -> str:
-    """The page at `url` (following up to 5 redirects, each checked), at most 3 MB."""
+def fetch_html(url: str, max_bytes: int = MAX_BYTES) -> str:
+    """The page at `url` (following up to 5 redirects, each checked), at most `max_bytes` (3 MB)."""
     with httpx.Client(headers=HEADERS, timeout=TIMEOUT, follow_redirects=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
             _check_public(url)
@@ -77,15 +81,15 @@ def fetch_html(url: str) -> str:
                     url = urljoin(url, resp.headers["location"])
                     continue
                 if resp.status_code in (401, 403, 429, 999):
-                    raise PostingError("The site blocks automatic reading.")
+                    raise PostingError("The site blocks automatic reading.", resp.status_code)
                 if resp.status_code >= 400:
-                    raise PostingError(f"The site answered {resp.status_code}.")
+                    raise PostingError(f"The site answered {resp.status_code}.", resp.status_code)
                 body = b""
                 for chunk in resp.iter_bytes():
                     body += chunk
-                    if len(body) > MAX_BYTES:
+                    if len(body) > max_bytes:
                         break
-                return body[:MAX_BYTES].decode(resp.encoding or "utf-8", errors="replace")
+                return body[:max_bytes].decode(resp.encoding or "utf-8", errors="replace")
     raise PostingError("The link redirects too many times.")
 
 
@@ -108,8 +112,14 @@ def html_to_text(html: str) -> str:
     return "\n".join(line for line in lines if line and line != "-")
 
 
-def _text(node) -> str:
+def node_text(node) -> str:
+    """A tag's text on one line ('' for no tag)."""
     return " ".join(node.get_text(" ").split()) if node else ""
+
+
+def linkedin_posting_url(job_id: str) -> str:
+    """LinkedIn's job page for logged-out visitors, which parse_linkedin reads."""
+    return f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{job_id}"
 
 
 def parse_linkedin(html: str) -> dict | None:
@@ -118,9 +128,9 @@ def parse_linkedin(html: str) -> dict | None:
     body = soup.select_one(".show-more-less-html__markup, .description__text")
     if body is None:
         return None
-    return {"title": _text(soup.select_one(".top-card-layout__title, .topcard__title")),
-            "company": _text(soup.select_one(".topcard__org-name-link, .topcard__flavor")),
-            "location": _text(soup.select_one(".topcard__flavor--bullet")),
+    return {"title": node_text(soup.select_one(".top-card-layout__title, .topcard__title")),
+            "company": node_text(soup.select_one(".topcard__org-name-link, .topcard__flavor")),
+            "location": node_text(soup.select_one(".topcard__flavor--bullet")),
             "text": html_to_text(str(body))}
 
 
@@ -158,7 +168,7 @@ def parse_jsonld(html: str) -> dict | None:
             return {"title": str(jp.get("title") or ""),
                     "company": str(org.get("name", "") if isinstance(org, dict) else org or ""),
                     "location": _location(jp.get("jobLocation")),
-                    "text": html_to_text(str(jp.get("description") or ""))}
+                    "text": html_to_text(str(jp.get("description") or "")), "posted": str(jp.get("datePosted") or "")}
     return None
 
 
@@ -170,11 +180,22 @@ def parse_page(html: str) -> dict:
         tag = soup.find("meta", attrs={"property": prop}) or soup.find("meta", attrs={"name": prop})
         return (tag.get("content") or "").strip() if tag else ""
 
-    title = meta("og:title") or _text(soup.title)
+    title = meta("og:title") or node_text(soup.title)
     for tag in soup(["nav", "header", "footer", "aside", "form"]):
         tag.decompose()
     body = soup.find("main") or soup.find("article") or soup.body or soup
     return {"title": title, "company": meta("og:site_name"), "location": "", "text": html_to_text(str(body))}
+
+
+def parse_posting(html: str, *, linkedin: bool = False) -> tuple[dict, str]:
+    """({title, company, location, text}, source) of a posting page: LinkedIn's guest page, the page's JobPosting
+    data, or else its own text with the fields guessed from it (source 'page')."""
+    for name, parser in (("linkedin", parse_linkedin if linkedin else None), ("jobposting", parse_jsonld)):
+        if parser and (found := parser(html)) and found["text"]:
+            return found, name
+    found = parse_page(html)
+    guessed = guess_fields(found["text"])
+    return {k: found[k] or guessed[k] for k in ("title", "company", "location", "text")}, "page"
 
 
 def fetch_posting(url: str) -> dict:
@@ -188,23 +209,15 @@ def fetch_posting(url: str) -> dict:
            "location": "", "text": "", "sure": {"title": False, "company": False, "location": False},
            "complete": False, "source": "none", "error": None}
     linkedin = normalized.startswith("linkedin.com/jobs/view/")
-    target = (f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{normalized.rsplit('/', 1)[1]}"
-              if linkedin else out["url"] if "://" in out["url"] else "https://" + out["url"])
+    target = (linkedin_posting_url(normalized.rsplit('/', 1)[1]) if linkedin
+              else out["url"] if "://" in out["url"] else "https://" + out["url"])
     try:
         html = fetch_html(target)
     except (PostingError, httpx.HTTPError) as e:
         out["error"] = str(e) if isinstance(e, PostingError) else "The page could not be loaded."
         return out
-    found, source = None, "page"
-    for name, parser in (("linkedin", parse_linkedin if linkedin else None), ("jobposting", parse_jsonld)):
-        if parser and (found := parser(html)) and found["text"]:
-            source = name
-            break
-    if source == "page":
-        found = parse_page(html)
-        guessed = guess_fields(found["text"])
-        found = {k: found[k] or guessed[k] for k in ("title", "company", "location", "text")}
-    else:
+    found, source = parse_posting(html, linkedin=linkedin)
+    if source != "page":
         out["sure"] = {k: bool(found[k]) for k in ("title", "company", "location")}
     out.update({k: found[k] for k in ("title", "company", "location", "text")}, source=source,
                complete=source != "page" and len(found["text"]) >= MIN_COMPLETE)
