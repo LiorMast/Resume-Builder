@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from backend.feed.detect import (_norm_company, _norm_place, _norm_title, detect_category, detect_employment,
-                                 detect_language, detect_min_years, detect_place, detect_seniority,
+                                 detect_country, detect_language, detect_min_years, detect_place, detect_seniority,
                                  detect_work_model, level_from_years)
 
 PRUNE_DAYS = 60
@@ -60,6 +60,7 @@ class Job:
     category: str = ""
     city: str = ""
     region: str = ""
+    country: str = ""
     also_at: list[dict] = field(default_factory=list)
 
     @property
@@ -86,7 +87,8 @@ def finish(job: Job, seen: datetime | None = None, *, work_model: str = "", empl
 def derive(job: Job) -> Job:
     """Fields worked out from others; cheap, so redone on every load (older pools gain them too)."""
     job.category = detect_category(job.title)
-    job.city, job.region = detect_place(job.location)
+    job.country = detect_country(job.location)
+    job.city, job.region = detect_place(job.location) if job.country in ("Israel", "") else ("", "")
     return job
 
 

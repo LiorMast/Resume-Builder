@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from backend.feed.detect import _HEB_CHAR, EMPLOYMENT, SENIORITY, WORK_MODELS, _norm_title
+from backend.feed.detect import _HEB_CHAR, EMPLOYMENT, LEVEL_WORDS_RX, SENIORITY, WORK_MODELS, _norm_title
 from backend.feed.pool import Job, iso, now_utc, parse_time
 from tools.keywords import Keyword, tag_keywords
 
@@ -25,6 +25,7 @@ DEFAULT_PROFILE = {
     "employment_type": [],    # allowed EMPLOYMENT; empty = any. Unknown passes.
     "locations": [],          # location must contain one of these; empty = any. Unknown passes.
     "languages": [],          # 'en' / 'he'; empty = any
+    "min_years": None,        # hide jobs that ask for fewer than this many years
     "max_years": None,        # hide jobs that ask for more than this many years
 }
 
@@ -48,7 +49,11 @@ def clean_profile(data) -> dict:
     """A search profile with every key: unknown keys dropped, values of the wrong type or outside the choices left
     out (roles need a name)."""
     data = data if isinstance(data, dict) else {}
-    years = data.get("max_years")
+
+    def years(key: str) -> int | None:
+        v = data.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
     choices = {"seniority": SENIORITY, "work_model": WORK_MODELS, "employment_type": EMPLOYMENT,
                "languages": ("en", "he")}
     return {
@@ -60,7 +65,8 @@ def clean_profile(data) -> dict:
         "exclude_text": _strings(data.get("exclude_text")),
         **{k: [v for v in _strings(data.get(k)) if v in allowed] for k, allowed in choices.items()},
         "locations": _strings(data.get("locations")),
-        "max_years": years if isinstance(years, int) and not isinstance(years, bool) and years > 0 else None,
+        "min_years": years("min_years"),
+        "max_years": years("max_years"),
     }
 
 
@@ -120,7 +126,8 @@ def _any_phrase(text: str, phrases: list[str]) -> str:
 def matched_role(job: Job, profile: dict) -> str:
     """Name of the first active role whose title list matches the job title ('' when none)."""
     for role in profile.get("roles", []):
-        if role.get("active", True) and _any_phrase(job.title, [role.get("name", ""), *role.get("titles", [])]):
+        phrases = [LEVEL_WORDS_RX.sub(" ", p) for p in (role.get("name", ""), *role.get("titles", []))]
+        if role.get("active", True) and _any_phrase(job.title, phrases):
             return role.get("name", "")
     return ""
 
@@ -150,9 +157,12 @@ def why_hidden(job: Job, profile: dict) -> str:
         remote_ok = "remote" in places and job.work_model == "remote"
         if not remote_ok and not any(p in loc for p in places):
             return f"location is {job.location}"
-    limit = profile.get("max_years")
-    if limit not in (None, "", 0) and job.min_years is not None and job.min_years > int(limit):
-        return f"asks for {job.min_years}+ years"
+    if job.min_years is not None:
+        lo, hi = profile.get("min_years"), profile.get("max_years")
+        if hi and job.min_years > int(hi):
+            return f"asks for {job.min_years}+ years"
+        if lo and job.min_years < int(lo):
+            return f"asks for only {job.min_years} years"
     return ""
 
 
@@ -170,13 +180,6 @@ def is_new(job: Job, now: datetime | None = None) -> bool:
 
 
 # ---------------------------------------------------------------- scoring
-def my_keywords(cv_profile: dict | None, rows: list[dict]) -> set[str]:
-    """What the resume can back up: evidenced profile skills plus keywords of verified resume parts."""
-    mine = {s["name"] for s in (cv_profile or {}).get("skillInventory", []) if s.get("tier") == "evidenced"}
-    mine |= {k for r in rows if r.get("status") == "verified" for k in r.get("keywords", [])}
-    return mine
-
-
 @dataclass
 class Score:
     percent: int | None      # None: the posting names too few dictionary keywords to judge
@@ -216,10 +219,11 @@ def score_job(job: Job, keywords: list[Keyword], mine: set[str], profile: dict |
 # ---------------------------------------------------------------- facets: the feed's filter panel
 # Within a facet the choices are alternatives (Python OR Java); across facets all must hold (junior AND remote).
 FACET_FIELDS = {"source": "source", "language": "language", "category": "category", "level": "seniority",
-                "region": "region", "city": "city", "job_type": "employment_type", "work_model": "work_model"}
-STATED_BY_POSTING = ("level", "region", "city", "job_type", "work_model")  # a posting may leave these out
-DEFAULT_FACETS = {"window": "two_weeks", "query": "", **{f: [] for f in FACET_FIELDS}, "skills": [],
-                  "skills_mode": "any", "years_min": None, "years_max": None, "keep_unknown": True}
+                "country": "country", "region": "region", "city": "city", "job_type": "employment_type",
+                "work_model": "work_model"}
+STATED_BY_POSTING = ("level", "country", "region", "city", "job_type", "work_model")  # a posting may leave these out
+DEFAULT_FACETS = {"window": "two_weeks", "query": "", **{f: [] for f in FACET_FIELDS}, "country": ["Israel"],
+                  "skills": [], "skills_mode": "any", "years_min": None, "years_max": None, "keep_unknown": True}
 
 
 def clean_facets(facets: dict | None) -> dict:

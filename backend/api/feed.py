@@ -14,8 +14,9 @@ from backend.api import ApiError, body, bp, text_field
 from backend.feed import data
 from backend.feed.boards import ATS, ATS_HELP, is_enabled, manual_job
 from backend.feed.filters import (active_facets, candidates, clean_facets, facet_counts, feed, has_active_roles,
-                                  is_new, my_keywords, suggest_titles, why_hidden)
+                                  is_new, suggest_titles, why_hidden)
 from backend.feed.query import apply_query, parse_query
+from tools.generate import backed_keywords
 
 PER_PAGE = 20
 SHOWS = ("feed", "saved", "removed", "all")
@@ -41,7 +42,7 @@ def feed_search():
 
     jobs, status, tags = data.load_pool()
     profile, d = data.profile(), store.data()
-    mine = my_keywords(d.profile, d.rows)
+    mine = backed_keywords(d.profile, d.rows)
     base = candidates(jobs.values(), profile, status, show=show, window=facets["window"])
     counts = facet_counts(base, facets, tags)
     results = feed(jobs.values(), profile, d.keywords, mine, status, facets, show=show, sort=sort, tags=tags)

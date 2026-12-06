@@ -138,6 +138,9 @@ def test_detect_seniority(title, level):
     ("At least 3 years of experience", 3), ("3-5 years", 3), ("5+ yrs in Java; 2 years Go", 2),
     ("ניסיון של 4 שנים לפחות", 4), ("3+ שנות ניסיון", 3), ("ניסיון של שנתיים לפחות", 2),
     ("ניסיון של שנה בפיתוח", 1), ("no number here", None), ("100 years of history", None),
+    ("8 to 12 years of experience", 8), ("10–15+ years in transit", 10), ("12 — 15 years", 12),
+    ("At least 25 years old", None), ("Must be 21 years old; 2+ years driving", 2),
+    ("Earnix builds on more than 25 years of experience in AI", None), ("20+ years of sales leadership", 20),
 ])
 def test_detect_min_years(text, years):
     assert D.detect_min_years(text) == years
@@ -188,6 +191,7 @@ def test_clean_profile_and_companies():
     assert loaded == {**F.DEFAULT_PROFILE, "roles": [{"name": "QA", "titles": ["QA"], "active": True}],
                       "seniority": ["junior"]}
     assert F.clean_profile({"max_years": 3})["max_years"] == 3 and F.clean_profile(None) == F.DEFAULT_PROFILE
+    assert F.clean_profile({"min_years": 2})["min_years"] == 2 and F.clean_profile({"min_years": 0})["min_years"] is None
     typed = F.clean_profile({"roles": [{"name": "Dev", "titles": ["Junior Developer, Junior QA,", "junior qa"]}]})
     assert typed["roles"][0]["titles"] == ["Junior Developer", "Junior QA"]
     assert B.clean_companies([{"ats": "lever", "board": " "}, {"ats": "bogus", "board": "x"},
@@ -195,7 +199,6 @@ def test_clean_profile_and_companies():
         [{"ats": "ashby", "board": "gee", "company": "Gee", "enabled": True}]
     assert B.clean_companies([{"ats": "lever", "board": " beta ", "enabled": False}]) == \
         [{"ats": "lever", "board": "beta", "company": "", "enabled": False}]
-
 
 # ---------------------------------------------------------------- filters
 PROFILE = {**F.DEFAULT_PROFILE,
@@ -215,6 +218,14 @@ def test_role_titles_match_hebrew_gender_forms_and_spacing():
     assert F._any_phrase(java.title, ["Java"]) == ""
 
 
+def test_role_titles_match_without_level_words():
+    junior = {"roles": [{"name": "Junior dev", "titles": ["Junior Software Developer", "מפתח/ת ג'וניור"]}]}
+    for title in ("Software Developer", "Senior Software Developer (Python)", "Junior Software Developer", "מפתח/ת"):
+        assert F.matched_role(P.Job(id="m", source="manual", company="", title=title, url=""), junior) == "Junior dev"
+    lead = {"roles": [{"name": "Lead", "titles": ["Team Lead"]}]}
+    assert F.matched_role(P.Job(id="m", source="manual", company="", title="Team Member", url=""), lead) == ""
+
+
 def test_why_hidden_reasons():
     js = fetched()
     assert F.why_hidden(js["greenhouse"], PROFILE) == ""
@@ -223,6 +234,8 @@ def test_why_hidden_reasons():
     assert F.why_hidden(js["greenhouse"], {**PROFILE, "exclude_text": ["docker"]}) == "text has “docker”"
     assert F.why_hidden(js["greenhouse"], {**PROFILE, "seniority": ["senior"]}) == "seniority is junior"
     assert F.why_hidden(js["greenhouse"], {**PROFILE, "max_years": 1}) == "asks for 2+ years"
+    assert F.why_hidden(js["greenhouse"], {**PROFILE, "min_years": 3}) == "asks for only 2 years"
+    assert F.why_hidden(js["greenhouse"], {**PROFILE, "min_years": 2, "max_years": 2}) == ""
     assert F.why_hidden(js["greenhouse"], {**PROFILE, "languages": ["he"]}) == "language is en"
     assert F.why_hidden(js["greenhouse"], {**PROFILE, "locations": ["haifa"]}) == "location is Tel Aviv, Israel"
     assert F.why_hidden(js["ashby"], {**PROFILE, "locations": ["haifa", "remote"]}) == ""
@@ -248,12 +261,6 @@ def test_score_is_share_of_posting_keywords_backed_by_resume():
     assert F.score_job(job, KEYWORDS, {"Python"}, PROFILE).tier == "low"                  # 25%
     thin = P.Job(id="t", source="manual", company="", title="Developer", url="", description="Python")
     assert F.score_job(thin, KEYWORDS, {"Python"}).tier == "unknown"
-
-
-def test_my_keywords_from_profile_and_verified_parts():
-    profile = {"skillInventory": [{"name": "Linux", "tier": "evidenced"}, {"name": "Go", "tier": "listed"}]}
-    rows = [{"status": "verified", "keywords": ["SQL"]}, {"status": "embellished", "keywords": ["Java"]}]
-    assert F.my_keywords(profile, rows) == {"Linux", "SQL"}
 
 
 def _pool():
@@ -317,7 +324,39 @@ def test_stored_jobs_gain_derived_fields():
     old = {"id": "lever:x:1", "source": "lever", "company": "X", "title": "QA Engineer", "url": "",
            "location": "Haifa", "retired_field": 1}
     job = P.job_from_dict(old)
-    assert (job.category, job.city, job.region) == ("Testing & QA", "Haifa", "Haifa")
+    assert (job.category, job.city, job.region, job.country) == ("Testing & QA", "Haifa", "Haifa", "Israel")
+
+
+@pytest.mark.parametrize("location, country", [
+    ("Tel Aviv, Israel", "Israel"), ("IL - Ramat Gan", "Israel"), ("ירושלים", "Israel"), ("KELA Israel", "Israel"),
+    ("Center District", "Israel"), ("New York; Tel Aviv", "Israel"), ("United States - Remote", "United States"),
+    ("USA / IL", "United States"), ("U.S. West", "United States"), ("Dallas, TX", "United States"),
+    ("North Carolina, US", "United States"), ("Bay Area (US)", "United States"), ("Sunnyvale", "United States"),
+    ("London, UK", "United Kingdom"), ("Belfast, Northern Ireland", "United Kingdom"), ("Dublin", "Ireland"),
+    ("Brno, South Moravian, Czech Republic", "Czech Republic"), ("Seoul, South Korea", "South Korea"),
+    ("Bengaluru, Karnataka, India; Noida", "India"), ("São Paulo, Brazil", "Brazil"), ("Remote - Brazil", "Brazil"),
+    ("Canada; United States", "Canada"), ("Mexico City, Mexico", "Mexico"), ("New Mexico", "United States"),
+    ("Remote", ""), ("EMEA", ""), ("", ""),
+])
+def test_detect_country(location, country):
+    assert D.detect_country(location) == country
+
+
+def test_a_foreign_location_gets_no_israeli_region():
+    job = P.job_from_dict({"id": "x", "source": "lever", "company": "X", "title": "QA", "url": "",
+                           "location": "Amsterdam, North Holland, Netherlands"})
+    assert (job.country, job.city, job.region) == ("Netherlands", "", "")
+
+
+def test_country_facet_defaults_to_israel():
+    assert F.clean_facets(None)["country"] == ["Israel"] and "country" not in F.active_facets({})
+    abroad = P.finish(P.Job(id="ny", source="manual", company="", title="Dev", url="", location="New York"), NOW)
+    assert abroad.country == "United States"
+    assert not F.passes(abroad, F.clean_facets(None), set())
+    assert F.passes(abroad, F.clean_facets({"country": []}), set())
+    unstated = P.finish(P.Job(id="r", source="manual", company="", title="Dev", url="", location="Remote"), NOW)
+    assert F.passes(unstated, F.clean_facets(None), set())
+    assert not F.passes(unstated, F.clean_facets({"keep_unknown": False}), set())
 
 
 def test_facets_combine_or_within_and_across():
@@ -345,7 +384,7 @@ def test_facet_counts_ignore_their_own_facet():
     tags = F.tag_jobs(pool.values(), KEYWORDS)
     jobs = list(pool.values())
     counts = F.facet_counts(jobs, {"window": "all", "category": ["Software Development"], "level": ["senior"],
-                                   "keep_unknown": False}, tags)
+                                   "country": [], "keep_unknown": False}, tags)
     assert counts["level"] == {"junior": 2, "": 1}          # Software Development jobs, by level
     assert counts["category"]["DevOps & Infrastructure"] == 1   # the senior jobs, by category
     assert counts["skills"] == {}                            # no senior software job

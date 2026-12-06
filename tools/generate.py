@@ -54,16 +54,18 @@ def _near_duplicate(words: set[str], seen: list[set[str]], threshold: float = 0.
     return any(len(words & s) / max(1, min(len(words), len(s))) >= threshold for s in seen)
 
 
-def _pick(cands, wanted, limit, minimum) -> list[dict]:
+def _pick(cands, wanted, limit, minimum, seen: list[set[str]] | None = None) -> list[dict]:
     """Best bullets: keyword overlap first (resume sentences win ties), then fill up to `minimum` with the rest.
 
     A fact is skipped when an already-picked sentence expresses it, one bullet is kept per claim group, and
-    paraphrases of a picked bullet (by word overlap) are skipped.
+    paraphrases of a picked bullet (by word overlap) are skipped. `seen` holds the words of bullets already placed
+    elsewhere in the resume, so a sentence is not repeated under a second entry; picked bullets are added to it.
     """
     for c in cands:
         c["matched"] = sorted(c["keywords"] & wanted)
     ranked = sorted(cands, key=lambda c: (-len(c["matched"]), c["source"].startswith("fact:"), -c["uses"], c["order"]))
-    picked, claims, facts, seen = [], set(), set(), []
+    picked, claims, facts = [], set(), set()
+    seen = [] if seen is None else seen
     for c in ranked:
         if len(picked) >= limit or (not c["matched"] and len(picked) >= minimum):
             break
@@ -88,11 +90,54 @@ def _best_part(rows, sections, wanted, statuses):
     return best[1] if best else None
 
 
-def _skills(profile, wanted, per_category) -> list[str]:
+_TITLE_WORD = re.compile(r"[a-z0-9#+]+")
+_TITLE_SPELLINGS = (("full-stack", "fullstack"), ("full stack", "fullstack"), ("back-end", "backend"),
+                    ("back end", "backend"), ("front-end", "frontend"), ("front end", "frontend"))
+_TITLE_SKIP = {"junior", "jr", "senior", "sr", "entry", "level", "graduate", "associate", "student", "intern",
+               "lead", "staff", "principal", "expert", "and", "of", "the", "for", "in", "with", "a"}
+_ROLE_WORDS = {"engineer", "developer"}  # shared by nearly every title: they rank, but do not make a title fit
+
+
+def _title_words(text: str) -> set[str]:
+    text = text.casefold()
+    for old, new in _TITLE_SPELLINGS:
+        text = text.replace(old, new)
+    return set(_TITLE_WORD.findall(text)) - _TITLE_SKIP
+
+
+def _headline(rows, wanted, statuses, job_title: str):
+    """The title part closest to the job's title: most words shared, fewest others, then keywords and uses. None
+    when no title part fits it. Without a job title, the title part with the most posting keywords."""
+    if not job_title:
+        return _best_part(rows, {"title"}, wanted, statuses)
+    target, best = _title_words(job_title), None
+    for r in rows:
+        if r["section"] == "title" and r["lang"] == "en" and r["status"] in statuses:
+            words = _title_words(r["text"])
+            shared = target & words
+            key = (len(shared), -len(words - shared), len(wanted.intersection(r["keywords"])), r["uses"])
+            if shared - _ROLE_WORDS and (best is None or key > best[0]):
+                best = (key, r)
+    return best[1] if best else None
+
+
+def backed_keywords(profile: dict | None, rows: list[dict], statuses=frozenset({"verified"})) -> set[str]:
+    """What the resume can back up: evidenced profile skills plus keywords of parts in the allowed statuses."""
+    mine = {s["name"] for s in (profile or {}).get("skillInventory", []) if s.get("tier") == "evidenced"}
+    mine |= {k for r in rows if r.get("status") in statuses for k in r.get("keywords", [])}
+    return mine
+
+
+def _skills(profile, wanted, per_category, extra: dict[str, str] | None = None) -> list[str]:
+    """Skill lines by category: evidenced skills, the wanted ones first. `extra` ({keyword: category}) adds
+    keywords the posting wants that other parts back up but no evidenced skill names."""
     groups: dict[str, list[dict]] = {}
     for s in profile.get("skillInventory", []):
         if s.get("tier") == "evidenced":
             groups.setdefault(s["category"], []).append(s)
+    for name, cat in (extra or {}).items():
+        if not any(s["name"] == name for s in groups.get(cat, [])):
+            groups.setdefault(cat, []).append({"name": name, "category": cat})
     lines = []
     for cat in sorted(groups, key=lambda c: CATEGORIES.index(c) if c in CATEGORIES else len(CATEGORIES)):
         items = sorted(groups[cat], key=lambda s: (s["name"] not in wanted, -s.get("resumeCount", 0), s["name"]))
@@ -104,12 +149,14 @@ def _skills(profile, wanted, per_category) -> list[str]:
 
 def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, statuses=frozenset({"verified"}),
                     max_bullets: int = 5, min_bullets: int = 3, max_projects: int = 3,
-                    skills_per_category: int = 8) -> dict:
+                    skills_per_category: int = 8, job_title: str = "") -> dict:
+    """`job_title` (the posting's title) counts toward the wanted keywords and picks the resume's headline."""
     statuses = set(statuses)
-    wanted = set(tag_keywords(posting, keywords))
+    wanted = set(tag_keywords(f"{job_title}\n{posting}", keywords))
     basics = profile.get("basics", {})
+    seen: list[set[str]] = []  # every bullet placed so far, so none repeats under another entry
 
-    title_part = _best_part(rows, {"title"}, wanted, statuses)
+    title_part = _headline(rows, wanted, statuses, job_title)
     summary_part = _best_part(rows, SUMMARY_SECTIONS, wanted, statuses)
     if summary_part:
         summary = {"text": summary_part["text"], "source": f"part:{summary_part['part_id']}",
@@ -121,7 +168,8 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
     sections = []
     jobs = []
     for w in profile.get("work", []):
-        bullets = _pick(_candidates(w["id"], w.get("facts"), rows, keywords, statuses), wanted, max_bullets, min_bullets)
+        bullets = _pick(_candidates(w["id"], w.get("facts"), rows, keywords, statuses), wanted, max_bullets,
+                        min_bullets, seen)
         jobs.append({"title": f"{w['position']} — {w['name']}", "dates": _dates(w.get("startDate"), w.get("endDate")),
                      "lines": [], "bullets": _slotted(w["id"], bullets), "entity": w["id"]})
     if jobs:
@@ -132,15 +180,18 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
         cands = _candidates(p["id"], p.get("facts"), rows, keywords, statuses)
         relevance = len(wanted & set().union(*(c["keywords"] for c in cands),
                                              tag_keywords(f"{p['name']} {p.get('description', '')}", keywords)))
-        bullets = _pick(cands, wanted, max_bullets, 2)
-        sub = ", ".join(x for x in (p.get("type", ""), " / ".join(p.get("roles", []))) if x)
-        projects.append((relevance, i, {"title": p["name"], "dates": _dates(p.get("startDate"), p.get("endDate")),
-                                        "lines": [sub] if sub else [], "bullets": _slotted(p["id"], bullets),
-                                        "entity": p["id"]}))
+        projects.append((relevance, i, p, cands))
     if projects:
         relevant = [x for x in projects if x[0] > 0]
         chosen = sorted(relevant, key=lambda x: (-x[0], x[1])) if relevant else projects
-        sections.append({"heading": H_PROJECTS, "entries": [x[2] for x in chosen[:max_projects]]})
+        entries = []
+        for _, _, p, cands in chosen[:max_projects]:
+            sub = ", ".join(x for x in (p.get("type", ""), " / ".join(p.get("roles", []))) if x)
+            entries.append({"title": p["name"], "dates": _dates(p.get("startDate"), p.get("endDate")),
+                            "lines": [sub] if sub else [],
+                            "bullets": _slotted(p["id"], _pick(cands, wanted, max_bullets, 2, seen)),
+                            "entity": p["id"]})
+        sections.append({"heading": H_PROJECTS, "entries": entries})
 
     edu = []
     for e in profile.get("education", []):
@@ -163,25 +214,32 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
 
     mil = []
     for m in profile.get("military", []):
-        bullets = _pick(_candidates(m["id"], m.get("facts"), rows, keywords, statuses), wanted, 3, 2)
+        bullets = _pick(_candidates(m["id"], m.get("facts"), rows, keywords, statuses), wanted, 3, 2, seen)
         mil.append({"title": f"{m['position']} — {m['unit']}", "dates": _dates(m.get("startDate"), m.get("endDate")),
                     "lines": [], "bullets": _slotted(m["id"], bullets), "entity": m["id"]})
     if mil:
         sections.append({"heading": H_MILITARY, "entries": mil})
 
-    skill_lines = _skills(profile, wanted, skills_per_category)
-    langs = profile.get("languages", [])
-    if langs:
-        skill_lines.append("Languages: " + ", ".join(f"{x['language']} ({x['fluency']})" for x in langs))
-    if skill_lines:
-        sections.append({"heading": H_SKILLS, "entries": [{"title": "", "dates": "", "lines": skill_lines, "bullets": []}]})
+    def skills(extra: dict[str, str] | None = None) -> list[dict]:
+        lines = _skills(profile, wanted, skills_per_category, extra)
+        langs = profile.get("languages", [])
+        if langs:
+            lines.append("Languages: " + ", ".join(f"{x['language']} ({x['fluency']})" for x in langs))
+        return [{"heading": H_SKILLS, "entries": [{"title": "", "dates": "", "lines": lines, "bullets": []}]}] if lines else []
 
     location = basics.get("location", {}).get("city", "")
     contact = [x for x in (basics.get("phone", ""), basics.get("email", ""), location) if x]
     contact += [p["url"] for p in basics.get("profiles", []) if p.get("network") in ("LinkedIn", "GitHub")]
     resume = {"name": basics.get("name", ""), "contact": contact,
               "title": title_part["text"] if title_part else basics.get("label", ""),
-              "summary": summary, "sections": sections, "wanted": sorted(wanted)}
+              "summary": summary, "sections": sections + skills(), "wanted": sorted(wanted)}
+    rescore(resume, keywords)
+    # Wanted keywords the parts back up but the picked text doesn't show (soft skills, domains): list them as skills.
+    extra = set(resume["gaps"]) & backed_keywords(profile, rows, statuses)
+    if not extra:
+        return resume
+    category = {k.name: k.category for k in keywords}
+    resume["sections"] = sections + skills({name: category[name] for name in sorted(extra)})
     return rescore(resume, keywords)
 
 

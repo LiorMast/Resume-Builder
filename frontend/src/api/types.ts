@@ -252,6 +252,7 @@ export interface FeedJob {
   category: string
   city: string
   region: string
+  country: string
   also_at: { source: string; url: string; id: string }[]
   is_new: boolean
 }
@@ -272,7 +273,7 @@ export interface FeedResult {
 }
 
 /** Facets with a list of choices (within one, choices are alternatives; across them, all must hold). */
-export type ListFacet = 'category' | 'level' | 'region' | 'city' | 'job_type' | 'work_model' | 'skills' | 'source' | 'language'
+export type ListFacet = 'category' | 'level' | 'country' | 'region' | 'city' | 'job_type' | 'work_model' | 'skills' | 'source' | 'language'
 
 export type Facets = Record<ListFacet, string[]> & {
   window: string
@@ -332,6 +333,7 @@ export interface FeedProfile {
   employment_type: string[]
   locations: string[]
   languages: string[]
+  min_years: number | null
   max_years: number | null
 }
 

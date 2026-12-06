@@ -17,9 +17,12 @@ import click
 
 from backend import store
 from backend.feed import data as feed_data
+from backend.evaluate import TECH_CATEGORIES, evaluate
 from backend.feed.boards import is_enabled
-from backend.feed.filters import WINDOWS, feed, my_keywords
+from backend.feed.filters import WINDOWS, feed
 from backend.feed.pool import job_from_dict
+from backend.resumes import options_for
+from tools.generate import backed_keywords
 from tools.keywords import INDEX_COLUMNS
 from tools.library import load_custom, write_part_dicts
 from tools.matching import load_parts
@@ -187,6 +190,29 @@ def register(app) -> None:
         for company, err in r["errors"].items():
             click.echo(f"  ! {company}: {err}")
 
+    @app.cli.command("evaluate-resumes")
+    @click.option("--category", "categories", multiple=True, help="A job category (repeatable; default: tech).")
+    @click.option("--top", default=12, show_default=True, help="How many keywords and headlines to list.")
+    def evaluate_cmd(categories: tuple[str, ...], top: int) -> None:
+        """Build a resume for every feed posting in the categories and report how well they fit."""
+        d = store.data()
+        if d.profile is None:
+            raise click.ClickException("There is no profile yet: run import-files first.")
+        wanted = set(categories or TECH_CATEGORIES)
+        jobs, _, _ = feed_data.load_pool()
+        r = evaluate([j for j in jobs.values() if j.category in wanted], d.profile, d.rows, d.keywords,
+                     options_for({}))
+        if not r["postings"]:
+            raise click.ClickException("No postings to test in those categories: fetch some with fetch-jobs.")
+        click.echo(f"{r['postings']} postings ({', '.join(sorted(wanted))}).")
+        click.echo(f"The resume shows a median {r['coverage']:.0%} of a posting's keywords; the profile backs "
+                   f"{r['backed']:.0%} (the feed score). Repeated bullets: {r['repeated']}.")
+        for label, counts in (("Headlines", r["headlines"]), ("Backed but not on the resume", r["lost"]),
+                              ("Wanted but not backed", r["unbacked"])):
+            click.echo(f"\n{label}:")
+            for name, n in counts.most_common(top):
+                click.echo(f"  {n:5}  {name}")
+
     @app.cli.command("list-jobs")
     @click.option("--top", default=20, show_default=True, help="How many to print.")
     @click.option("--window", type=click.Choice(list(WINDOWS)), help="Posted within (default: two_weeks).")
@@ -199,7 +225,7 @@ def register(app) -> None:
         facets = {**presets.get(preset or "", {}), **({"window": window} if window else {})}
         jobs, status, tags = feed_data.load_pool()
         d = store.data()
-        results = feed(jobs.values(), feed_data.profile(), d.keywords, my_keywords(d.profile, d.rows), status,
+        results = feed(jobs.values(), feed_data.profile(), d.keywords, backed_keywords(d.profile, d.rows), status,
                        facets, tags=tags)
         for job, sc in results[:top]:
             pct = f"{sc.percent:>3}%" if sc.percent is not None else "  ? "

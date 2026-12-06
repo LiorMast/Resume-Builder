@@ -68,7 +68,7 @@ export const FACET_ORDER: Partial<Record<string, string[]>> = {
   language: Object.keys(LANGUAGE_LABELS),
 }
 export const FACET_TITLES: Record<string, string> = {
-  category: 'Category', level: 'Level', region: 'Region', city: 'City', job_type: 'Job type', work_model: 'Work model',
+  category: 'Category', level: 'Level', country: 'Country', region: 'Region', city: 'City', job_type: 'Job type', work_model: 'Work model',
   skills: 'Skills', source: 'Source', language: 'Language',
 }
 /** Labels for a facet's values; values without one show as they are. */

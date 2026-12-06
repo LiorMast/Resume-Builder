@@ -78,6 +78,13 @@ describe('job feed facets', () => {
     expect(activeChips(f).map((c) => c.label)).toEqual(['Posted: Past week', 'Text: “python”', 'Junior / entry', 'Haifa', 'No experience asked'])
     expect(activeChips(DEFAULT_FACETS)).toEqual([])
   })
+  it('the default country shows no chip until the country choice changes', () => {
+    const abroad = { ...DEFAULT_FACETS, country: ['Israel', 'Germany'] }
+    const chips = activeChips(abroad)
+    expect(chips.map((c) => c.label)).toEqual(['Israel', 'Germany'])
+    expect(dropChip(abroad, chips[1]).country).toEqual(['Israel'])
+    expect(clearedFacets(abroad).country).toEqual(['Israel'])
+  })
   it('removing a chip drops only its value', () => {
     const [, , level, city] = activeChips(f)
     expect(dropChip(f, level).level).toEqual([])

@@ -40,6 +40,13 @@ def allowed_statuses(options: dict) -> set[str]:
     return {"verified", *options["allow"]}
 
 
+def generate(title: str, posting: str, profile: dict, rows: list[dict], keywords, options: dict) -> dict:
+    """A fresh resume for a posting, with the job's generation options."""
+    return generate_resume(posting, profile, rows, keywords, statuses=allowed_statuses(options),
+                           max_bullets=options["max_bullets"], max_projects=options["max_projects"],
+                           skills_per_category=options["per_cat"], job_title=title)
+
+
 def job_resume(job: dict) -> dict:
     """The resume shown for a job right now."""
     d = store.data()
@@ -47,12 +54,10 @@ def job_resume(job: dict) -> dict:
         raise NoProfile()
     if job.get("base_version_id"):
         version = store.get_version(job["base_version_id"])
-        resume = retarget(version["resume"], tag_keywords(job["posting"], d.keywords), d.keywords)
+        resume = retarget(version["resume"], tag_keywords(f"{job['title']}\n{job['posting']}", d.keywords),
+                          d.keywords)
     else:
-        o = options_for(job)
-        resume = generate_resume(job["posting"], d.profile, d.rows, d.keywords, statuses=allowed_statuses(o),
-                                 max_bullets=o["max_bullets"], max_projects=o["max_projects"],
-                                 skills_per_category=o["per_cat"])
+        resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options_for(job))
     return apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
 
 

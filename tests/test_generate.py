@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tests.fake_llm import FakeClient
 from tests.profile_fixture import mini_profile
-from tools.generate import generate_resume, to_docx, to_markdown
+from tools.generate import backed_keywords, generate_resume, to_docx, to_markdown
 from tools.keywords import load_keywords
 from tools.llm import JsonlCache, write_summary
 
@@ -178,3 +178,60 @@ def test_apply_changes_removes_whole_entries_and_skill_categories():
     every = [f"skills:{x.split(': ')[0]}" for x in skills]
     r = apply_changes(generate_resume("Linux admin", _profile(), ROWS, KWS), KWS, removed=every)
     assert "SKILLS" not in [s["heading"] for s in r["sections"]]
+
+
+# ---------------------------------------------------------------- tailoring to the feed's postings
+TITLE_ROWS = [_row("TTL-1", "Core Backend Engineer", section="title", entity="", kws=["Backend Development"]),
+              _row("TTL-2", "Forward Deployed Engineer – AI Agents", section="title", entity="",
+                   kws=["AI", "AI Agents", "Backend Development", "Linux"], uses=3)]
+
+
+def test_headline_follows_the_job_title():
+    posting = "Backend work with AI agents on Linux."
+    assert generate_resume(posting, _profile(), TITLE_ROWS, KWS)["title"] == "Forward Deployed Engineer – AI Agents"
+    r = generate_resume(posting, _profile(), TITLE_ROWS, KWS, job_title="Senior Backend Engineer")
+    assert r["title"] == "Core Backend Engineer"
+
+
+def test_headline_prefers_the_title_with_fewest_other_words():
+    rows = TITLE_ROWS + [_row("TTL-3", "Backend Engineer | B.Sc. Computer Science – GPA 95", section="title",
+                              entity="", kws=["Backend Development", "Linux"], uses=5)]
+    r = generate_resume("Backend on Linux.", _profile(), rows, KWS, job_title="Backend Engineer")
+    assert r["title"] == "Core Backend Engineer"
+
+
+def test_headline_falls_back_to_the_label_when_no_title_fits():
+    r = generate_resume("Backend work with AI agents.", _profile(), TITLE_ROWS, KWS, job_title="Data Scientist")
+    assert r["title"] == "Support Engineer"
+
+
+def test_job_title_keywords_count_as_wanted():
+    r = generate_resume("Answer tickets.", _profile(), ROWS, KWS, job_title="Linux Support Engineer")
+    assert "Linux" in r["wanted"]
+
+
+def test_a_bullet_is_not_repeated_under_a_second_entry():
+    p = _profile()
+    p["work"].append({"id": "ta", "name": "Ruppin", "position": "Teaching Assistant", "startDate": "2024", "facts": []})
+    text = "Graded student assignments on SQL queries."
+    rows = [_row("EXB-a", text, entity="dell", kws=["SQL"]), _row("EXB-b", text, entity="ta", kws=["SQL"])]
+    r = generate_resume("SQL", p, rows, KWS)
+    texts = [b["text"] for e in r["sections"][0]["entries"] for b in e["bullets"]]
+    assert texts.count(text) == 1
+
+
+def test_wanted_skills_backed_by_verified_parts_are_listed():
+    rows = ROWS + [_row("SKL-1", "Ownership | Communication skills", section="skills_line", entity="",
+                        kws=["Ownership", "Communication Skills"]),
+                   _row("SKL-2", "Teamwork", section="skills_line", entity="", status="unconfirmed", kws=["Motivation"])]
+    r = generate_resume("Linux. A strong sense of ownership; highly motivated.", _profile(), rows, KWS)
+    md = to_markdown(r)
+    assert "Soft Skills: Ownership" in md and "Communication" not in md   # only what the posting asks for
+    assert "Ownership" in r["matched"] and "Motivation" in r["gaps"]       # an unconfirmed part backs nothing
+    assert "Soft Skills" not in to_markdown(generate_resume("Linux", _profile(), rows, KWS))
+
+
+def test_backed_keywords_follow_the_allowed_statuses():
+    rows = [_row("A", "x", kws=["SQL"]), _row("B", "y", status="unreviewed", kws=["Go"])]
+    assert backed_keywords(_profile(), rows) == {"Documentation", "Linux", "SQL"}
+    assert "Go" in backed_keywords(_profile(), rows, {"verified", "unreviewed"})

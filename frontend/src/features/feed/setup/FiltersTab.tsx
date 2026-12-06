@@ -3,8 +3,8 @@ import { useState } from 'react'
 import type { FeedProfile } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { YearsRange } from '@/components/YearsRange'
 import { fromLines, toLines } from '@/lib/feed'
 import { JOB_TYPE_LABELS, LANGUAGE_LABELS, LEVEL_LABELS, WORK_LABELS } from '@/lib/labels'
 import { useSaveProfile } from './useSaveProfile'
@@ -61,12 +61,14 @@ export function FiltersTab({ profile }: { profile: FeedProfile }) {
           </fieldset>
         ))}
       </div>
-      <label className="flex items-center gap-3 text-[13px]">
-        <span className="font-medium">Hide jobs asking for more than</span>
-        <Input type="number" min={0} max={25} className="bg-card h-8 w-20" value={draft.max_years ?? 0}
-          onChange={(e) => setDraft({ ...draft, max_years: Number(e.target.value) > 0 ? Math.round(Number(e.target.value)) : null })} />
-        <span className="text-muted-foreground">years (0 turns this off)</span>
-      </label>
+      <fieldset className="space-y-1.5 text-[13px]">
+        <legend className="mb-1 font-medium">Years of experience the job asks for</legend>
+        <div className="w-60">
+          <YearsRange from={draft.min_years} to={draft.max_years}
+            onChange={(lo, hi) => setDraft({ ...draft, min_years: lo || null, max_years: hi || null })} />
+        </div>
+        <span className="text-muted-foreground text-xs">Empty or 0 sets no bound. A job that doesn't say how many years it asks for always passes.</span>
+      </fieldset>
       <Button disabled={!dirty || save.isPending} onClick={() => save.mutate(toProfile(draft))}>
         {save.isPending ? <Loader2 className="animate-spin" /> : <Save />}Save filters
       </Button>

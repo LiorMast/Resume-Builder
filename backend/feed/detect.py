@@ -41,6 +41,9 @@ _SENIORITY_RX = [  # checked in this order against the title
                  r"ארכיטקט(?:/ית)?")),
     ("senior", _rx(r"senior", r"sr\.?", r"experienced", r"בכיר(?:/ה|ה)?", r"מנוסה")),
 ]
+# Level words: a role's titles match without them, since the level is a filter of its own.
+LEVEL_WORDS_RX = re.compile("|".join(rx.pattern for level, rx in _SENIORITY_RX
+                                     if level in ("student", "junior", "senior")), re.I)
 _REMOTE_RX = _rx(r"remote", r"fully remote", r"work from home", r"wfh", r"מהבית", r"עבודה מרחוק", r"מרחוק")
 _HYBRID_RX = _rx(r"hybrid", r"היברידי(?:ת)?", r"משולב(?:ת)?")
 _ONSITE_RX = _rx(r"on[- ]?site", r"in[- ]office", r"מהמשרד")
@@ -51,8 +54,8 @@ _EMPLOYMENT_RX = [
     ("temporary", _rx(r"temporary", r"temp", r"זמני(?:ת)?", r"פרויקטלי(?:ת)?")),
     ("full_time", _rx(r"full[- ]time", r"משרה מלאה")),
 ]
-_YEARS_RX = re.compile(
-    r"(\d{1,2})\s*(?:\+|-\s*\d{1,2})?\s*(?:\+\s*)?(?:years?|yrs?)\b"
+_YEARS_RX = re.compile(  # "3+ years", "3-5 yrs", "8 to 12 years" (the lower bound); not "21 years old"
+    r"(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s*\d{1,2})?\s*(?:\+\s*)?(?:years?|yrs?)\b(?!\s+old)"
     r"|(\d{1,2})\s*\+?\s*שנ(?:ות|ים)(?:\s+ניסיון)?", re.I)
 
 
@@ -92,11 +95,14 @@ _YEARS_HE_WORDS = [(re.compile(r"(?<![֐-׿])[ו]?שנתיים(?![֐-׿])"), 2),
                    (re.compile(r"ניסיון של שנה(?![֐-׿])|(?<![֐-׿])שנת ניסיון"), 1)]
 
 
+MAX_YEARS = 20  # no posting asks for more; larger numbers are company age ("builds on 25 years of experience")
+
+
 def detect_min_years(text: str) -> int | None:
     """The smallest 'N years' requirement the posting names (None when it names none)."""
     found = [int(a or b) for a, b in _YEARS_RX.findall(text)]
     found += [n for rx, n in _YEARS_HE_WORDS if rx.search(text)]
-    found = [n for n in found if 0 < n <= 25]
+    found = [n for n in found if 0 < n <= MAX_YEARS]
     return min(found) if found else None
 
 
@@ -253,6 +259,88 @@ def find_regions(text: str) -> list[str]:
     norm = _norm_place_text(text)
     hits = [(m.start(), region) for region, rx in _REGION_RX.items() if (m := rx.search(norm))]
     return [region for _, region in sorted(hits)]
+
+
+# ---------------------------------------------------------------- country (from the location)
+_US_STATES = ("alabama, alaska, arizona, arkansas, california, colorado, connecticut, delaware, florida, georgia, "
+              "hawaii, idaho, illinois, indiana, iowa, kansas, kentucky, louisiana, maine, maryland, massachusetts, "
+              "michigan, minnesota, mississippi, missouri, montana, nebraska, nevada, new hampshire, new jersey, "
+              "new mexico, new york, north carolina, north dakota, ohio, oklahoma, oregon, pennsylvania, "
+              "rhode island, south carolina, south dakota, tennessee, texas, utah, vermont, virginia, washington, "
+              "west virginia, wisconsin, wyoming").split(", ")
+# country -> its names and the places postings name it by (cities, states, regions). The first one named wins.
+COUNTRIES = {
+    "Israel": ["israel", "ישראל"],
+    "United States": ["united states", "usa", "us", "u.s", "u.s.", "nyc", "north america", "bay area", "west coast",
+                      "east coast", "pacific northwest", "midwest", "mid west", "mid atlantic", "mid south",
+                      "new england", "ohio valley", "heartland", "carolinas", "tola", "new york city", "san francisco",
+                      "boston", "austin", "chicago", "atlanta", "seattle", "dallas", "houston", "sunnyvale",
+                      "salt lake city", "palo alto", "mountain view", "san jose", "los angeles", "denver", "hoboken",
+                      "philadelphia", "phoenix", "miami", "tampa", "orlando", "st louis", "st. louis", "sioux falls",
+                      "pittsburgh", "cincinnati", "columbus", "minneapolis", "milwaukee", "portland", "new orleans",
+                      "raleigh", "charlotte", "fort worth", *_US_STATES],
+    "Canada": ["canada", "toronto", "vancouver", "montreal", "montréal", "ontario", "quebec", "british columbia"],
+    "Mexico": ["mexico"],
+    "Brazil": ["brazil", "sao paulo", "são paulo", "florianopolis"],
+    "Argentina": ["argentina", "buenos aires"],
+    "Colombia": ["colombia", "bogota", "bogotá"],
+    "Costa Rica": ["costa rica"],
+    "United Kingdom": ["united kingdom", "united kindom", "uk", "england", "scotland", "wales", "northern ireland",
+                       "london", "belfast", "bristol", "southampton", "manchester", "dundee", "norwich", "edinburgh"],
+    "Ireland": ["ireland", "dublin"],
+    "France": ["france", "paris", "toulouse", "nantes", "lyon"],
+    "Germany": ["germany", "berlin", "munich", "münchen", "frankfurt", "hamburg", "düsseldorf", "dusseldorf",
+                "bexbach"],
+    "Netherlands": ["netherlands", "amsterdam", "alkmaar", "rotterdam"],
+    "Belgium": ["belgium", "brussels", "antwerp", "antwerpen"],
+    "Spain": ["spain", "madrid", "barcelona"],
+    "Portugal": ["portugal", "lisbon"],
+    "Italy": ["italy", "rome", "milan", "milano"],
+    "Switzerland": ["switzerland", "zurich", "zürich", "geneva"],
+    "Sweden": ["sweden", "stockholm"],
+    "Denmark": ["denmark", "copenhagen", "københavn"],
+    "Poland": ["poland", "warsaw", "krakow", "kraków"],
+    "Czech Republic": ["czech republic", "czechia", "prague", "brno"],
+    "Slovakia": ["slovakia", "bratislava"],
+    "Hungary": ["hungary", "budapest"],
+    "Romania": ["romania", "bucharest"],
+    "Bulgaria": ["bulgaria", "sofia"],
+    "Ukraine": ["ukraine", "kyiv", "kiev"],
+    "Moldova": ["moldova", "chisinau"],
+    "Cyprus": ["cyprus", "limassol", "nicosia"],
+    "Armenia": ["armenia", "yerevan"],
+    "United Arab Emirates": ["united arab emirates", "uae", "dubai", "abu dhabi"],
+    "Saudi Arabia": ["saudi arabia", "riyadh"],
+    "India": ["india", "pune", "gurugram", "gurgaon", "bangalore", "bengaluru", "mumbai", "delhi", "noida",
+              "hyderabad", "chennai"],
+    "Singapore": ["singapore"],
+    "Philippines": ["philippines", "manila"],
+    "Thailand": ["thailand", "bangkok"],
+    "China": ["china", "shanghai", "beijing", "shenzhen", "guangzhou", "ningbo"],
+    "Hong Kong": ["hong kong"],
+    "Taiwan": ["taiwan", "taipei"],
+    "Japan": ["japan", "tokyo"],
+    "South Korea": ["south korea", "korea", "seoul"],
+    "Australia": ["australia", "sydney", "melbourne", "brisbane", "perth", "adelaide"],
+    "New Zealand": ["new zealand", "auckland"],
+}
+_COUNTRY_RX = {country: _place_rx(sp) for country, sp in COUNTRIES.items()}
+_US_STATE_CODE = re.compile(r",\s*(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|"
+                            r"RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b")  # "Dallas, TX"
+
+
+def detect_country(location: str) -> str:
+    """The country a location is in ('' when it names none): Israel when it names an Israeli city, otherwise the
+    first country (or a city, state or region of one) it names; an Israeli region alone means Israel."""
+    if find_cities(location):
+        return "Israel"
+    norm = _norm_place_text(location)
+    hits = [(m.start(), country) for country, rx in _COUNTRY_RX.items() if (m := rx.search(norm))]
+    if _US_STATE_CODE.search(location):
+        hits.append((len(norm), "United States"))
+    if hits:
+        return min(hits)[1]
+    return "Israel" if find_regions(location) else ""
 
 
 def detect_place(location: str) -> tuple[str, str]:

@@ -67,6 +67,16 @@ The job feed can also be fetched and read from the command line (for a cron job,
 .venv/bin/flask --app backend list-jobs --top 10 --window week    # best matches; --preset NAME uses saved filters
 ```
 
+To test the resume builder on real postings, build a resume for every posting in the feed and see how well they fit:
+
+```bash
+.venv/bin/flask --app backend evaluate-resumes                   # tech postings; --category NAME (repeatable), --top N
+```
+
+It reports the median share of a posting's keywords the resume shows next to the share the profile backs (the feed
+score), the number of repeated bullets, which headlines were picked, and the keywords postings ask for that nothing
+backs. Use those as a list of what to learn or add to the profile.
+
 ### The app
 
 - **Jobs**: every job you're tailoring a resume for. Add one by pasting its link (LinkedIn, AllJobs, Drushim or a
@@ -74,7 +84,9 @@ The job feed can also be fetched and read from the command line (for a cron job,
   nothing is sent to an LLM), then fill in whatever it wasn't sure about. A link or posting you already have is
   spotted, and a second link can be attached to the same job.
 - **A job** shows how many of the posting's keywords its resume covers (hover a keyword to see it highlighted on the
-  page; click a missing one to find library sentences that would cover it) and the resume itself. Click any sentence
+  page; click a missing one to find library sentences that would cover it) and the resume itself. Its headline is the
+  saved title closest to the job's title (or the profile's label), no sentence appears twice, and keywords the
+  posting asks for that your parts back up but no picked sentence shows are listed under SKILLS. Click any sentence
   to edit it: change the text, take an alternative from the library, or have the AI write three rewrites from the
   verified facts of that entry (the posting and contact details are never sent). Apply it to this resume only, save
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
@@ -83,14 +95,16 @@ The job feed can also be fetched and read from the command line (for a cron job,
 - **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever,
   Ashby, Comeet; no scraping of LinkedIn or job sites). Postings found on several boards are shown once, and jobs no
   board lists for 60 days are dropped (saved ones are kept). The feed hides titles that match none of your roles and
-  jobs your search profile rules out; the filter panel narrows it further by category, level, region and city, job
-  type, work model, skills, years asked and language, each choice showing how many jobs it would leave. The search
+  jobs your search profile rules out; the filter panel narrows it further by category, level, country (Israel by
+  default, read from the posting's location), region and city, job type, work model, skills, years asked and
+  language, each choice showing how many jobs it would leave. The search
   assistant turns a sentence ("junior python in Tel Aviv, no experience", or the same in Hebrew) into those filters,
   and a filter set can be saved by name. Each job is scored by the share of its dictionary keywords your resume backs
   up. Save it, remove it, or press Tailor resume to add it to Jobs with the posting filled in. A posting from
   anywhere else can be added by hand.
-- **Job search setup**: the roles you're looking for (with suggested titles in English and Hebrew), what to rule out
-  (levels, work models, job types, years asked, languages), and the companies to follow with their board names.
+- **Job search setup**: the roles you're looking for (with suggested titles in English and Hebrew; level words such as
+  "Junior" are ignored when matching titles, since the level is a filter of its own), what to rule out (levels, work
+  models, job types, a from–to range of years asked, languages), and the companies to follow with their board names.
   Until you save your own list, the feed follows about 90 companies hiring in Israel whose boards are public
   (`backend/feed/companies.json`).
   Keyword tags are found when postings are saved, so after a change to the keyword dictionary the scores catch up at
