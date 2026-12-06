@@ -21,3 +21,7 @@ export function withPreview(resume: Resume, items: PreviewItem[]): Resume {
     })),
   }
 }
+
+/** Whether the resume still has this slot (the summary or a bullet). */
+export const hasSlot = (resume: Resume, slot: string) =>
+  resume.summary.slot === slot || resume.sections.some((s) => s.entries.some((e) => e.bullets.some((b) => b.slot === slot)))

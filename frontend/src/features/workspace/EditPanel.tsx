@@ -7,7 +7,7 @@ import type { Candidate, JobView, SlotDetail } from '@/api/types'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import type { Preview } from '@/lib/resume'
+import { hasSlot, type Preview } from '@/lib/resume'
 import { EditAiTab } from './EditAiTab'
 import { EditAlternativesTab } from './EditAlternativesTab'
 import { EditSaveBar, type SaveTo } from './EditSaveBar'
@@ -61,7 +61,8 @@ export function EditPanel({ view, slot, onDone, onClose, onPreview }: Props) {
   }, [origin, label, text, save, verified]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPreview(null), [onPreview])
 
-  const apply = () => change.mutate(put, { onSuccess: onDone })
+  // Replacing a library sentence moves the bullet to a new slot: close the editor on the old one.
+  const apply = () => change.mutate(put, { onSuccess: (v) => { onDone(); if (!hasSlot(v.resume, slot)) onClose() } })
   const revert = () => change.mutate(() => api<JobView>(slotPath(jobId, slot), { method: 'DELETE' }), { onSuccess: onDone })
 
   return (

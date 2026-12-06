@@ -272,8 +272,23 @@ def save_slot(job_id: int, slot: str):
         except (ValueError, store.StaleProfile) as e:
             raise ApiError(409, f"Could not change the profile: {e}") from None
         record.update(source=f"fact:{fact['id']}", status=fact["status"])
-    store.update_job(job_id, edits={**job["edits"], slot: record})
+    if save == "replace" and kind == "part" and s["kind"] == "bullet" and not s["item"].get("added"):
+        _follow_replacement(job, slot, s["entity"], record)
+    else:
+        store.update_job(job_id, edits={**job["edits"], slot: record})
     return _view(job_id)
+
+
+def _follow_replacement(job: dict, slot: str, entity: str, record: dict) -> None:
+    """A generated bullet's slot names its library part, so once that part is replaced the slot is gone and an edit
+    there would go stale. Drop the edit, and pin the new part to the entry unless the generator picks it anyway."""
+    edits = {k: v for k, v in job["edits"].items() if k != slot}
+    added = job["added"]
+    new_slot = slot_id(entity, record["source"])
+    if all(x["slot"] != new_slot for x in resume_slots(job_resume({**job, "edits": edits}))):
+        added = [*added, {"entity": entity, "label": record["label"], "text": record["text"],
+                          "source": record["source"], "status": record["status"]}]
+    store.update_job(job["id"], edits=edits, added=added)
 
 
 @bp.post("/jobs/<int:job_id>/edits")

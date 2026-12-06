@@ -136,6 +136,34 @@ def test_save_to_library_and_replace_original(client):
     assert same.status_code == 400  # replacing the original with its own text changes nothing
 
 
+def test_replacing_a_library_sentence_keeps_the_bullet(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = next(b for b in _bullets(view) if b["source"] == "part:EXB-dell-1")
+    text = "Kept a dozen print servers patched."  # no posting keywords: the generator would not pick it
+    r = client.put(f"/api/jobs/{jid}/slots/{first['slot']}", json={"text": text, "save": "replace", "verified": False})
+    assert r.status_code == 200, r.json
+    [new] = [b for b in _bullets(r.json) if b["text"] == text]
+    assert new["source"].startswith("part:") and new["source"] != first["source"]
+    assert first["source"] not in {b["source"] for b in _bullets(r.json)}
+    assert client.get("/api/parts/EXB-dell-1").status_code == 404
+    assert r.json["stale_edits"] == []
+
+    r = client.post(f"/api/jobs/{jid}/slots/{new['slot']}/remove", json={})
+    assert text not in {b["text"] for b in _bullets(r.json)}
+
+
+def test_replacing_with_a_sentence_the_generator_picks_shows_it_once(client):
+    view = _job(client)
+    jid = view["job"]["id"]
+    first = next(b for b in _bullets(view) if b["source"] == "part:EXB-dell-1")
+    text = "Patched Linux servers with Python and SQL scripts."
+    r = client.put(f"/api/jobs/{jid}/slots/{first['slot']}", json={"text": text, "save": "replace"})
+    assert r.status_code == 200, r.json
+    assert [b["text"] for b in _bullets(r.json)].count(text) == 1
+    assert r.json["job"]["added"] == [] and r.json["stale_edits"] == []
+
+
 def test_remove_and_add_bullets(client):
     view = _job(client)
     jid = view["job"]["id"]
