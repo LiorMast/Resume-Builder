@@ -71,6 +71,11 @@ def test_parse_jsonld_reads_graph_and_hebrew():
     assert parse_jsonld(PLAIN) is None
 
 
+def test_parse_jsonld_unescapes_title():
+    page = JSONLD.replace("מפתח/ת Backend", "Backend &#8211; Team 7")
+    assert parse_jsonld(page)["title"] == "Backend – Team 7"
+
+
 def test_parse_page_falls_back_to_meta_and_main():
     got = parse_page(PLAIN)
     assert got["title"] == "QA Engineer | Wix Careers" and got["company"] == "Wix"

@@ -5,6 +5,7 @@ own text), guess_fields (for pasted text), ocr_image, find_duplicates. Nothing h
 """
 from __future__ import annotations
 
+import html as html_lib
 import io
 import ipaddress
 import json
@@ -165,7 +166,7 @@ def parse_jsonld(html: str) -> dict | None:
             continue
         for jp in _job_postings(data):
             org = jp.get("hiringOrganization")
-            return {"title": str(jp.get("title") or ""),
+            return {"title": html_lib.unescape(str(jp.get("title") or "")).strip(),
                     "company": str(org.get("name", "") if isinstance(org, dict) else org or ""),
                     "location": _location(jp.get("jobLocation")),
                     "text": html_to_text(str(jp.get("description") or "")), "posted": str(jp.get("datePosted") or "")}

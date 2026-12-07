@@ -25,16 +25,20 @@ def iso(dt: datetime | None) -> str:
 
 
 def parse_time(value) -> datetime | None:
-    """ISO strings (with or without zone, with a trailing Z) or epoch milliseconds/seconds."""
+    """ISO strings (with or without zone, with a trailing Z; else their leading date) or epoch milliseconds/seconds."""
     if value in (None, ""):
         return None
     if isinstance(value, (int, float)):
         secs = value / 1000 if value > 1e11 else value
         return datetime.fromtimestamp(secs, UTC)
     text = str(value).strip().replace("Z", "+00:00")
-    try:
-        dt = datetime.fromisoformat(text)
-    except ValueError:
+    for candidate in (text, text[:10]):  # the leading date of e.g. "2026-11-24IST09:39"
+        try:
+            dt = datetime.fromisoformat(candidate)
+            break
+        except ValueError:
+            continue
+    else:
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 

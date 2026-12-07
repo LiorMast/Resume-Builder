@@ -628,3 +628,9 @@ def test_suggest_titles():
     assert "SDET" in F.suggest_titles("Junior QA Automation Engineer")
     assert "מפתח פולסטאק" in F.suggest_titles("Junior Full-Stack Developer")
     assert F.suggest_titles("Astronaut") == ["Astronaut"]
+
+
+def test_parse_time_falls_back_to_leading_date():
+    assert P.parse_time("2026-11-24IST09:39") == datetime(2026, 11, 24, tzinfo=timezone.utc)
+    assert P.parse_time("2026-13-45 nonsense") is None
+    assert P.parse_time("soon") is None
