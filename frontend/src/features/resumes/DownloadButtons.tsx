@@ -22,13 +22,15 @@ async function saveFile(href: string) {
 interface Props {
   /** An API path that answers with a file (`?format=` is added). */
   path: string
+  /** More of the query string, as `qs` makes it ("?a=1&b=2" or ""). */
+  query?: string
   size?: 'sm' | 'default'
   /** Runs before the download (e.g. saving what is previewed); the download is skipped if it fails. */
   beforeDownload?: () => Promise<unknown>
 }
 
 /** .docx, .pdf and .md downloads. */
-export function DownloadButtons({ path, size = 'sm', beforeDownload }: Props) {
+export function DownloadButtons({ path, query = '', size = 'sm', beforeDownload }: Props) {
   const qc = useQueryClient()
   // Downloading the current resume also saves it as a version.
   const refresh = () => { qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) }
@@ -40,7 +42,7 @@ export function DownloadButtons({ path, size = 'sm', beforeDownload }: Props) {
   return (
     <div className="flex gap-1.5">
       {FORMATS.map((f, i) => {
-        const href = `/api${path}?format=${f}`
+        const href = `/api${path}${query || '?'}${query ? '&' : ''}format=${f}`
         return (
           <Button key={f} asChild size={size} variant={i ? 'outline' : 'default'} className={i ? 'bg-card' : undefined}>
             <a href={href} download onClick={click(href)}>{!i && <Download />}.{f}</a>

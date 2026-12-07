@@ -11,8 +11,10 @@ import { toast } from 'sonner'
 import { OPTION_NUMBERS, type OptionNumber } from '@/lib/labels'
 
 
-const GENERATION = OPTION_NUMBERS.filter((n) => n.key !== 'page_goal')
-const PAGE_GOAL = OPTION_NUMBERS.find((n) => n.key === 'page_goal')!
+// Lengths apply to any resume, a saved version's too; the rest shape how it is generated.
+const isLength = (n: OptionNumber) => n.key === 'page_goal' || n.key === 'shorten_over'
+const GENERATION = OPTION_NUMBERS.filter((n) => !isLength(n))
+const LENGTHS = OPTION_NUMBERS.filter(isLength)
 
 /** A number saved when the field loses focus. */
 function NumberField({ field, value, onSave }: { field: OptionNumber; value: number; onSave: (v: number) => void }) {
@@ -55,8 +57,7 @@ export function OptionsPopover({ view }: { view: JobView }) {
           </div>
           {GENERATION.map((n) => <NumberField key={n.key} field={n} value={o[n.key]} onSave={(v) => set({ [n.key]: v })} />)}
         </fieldset>
-        {/* The goal applies to any resume, a saved version's too. */}
-        <NumberField field={PAGE_GOAL} value={o.page_goal} onSave={(v) => set({ page_goal: v })} />
+        {LENGTHS.map((n) => <NumberField key={n.key} field={n} value={o[n.key]} onSave={(v) => set({ [n.key]: v })} />)}
         <Button variant="outline" size="sm" className="w-full" onClick={() => saveDefaults.mutate()}>Make these my defaults</Button>
       </PopoverContent>
     </Popover>

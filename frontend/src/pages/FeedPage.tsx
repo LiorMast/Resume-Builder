@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Loader2, RefreshCw, Settings2, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import { keys, toastError, useFeedSearch } from '@/api/hooks'
-import type { FeedRefresh, FeedShow, FeedSort } from '@/api/types'
+import { keys, toastError, useFeedFetch, useFeedSearch } from '@/api/hooks'
+import type { FeedFetchStatus, FeedShow, FeedSort } from '@/api/types'
 import { ChoiceSelect } from '@/components/ChoiceSelect'
 import { EmptyState } from '@/components/EmptyState'
 import { SearchInput } from '@/components/FilterBar'
@@ -24,20 +24,52 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 function FetchButton({ disabled }: { disabled: boolean }) {
   const qc = useQueryClient()
-  const fetchNow = useMutation({
-    mutationFn: () => api<FeedRefresh>('/feed/fetch', { json: {} }),
-    onSuccess: (r) => {
-      toast.success(`${plural(r.fetched, 'open job')} fetched: ${r.added} new, ${r.updated} updated`,
-        { description: r.pruned ? `${plural(r.pruned, 'closed job')} removed. ${r.total.toLocaleString()} in the pool.` : undefined })
-      qc.invalidateQueries({ queryKey: keys.feed })
-    },
+  const { data: status } = useFeedFetch()
+  const start = useMutation({
+    mutationFn: () => api<FeedFetchStatus>('/feed/fetch', { json: {} }),
+    onSuccess: (s) => qc.setQueryData(keys.feedFetch, s),
     onError: toastError,
   })
+  const running = !!status?.running || start.isPending
+
+  // When a fetch this page watched finishes, say what it brought and show the new jobs.
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (!status) return
+    if (wasRunning.current && !status.running) {
+      const r = status.result
+      if (r) {
+        toast.success(`${plural(r.fetched, 'open job')} fetched: ${r.added} new, ${r.updated} updated`,
+          { description: r.pruned ? `${plural(r.pruned, 'closed job')} removed. ${r.total.toLocaleString()} in the pool.` : undefined })
+      } else toast.error(status.error || 'Fetching failed.')
+      qc.invalidateQueries({ queryKey: keys.feed })
+    }
+    wasRunning.current = status.running
+  }, [status, qc])
+
   return (
-    <Button disabled={disabled || fetchNow.isPending} onClick={() => fetchNow.mutate()}
+    <Button disabled={disabled || running} onClick={() => start.mutate()}
       title={disabled ? 'Add companies on the Job search setup page first.' : undefined}>
-      {fetchNow.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}{fetchNow.isPending ? 'Fetching…' : 'Fetch now'}
+      {running ? <Loader2 className="animate-spin" /> : <RefreshCw />}{running ? 'Fetching…' : 'Fetch now'}
     </Button>
+  )
+}
+
+/** While a fetch runs: how far it got, and the companies being read right now. */
+function FetchProgress() {
+  const { data: s } = useFeedFetch()
+  if (!s?.running) return null
+  const pct = s.total ? Math.round((100 * s.done) / s.total) : 0
+  return (
+    <div className="mb-4 space-y-1.5">
+      <div role="progressbar" aria-label="Fetching jobs" aria-valuenow={pct} className="bg-muted h-1.5 overflow-hidden rounded-full">
+        <div className="bg-primary h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="text-muted-foreground text-[13px]">
+        {s.total ? `${s.done} of ${plural(s.total, 'company', 'companies')}` : 'Starting'}
+        {s.current.length > 0 && <> · reading <span className="text-foreground" dir="auto">{s.current.join(', ')}</span></>}
+      </p>
+    </div>
   )
 }
 
@@ -71,6 +103,7 @@ export function FeedPage() {
           {answer.fetched_at ? `last fetched ${dateTime(answer.fetched_at)}` : 'never fetched'}
         </p>
       )}
+      <FetchProgress />
       {errors.length > 0 && (
         <Collapsible className="bg-warn/10 mb-4 rounded-md px-3 py-2 text-[13px]">
           <CollapsibleTrigger className="flex items-center gap-2 font-medium"><TriangleAlert className="text-warn size-4" />

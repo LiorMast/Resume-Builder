@@ -55,6 +55,8 @@ export interface Options {
   max_cats: number
   /** Target length in pages, in tenths (e.g. 1.5). Only reported, never enforced. */
   page_goal: number
+  /** Past this many pages, linked short versions replace their sentences from the bottom up until it fits. */
+  shorten_over: number
 }
 
 export interface Edit {
@@ -87,6 +89,8 @@ export interface Job extends Omit<JobSummary, 'n_versions'> {
   edits: Record<string, Edit>
   added: unknown[]
   removed: string[]
+  /** Short versions linked to their sentence, by slot: what it read when shortened, and the short text. */
+  shorts: Record<string, { before: string; text: string }>
   base_version_id: number | null
 }
 
@@ -110,6 +114,8 @@ export interface JobView {
   /** Whole entries and skill categories removed from this resume, to restore. */
   hidden: { key: string; label: string }[]
   keywords: IndexRow[]
+  /** The short versions still linked to their sentence, in resume order (the fitter uses them from the last up). */
+  shorts: { slot: string; label: string; text: string }[]
 }
 
 export interface ShortenItem {
@@ -312,6 +318,17 @@ export interface FeedRefresh {
   pruned: number
   total: number
   errors: Record<string, string>
+}
+
+/** The background fetch: how many companies are done, and the last run's summary or error. */
+export interface FeedFetchStatus {
+  running: boolean
+  done: number
+  total: number
+  /** The companies being read right now, in list order. */
+  current: string[]
+  result: FeedRefresh | null
+  error: string
 }
 
 export interface ParsedQuery {

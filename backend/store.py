@@ -237,7 +237,7 @@ def llm_cache_items() -> list[tuple[str, object]]:
 
 # ---------------------------------------------------------------- jobs and links
 JOB_FIELDS = ("title", "company", "location", "posting", "notes", "contacts", "options", "edits", "added",
-              "removed", "base_version_id", "sent_version_id", "sent_at", "coverage")
+              "removed", "shorts", "base_version_id", "sent_version_id", "sent_at", "coverage")
 
 
 class LinkTaken(Exception):

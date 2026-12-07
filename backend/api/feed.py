@@ -65,9 +65,15 @@ def feed_search():
 
 @bp.post("/feed/fetch")
 def feed_fetch():
+    """Start fetching from the job boards in the background (or join the fetch already running)."""
     if not any(is_enabled(c) for c in data.companies()):
         raise ApiError(400, "Add the companies you want to follow on the Job search setup page first.")
-    return jsonify(data.refresh())
+    return jsonify(data.start_refresh()), 202
+
+
+@bp.get("/feed/fetch")
+def feed_fetch_status():
+    return jsonify(data.fetch_status())
 
 
 @bp.post("/feed/manual")

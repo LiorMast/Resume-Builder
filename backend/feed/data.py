@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import threading
 from dataclasses import asdict
 from pathlib import Path
 
 from backend import store
 from backend.feed import boards
-from backend.feed.boards import Fetch, clean_companies, fetch_all, is_enabled
+from backend.feed.boards import Fetch, Progress, clean_companies, fetch_all, is_enabled
 from backend.feed.filters import clean_facets, clean_profile
 from backend.feed.pool import Job, iso, job_from_dict, merge, now_utc, prune
 from tools.keywords import tag_keywords
@@ -17,6 +19,7 @@ from tools.keywords import tag_keywords
 # Companies hiring in Israel whose public job board answered when the list was made (December 2026): Israeli companies,
 # and others with at least 5% of their open jobs in Israel.
 DEFAULT_COMPANIES = Path(__file__).with_name("companies.json")
+log = logging.getLogger(__name__)
 
 
 def load_pool() -> tuple[dict[str, Job], dict[str, str], dict[str, list[str]]]:
@@ -97,14 +100,14 @@ def last_fetch() -> dict:
     return {"fetched_at": "", "errors": {}, **(store.get_doc("feed_fetch") or {})}
 
 
-def refresh(fetch: Fetch | None = None) -> dict:
+def refresh(fetch: Fetch | None = None, progress: Progress = lambda done, total, current: None) -> dict:
     """Fetch every followed company, merge into the pool, drop closed postings (not saved or hand-added ones), save.
-    Returns a summary: fetched, added, updated, pruned, total, errors."""
+    Returns a summary: fetched, added, updated, pruned, total, errors. `progress` is fetch_all's."""
     jobs, status, _ = load_pool()
     seen = now_utc()
     known = set(jobs) | {a["id"] for j in jobs.values() for a in j.also_at if a.get("id")}
     incoming, errors = fetch_all([c for c in companies() if is_enabled(c)], fetch or boards.http_get, seen=seen,
-                                 known=known)
+                                 known=known, progress=progress)
     added, updated = merge(jobs, incoming)
     before = set(jobs)
     pruned = prune(jobs, seen, keep={jid for jid, s in status.items() if s == "saved"})
@@ -112,3 +115,41 @@ def refresh(fetch: Fetch | None = None) -> dict:
     store.put_doc("feed_fetch", {"fetched_at": iso(seen), "errors": errors})
     return {"fetched": len(incoming), "added": added, "updated": updated, "pruned": pruned, "errors": errors,
             "total": len(jobs)}
+
+
+# ---------------------------------------------------------------- refreshing in the background
+# A fetch takes a minute or more (LinkedIn's pages are read a few seconds apart), so it runs on its own thread and
+# the page asks how far it got. One runs at a time; the last one's summary (or error) stays until the next starts.
+_run_lock = threading.Lock()
+_run = {"running": False, "done": 0, "total": 0, "current": [], "result": None, "error": ""}
+
+
+def fetch_status() -> dict:
+    """{running, done, total (companies), current (the companies being read), result (refresh's summary of the
+    last run), error}."""
+    with _run_lock:
+        return dict(_run)
+
+
+def _progress(done: int, total: int, current: list[str]) -> None:
+    with _run_lock:
+        _run.update(done=done, total=total, current=current)
+
+
+def _refresh_in_background() -> None:
+    try:
+        result, error = refresh(progress=_progress), ""
+    except Exception as e:  # noqa: BLE001 (shown on the page instead of lost on a thread)
+        log.exception("Fetching the job feed failed")
+        result, error = None, f"Fetching failed: {e}"
+    with _run_lock:
+        _run.update(running=False, current=[], result=result, error=error)
+
+
+def start_refresh() -> dict:
+    """Start refresh() on a thread unless one is running; the status after starting."""
+    with _run_lock:
+        if not _run["running"]:
+            _run.update(running=True, done=0, total=0, current=[], result=None, error="")
+            threading.Thread(target=_refresh_in_background, name="feed-refresh", daemon=True).start()
+        return dict(_run)

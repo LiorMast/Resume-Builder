@@ -35,6 +35,7 @@ export const OPTION_NUMBERS = [
   { key: 'per_cat', label: 'Skills per category', min: 2, max: 30, step: 1 },
   { key: 'max_cats', label: 'Skill categories', min: 1, max: 15, step: 1 },
   { key: 'page_goal', label: 'Length goal (pages)', min: 0.5, max: 5, step: 0.1 },
+  { key: 'shorten_over', label: 'Use short versions past (pages)', min: 0.5, max: 5, step: 0.1 },
 ] as const
 export type OptionNumber = (typeof OPTION_NUMBERS)[number]
 

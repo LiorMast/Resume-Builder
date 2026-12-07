@@ -2,7 +2,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from './client'
-import type { Facets, FeedCompanies, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Settings, VersionSummary } from './types'
+import type { Facets, FeedCompanies, FeedFetchStatus, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Settings, VersionSummary } from './types'
 
 export const keys = {
   meta: ['meta'] as const,
@@ -14,6 +14,7 @@ export const keys = {
   feedProfile: ['feed', 'profile'] as const,
   feedCompanies: ['feed', 'companies'] as const,
   feedPresets: ['feed', 'presets'] as const,
+  feedFetch: ['feedFetch'] as const,
 }
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: () => api<Meta>('/meta') })
@@ -32,6 +33,9 @@ export const useFeedSearch = (q: FeedQuery) =>
   useQuery({ queryKey: [...keys.feed, 'search', q], queryFn: () => api<FeedSearch>('/feed/search', { json: q }), placeholderData: keepPreviousData })
 export const useFeedProfile = () => useQuery({ queryKey: keys.feedProfile, queryFn: () => api<FeedProfile>('/feed/profile') })
 export const useFeedCompanies = () => useQuery({ queryKey: keys.feedCompanies, queryFn: () => api<FeedCompanies>('/feed/companies') })
+/** The background fetch's status, asked again every 1.5 s while it runs. */
+export const useFeedFetch = () =>
+  useQuery({ queryKey: keys.feedFetch, queryFn: () => api<FeedFetchStatus>('/feed/fetch'), refetchInterval: (q) => (q.state.data?.running ? 1500 : false) })
 export const useFeedPresets = () => useQuery({ queryKey: keys.feedPresets, queryFn: () => api<Record<string, Facets>>('/feed/presets') })
 
 /** Show an error from any mutation as a toast. */

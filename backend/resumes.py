@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 from backend import store
-from tools.generate import SKILLS_KEY, apply_changes, find_entity, generate_resume, resume_slots
+from tools.generate import SKILLS_KEY, apply_changes, bullet_text, find_entity, generate_resume, rescore, resume_slots
 from tools.keywords import tag_keywords
 from tools.repository import retarget
 
-DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0}
+DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0,
+                   "shorten_over": 1.5}
 EXTRA_STATUSES = ("unconfirmed", "unreviewed")
 LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30), "max_cats": (1, 15)}
-PAGE_GOAL = (0.5, 5.0)  # pages, in tenths
+PAGES = ("page_goal", "shorten_over")  # lengths in pages, in tenths
+PAGE_LIMITS = (0.5, 5.0)
 
 
 class NoProfile(Exception):
@@ -26,9 +28,10 @@ def clean_options(raw) -> dict:
             v = raw.get(k)
             if isinstance(v, int) and not isinstance(v, bool):
                 out[k] = min(max(v, lo), hi)
-        v = raw.get("page_goal")
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            out["page_goal"] = round(min(max(float(v), PAGE_GOAL[0]), PAGE_GOAL[1]), 1)
+        for k in PAGES:
+            v = raw.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[k] = round(min(max(float(v), PAGE_LIMITS[0]), PAGE_LIMITS[1]), 1)
     return out
 
 
@@ -48,8 +51,8 @@ def generate(title: str, posting: str, profile: dict, rows: list[dict], keywords
                            job_title=title)
 
 
-def job_resume(job: dict) -> dict:
-    """The resume shown for a job right now."""
+def job_resume(job: dict, short=()) -> dict:
+    """The resume shown for a job right now, with the short versions of the `short` slots in use."""
     d = store.data()
     if d.profile is None:
         raise NoProfile()
@@ -59,7 +62,30 @@ def job_resume(job: dict) -> dict:
                           d.keywords)
     else:
         resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options_for(job))
-    return apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
+    resume = apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
+    if not short:
+        return resume
+    return use_shorts(resume, [s for s in shorts_for(job, resume) if s["slot"] in set(short)], d.keywords)
+
+
+def shorts_for(job: dict, resume: dict) -> list[dict]:
+    """The job's short versions still linked to their sentence (it reads as when it was shortened), in resume order,
+    as [{slot, label, text}]. The page fitter uses them from the last one up."""
+    shorts = job.get("shorts") or {}
+    return [{"slot": s["slot"], "label": "", "text": shorts[s["slot"]]["text"]} for s in resume_slots(resume)
+            if s["slot"] in shorts and shorts[s["slot"]]["before"] == bullet_text(s["item"])]
+
+
+def use_shorts(resume: dict, items: list[dict], keywords) -> dict:
+    """Swap in short versions ({slot, text}) in place; they are AI-written, so marked "llm"."""
+    by_slot = {i["slot"]: i["text"] for i in items}
+    wanted = set(resume["wanted"])
+    for s in resume_slots(resume):
+        if s["slot"] in by_slot:
+            s["item"].update(label="", text=by_slot[s["slot"]], status="llm")
+            if s["kind"] == "bullet":
+                s["item"]["matched"] = sorted(wanted & set(tag_keywords(s["item"]["text"], keywords)))
+    return rescore(resume, keywords)
 
 
 def stale_edits(job: dict, resume: dict) -> list[str]:

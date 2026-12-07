@@ -8,6 +8,7 @@ import hashlib
 import html
 import json
 import re
+import threading
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -231,7 +232,10 @@ def parse_comeet(data, board: str, company: str, seen: datetime) -> list[Job]:
     uid = board.partition(":")[0]
     for j in data or []:
         loc = j.get("location") or {}
-        place = loc.get("name") or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+        name = loc.get("name") or ""
+        if re.match(r"(?:https?://|www\.)", name.strip(), re.I):  # some companies name the location by their website
+            name = ""
+        place = name or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
         desc = "\n\n".join(f"{d.get('name', '')}\n{_text(d.get('value', ''))}".strip()
                            for d in j.get("details") or [] if d.get("value"))
         wm = _map(j.get("workplace_type", ""), _WORKPLACE) or ("remote" if loc.get("is_remote") else "")
@@ -590,24 +594,41 @@ def is_enabled(company: dict) -> bool:
     return company.get("enabled") is not False  # missing or null means on
 
 
+Progress = Callable[[int, int, list[str]], None]  # (companies done, companies in all, the ones being read)
 FETCH_WORKERS = 8  # boards read at a time: quick for a long list, still easy on the boards
 
 
 def fetch_all(companies: list[dict], fetch: Fetch = http_get, *, seen: datetime | None = None,
-              known: set[str] = frozenset()) -> tuple[list[Job], dict[str, str]]:
-    """Every listed company's open jobs, in list order. A failing company is reported in `errors`, not raised."""
+              known: set[str] = frozenset(), progress: Progress = lambda done, total, current: None,
+              ) -> tuple[list[Job], dict[str, str]]:
+    """Every listed company's open jobs, in list order. A failing company is reported in `errors`, not raised.
+    `progress(done, total, current)` is told each time a company starts or finishes; `current` names the companies
+    being read, in list order."""
     seen = seen or now_utc()
     entries = [c for c in companies if c.get("ats") and c.get("board") and is_enabled(c)]
+    done, reading, lock = 0, {}, threading.Lock()
 
-    def one(entry: dict) -> list[Job] | str:
+    def report() -> None:
+        progress(done, len(entries), [reading[i] for i in sorted(reading)])
+
+    def one(i: int, entry: dict) -> list[Job] | str:
+        nonlocal done
+        with lock:
+            reading[i] = entry.get("company") or entry["board"]
+            report()
         try:
-            return fetch_company(entry, fetch, seen, known)
+            result = fetch_company(entry, fetch, seen, known)
         except Exception as e:  # noqa: BLE001 (network, JSON and shape errors all mean "skip this company")
-            return f"{type(e).__name__}: {(str(e).splitlines() or [''])[0]}"  # httpx adds a help line
+            result = f"{type(e).__name__}: {(str(e).splitlines() or [''])[0]}"  # httpx adds a help line
+        with lock:
+            done += 1
+            del reading[i]
+            report()
+        return result
 
     jobs, errors = [], {}
     with ThreadPoolExecutor(FETCH_WORKERS) as pool:
-        for entry, result in zip(entries, pool.map(one, entries)):
+        for entry, result in zip(entries, pool.map(one, range(len(entries)), entries)):
             if isinstance(result, str):
                 errors[entry.get("company") or entry["board"]] = result
             else:

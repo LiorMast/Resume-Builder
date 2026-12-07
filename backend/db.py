@@ -75,6 +75,8 @@ jobs = Table(
     Column("edits", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("added", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("removed", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    # Short versions linked to their sentence: {slot: {before, text}}, used when the resume runs too long.
+    Column("shorts", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     Column("base_version_id", Integer, ForeignKey("resume_versions.id", ondelete="SET NULL", use_alter=True)),
     Column("sent_version_id", Integer, ForeignKey("resume_versions.id", ondelete="SET NULL", use_alter=True)),
     Column("sent_at", DateTime(timezone=True)),

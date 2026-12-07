@@ -1,5 +1,6 @@
 """The job feed through the API and the database (skipped when Postgres is not running). Board answers are the
 offline fixtures from test_feed."""
+import time
 from datetime import timedelta
 
 import pytest
@@ -18,6 +19,19 @@ def feed(client, monkeypatch):  # noqa: F811
     r = client.put("/api/feed/companies", json={"companies": COMPANIES})
     assert r.status_code == 200 and len(r.json["companies"]) == 4
     return client
+
+
+def _fetch(client):
+    """Fetch now, as the page does: start the fetch, then ask until it is done; the run's summary."""
+    r = client.post("/api/feed/fetch", json={})
+    assert r.status_code == 202 and r.json["running"], r.json
+    for _ in range(500):
+        status = client.get("/api/feed/fetch").json
+        if not status["running"]:
+            assert not status["error"] and status["done"] == status["total"], status
+            return status["result"]
+        time.sleep(0.01)
+    raise AssertionError("the fetch did not finish")
 
 
 def _search(client, **kw):
@@ -40,9 +54,9 @@ def test_default_companies_until_a_list_is_saved(client):  # noqa: F811
 
 
 def test_fetch_twice_then_search(feed):
-    first = feed.post("/api/feed/fetch", json={}).json
+    first = _fetch(feed)
     assert (first["fetched"], first["added"], first["total"], first["errors"]) == (4, 4, 4, {})
-    again = feed.post("/api/feed/fetch", json={}).json
+    again = _fetch(feed)
     assert (again["added"], again["updated"], again["total"]) == (0, 4, 4)
 
     answer = _search(feed, show="all")
@@ -57,7 +71,7 @@ def test_fetch_twice_then_search(feed):
 
 
 def test_profile_hides_and_paging(feed):
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     saved = feed.put("/api/feed/profile", json={"roles": [{"name": "Backend", "titles": ["Backend Engineer"]}],
                                                 "junk": 1}).json
     assert saved["roles"] == [{"name": "Backend", "titles": ["Backend Engineer"], "active": True}]
@@ -69,7 +83,7 @@ def test_profile_hides_and_paging(feed):
 
 
 def test_save_remove_restore(feed):
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     gid = "greenhouse:acme:101"
     assert feed.post("/api/feed/status", json={"id": gid, "status": "removed"}).json["status"] == "removed"
     assert "Junior Backend Engineer" not in _titles(_search(feed))
@@ -83,7 +97,7 @@ def test_save_remove_restore(feed):
 
 
 def test_closed_postings_pruned_unless_saved(feed, monkeypatch):
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     feed.post("/api/feed/status", json={"id": "lever:beta:abc", "status": "saved"})
     feed.post("/api/feed/manual", json={"title": "Found it myself"})
     jobs, _, _ = data.load_pool()
@@ -92,13 +106,13 @@ def test_closed_postings_pruned_unless_saved(feed, monkeypatch):
         j.last_seen = long_ago
     data.save_pool(jobs)
     monkeypatch.setattr(boards, "http_get", lambda url: [] if "lever" in url or "comeet" in url else {"jobs": []})
-    assert feed.post("/api/feed/fetch", json={}).json["pruned"] == 3     # Greenhouse, Ashby and Comeet closed
+    assert _fetch(feed)["pruned"] == 3     # Greenhouse, Ashby and Comeet closed
     jobs, status, _ = data.load_pool()
     assert {j.source for j in jobs.values()} == {"lever", "manual"} and status == {"lever:beta:abc": "saved"}
 
 
 def test_manual_add_dedupes_against_the_pool(feed):
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     assert feed.post("/api/feed/manual", json={"title": " "}).status_code == 400
     r = feed.post("/api/feed/manual", json={"title": "Junior Backend Engineer", "company": "Acme Ltd.",
                                             "location": "Tel Aviv", "url": "https://example.com/j/1"})
@@ -137,7 +151,7 @@ def test_assistant_presets_companies_and_titles(feed):
 
 
 def test_tailor_creates_a_tracker_job_once(feed):
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     job = next(x["job"] for x in _search(feed, show="all")["results"] if x["job"]["source"] == "greenhouse")
     posting = {"title": job["title"], "company": job["company"], "location": job["location"], "url": job["url"],
                "posting": job["description"]}
@@ -150,15 +164,15 @@ def test_tailor_creates_a_tracker_job_once(feed):
 def test_postings_are_tagged_once_per_text_and_dictionary(feed, monkeypatch):
     from backend import store
     from tests.test_api import KEYWORDS
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     _, _, tags = data.load_pool()
     assert tags["greenhouse:acme:101"] == ["Backend Development", "Docker", "Python", "SQL"]
     calls = []
     monkeypatch.setattr(data, "tag_keywords", lambda text, kws: calls.append(text) or [])
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     assert calls == []                                                 # same texts, same dictionary
     store.put_doc("keywords", {**KEYWORDS, "Zig": {"category": "Languages", "aliases": ["Zig"]}})
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     assert len(calls) == 4
 
 
@@ -166,7 +180,7 @@ def test_export_import_keeps_settings_saved_and_manual_postings(feed, tmp_path):
     from backend import store
     from backend.cli import export_feed, import_feed
     from tests.test_api import KEYWORDS
-    feed.post("/api/feed/fetch", json={})
+    _fetch(feed)
     feed.put("/api/feed/profile", json={"locations": ["Haifa"]})
     feed.put("/api/feed/presets", json={"name": "Remote", "facets": {"work_model": ["remote"]}})
     feed.post("/api/feed/status", json={"id": "lever:beta:abc", "status": "saved"})

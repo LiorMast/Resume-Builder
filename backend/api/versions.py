@@ -7,7 +7,7 @@ import re
 from flask import jsonify, request, send_file
 
 from backend import store
-from backend.api import ApiError, bp, found
+from backend.api import ApiError, body, bp, found
 from backend.api.jobs import get_job, job_resume
 from tools.generate import PdfUnavailable, to_docx, to_markdown, to_pdf
 from tools.repository import make_record
@@ -42,15 +42,19 @@ def _file(resume: dict, stem: str):
 
 @bp.post("/jobs/<int:job_id>/versions")
 def save_version(job_id: int):
+    """Save the resume shown now; `short` names the slots whose short version the page fitter put in."""
     job = get_job(job_id)
-    return jsonify(_save(job, job_resume(job))), 201
+    short = body().get("short") or []
+    if not isinstance(short, list):
+        raise ApiError(400, "'short' must be a list of slots.")
+    return jsonify(_save(job, job_resume(job, short))), 201
 
 
 @bp.get("/jobs/<int:job_id>/download")
 def download_current(job_id: int):
-    """Download the resume shown now; it is saved as a version too."""
+    """Download the resume shown now (with the short versions of the `short` slots); it is saved as a version too."""
     job = get_job(job_id)
-    resume = job_resume(job)
+    resume = job_resume(job, request.args.getlist("short"))
     _save(job, resume)
     return _file(resume, download_stem(resume, job["title"], job["company"]))
 

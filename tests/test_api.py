@@ -370,12 +370,39 @@ def test_shorten_everything_then_apply_the_chosen(client, monkeypatch):
     assert "make it clearly shorter" in json.dumps(fake.calls).lower()
     assert client.get(f"/api/jobs/{jid}").json["job"]["edits"] == {}  # nothing saved yet
 
-    pick = items[0]
-    r = client.post(f"/api/jobs/{jid}/edits", json={"items": [{"slot": pick["slot"], "text": pick["after"]}]})
-    edit = r.json["job"]["edits"][pick["slot"]]
-    assert (edit["text"], edit["status"], edit["source"]) == ("Patched Linux.", "llm", "llm")
-    assert client.post(f"/api/jobs/{jid}/edits", json={"items": []}).status_code == 400
-    assert client.post(f"/api/jobs/{jid}/edits", json={"items": [{"slot": "nope", "text": "x"}]}).status_code == 404
+    # Linking keeps the sentence; its short version waits for the page fitter.
+    pick = items[-1]
+    r = client.post(f"/api/jobs/{jid}/shorts", json={"items": [{"slot": pick["slot"], "text": pick["after"]}]})
+    assert r.json["job"]["edits"] == {}
+    assert r.json["shorts"] == [{"slot": pick["slot"], "label": "", "text": "Patched Linux."}]
+    assert "Patched Linux." not in json.dumps(r.json["resume"])
+    # A hand edit of the short version replaces it, still linked to the same sentence.
+    r = client.post(f"/api/jobs/{jid}/shorts", json={"items": [{"slot": pick["slot"], "text": "Patched hosts."}]})
+    assert r.json["shorts"] == [{"slot": pick["slot"], "label": "", "text": "Patched hosts."}]
+    client.post(f"/api/jobs/{jid}/shorts", json={"items": [{"slot": pick["slot"], "text": pick["after"]}]})
+    assert client.post(f"/api/jobs/{jid}/shorts", json={"items": []}).status_code == 400
+    assert client.post(f"/api/jobs/{jid}/shorts", json={"items": [{"slot": "nope", "text": "x"}]}).status_code == 404
+
+    # Saving or downloading with the slot in `short` uses the short version, marked as AI-written.
+    from urllib.parse import quote
+    version = client.post(f"/api/jobs/{jid}/versions", json={"short": [pick["slot"]]}).json
+    assert "Patched Linux." in json.dumps(client.get(f"/api/versions/{version['id']}").json["resume"])
+    md = client.get(f"/api/jobs/{jid}/download?format=md&short={quote(pick['slot'])}").data.decode()
+    assert "Patched Linux." in md
+    assert "Patched Linux." not in client.get(f"/api/jobs/{jid}/download?format=md").data.decode()
+
+    # Changing the sentence breaks the link; unlinking drops it.
+    edited = client.put(f"/api/jobs/{jid}/slots/{quote(pick['slot'])}", json={"label": "", "text": "Something new."})
+    assert edited.status_code == 200, edited.json
+    assert edited.json["shorts"] == []
+    assert client.delete(f"/api/jobs/{jid}/shorts/{quote(pick['slot'])}").json["job"]["shorts"] == {}
+
+
+def test_shorten_over_option(client):
+    jid = _job(client)["job"]["id"]
+    assert client.get(f"/api/jobs/{jid}").json["options"]["shorten_over"] == 1.5
+    r = client.patch(f"/api/jobs/{jid}", json={"options": {"shorten_over": 2.04}})
+    assert r.json["options"]["shorten_over"] == 2.0
 
 
 def _can_make_pdf() -> bool:

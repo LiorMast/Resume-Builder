@@ -91,6 +91,13 @@ def test_comeet_hebrew_posting():
     assert (j.language, j.seniority, j.work_model, j.employment_type) == ("he", "junior", "hybrid", "full_time")
 
 
+def test_comeet_location_named_as_a_website_uses_city_and_country():
+    posting = {"uid": "Q2", "name": "Dev", "location": {"name": "www.final.co.il", "city": "Ramat Hasharon",
+                                                         "country": "IL"}}
+    [j] = B.parse_comeet([posting], "U1:tok", "Final", NOW)
+    assert j.location == "Ramat Hasharon, IL" and j.country == "Israel"
+
+
 def test_comeet_needs_a_token():
     with pytest.raises(ValueError):
         B.board_url("comeet", "only-uid")
@@ -286,6 +293,14 @@ def test_failing_company_is_reported_not_raised():
     jobs, errors = B.fetch_all([*COMPANIES[:1], {"ats": "lever", "board": "nope", "company": "Nope"}], fake_fetch,
                                seen=NOW)
     assert len(jobs) == 1 and list(errors) == ["Nope"] and "404" in errors["Nope"]
+
+
+def test_progress_names_the_companies_being_read():
+    reports = []
+    B.fetch_all(COMPANIES, fake_fetch, seen=NOW, progress=lambda *r: reports.append(r))
+    assert len(reports) == 8 and reports[-1] == (4, 4, [])  # a report as each company starts and finishes
+    assert {name for _, _, current in reports for name in current} == {"acme", "Beta", "Gee", "U1:tok"}
+    assert [done for done, _, _ in reports] == sorted(done for done, _, _ in reports)
 
 
 def test_disabled_companies_are_skipped():

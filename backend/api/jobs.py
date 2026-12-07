@@ -28,9 +28,9 @@ def get_job(job_id: int) -> dict:
     return found(store.get_job(job_id), "That job")
 
 
-def job_resume(job: dict) -> dict:
+def job_resume(job: dict, short=()) -> dict:
     try:
-        return resumes.job_resume(job)
+        return resumes.job_resume(job, short)
     except resumes.NoProfile:
         raise ApiError(409, "There is no profile yet: import your files first (flask import-files).") from None
 
@@ -44,7 +44,8 @@ def job_view(job: dict) -> dict:
     wanted = set(resume["wanted"])
     index = [{k: row[k] for k in INDEX_FIELDS} for row in store.data().index if row["keyword"] in wanted]
     return {"job": {**job, "coverage": cov}, "resume": resume, "options": resumes.options_for(job),
-            "stale_edits": resumes.stale_edits(job, resume), "hidden": resumes.hidden(job), "keywords": index}
+            "stale_edits": resumes.stale_edits(job, resume), "hidden": resumes.hidden(job), "keywords": index,
+            "shorts": resumes.shorts_for(job, resume)}
 
 
 def _view(job_id: int):
@@ -291,24 +292,30 @@ def _follow_replacement(job: dict, slot: str, entity: str, record: dict) -> None
     store.update_job(job["id"], edits=edits, added=added)
 
 
-@bp.post("/jobs/<int:job_id>/edits")
-def save_edits(job_id: int):
-    """Put AI-written text in several slots at once, for this resume only (the shorten review)."""
+@bp.post("/jobs/<int:job_id>/shorts")
+def link_shorts(job_id: int):
+    """Link short versions to their sentences (the shorten review). The sentence stays; its short version is used
+    when the resume runs past the `shorten_over` length, and the link lapses once the sentence is changed."""
     job = get_job(job_id)
     resume = job_resume(job)
     items = body().get("items")
     if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
-        raise ApiError(400, "'items' must be a list of {slot, label, text}.")
-    edits = dict(job["edits"])
+        raise ApiError(400, "'items' must be a list of {slot, text}.")
+    shorts = dict(job["shorts"])
     for item in items:
         slot = text_field(item, "slot")
-        s = _slot(resume, slot)
         text = text_field(item, "text")
         if not text:
             raise ApiError(400, "The text is empty.")
-        label = "" if s["kind"] == "summary" else text_field(item, "label")
-        edits[slot] = _edit_record(job, slot, s["item"], label, text, "llm", "llm")
-    store.update_job(job_id, edits=edits)
+        shorts[slot] = {"before": bullet_text(_slot(resume, slot)["item"]), "text": text}
+    store.update_job(job_id, shorts=shorts)
+    return _view(job_id)
+
+
+@bp.delete("/jobs/<int:job_id>/shorts/<slot>")
+def unlink_short(job_id: int, slot: str):
+    job = get_job(job_id)
+    store.update_job(job_id, shorts={k: v for k, v in job["shorts"].items() if k != slot})
     return _view(job_id)
 
 

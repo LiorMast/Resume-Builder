@@ -2,7 +2,7 @@ import { Loader2, Plus, Save, Scissors, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
-import { api, slotPath } from '@/api/client'
+import { api, qs, slotPath } from '@/api/client'
 import { useJob, useJobChange } from '@/api/hooks'
 import type { JobView } from '@/api/types'
 import { EmptyState } from '@/components/EmptyState'
@@ -12,7 +12,7 @@ import { ResumePaper } from '@/components/ResumePaper'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
-import { PageMeter } from '@/features/jobs/PageMeter'
+import { PageMeter, useFit } from '@/features/jobs/PageMeter'
 import { DownloadButtons } from '@/features/resumes/DownloadButtons'
 import { DetailsPanel } from '@/features/workspace/DetailsPanel'
 import { EditableItem } from '@/features/workspace/EditableItem'
@@ -49,7 +49,11 @@ function Workspace({ view }: { view: JobView }) {
   const [libFilter, setLibFilter] = useState<LibraryFilter>({})
   // Text shown on the sheet before it is saved (the editor or the Shorten tab); downloading saves it first.
   const [preview, setPreview] = useState<Preview | null>(null)
-  const shown = useMemo(() => (preview ? withPreview(resume, preview.items) : resume), [resume, preview])
+  const previewed = useMemo(() => (preview ? withPreview(resume, preview.items) : resume), [resume, preview])
+  // Linked short versions wait in reserve; past the length limit they take over from the bottom up.
+  const reserve = useMemo(() => view.shorts.filter((s) => !preview?.items.some((p) => p.slot === s.slot)), [view.shorts, preview])
+  const fit = useFit(previewed, reserve, view.options.shorten_over)
+  const shown = fit.resume
 
   const aliases = useMemo(() => new Map(view.keywords.map((k) => [k.keyword, k.aliases])), [view.keywords])
   const highlight = hover ? keywordPattern(hover, aliases.get(hover)) : null
@@ -90,10 +94,10 @@ function Workspace({ view }: { view: JobView }) {
             <OptionsPopover view={view} />
             <VersionsMenu view={view} />
             <Button variant="outline" size="sm" className="bg-card" onClick={() =>
-              api(`/jobs/${job.id}/versions`, { json: {} }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
+              api(`/jobs/${job.id}/versions`, { json: { short: fit.used } }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
               <Save />Save version
             </Button>
-            <DownloadButtons path={`/jobs/${job.id}/download`} beforeDownload={savePreview} />
+            <DownloadButtons path={`/jobs/${job.id}/download`} query={qs({ short: fit.used })} beforeDownload={savePreview} />
           </div>
         </div>
 
@@ -101,7 +105,8 @@ function Workspace({ view }: { view: JobView }) {
           <div className="space-y-1.5 pt-0.5">
             <CoverageBar matched={resume.matched.length} wanted={resume.wanted.length} />
             <div className="flex items-center gap-1">
-              <PageMeter resume={shown} goal={view.options.page_goal} />
+              {fit.measurer}
+              <PageMeter pages={fit.pages} goal={view.options.page_goal} shortened={fit.used.length} />
               <Button size="xs" variant="ghost" onClick={() => show('shorten')}><Scissors />Shorten</Button>
             </div>
           </div>
@@ -183,7 +188,7 @@ function Workspace({ view }: { view: JobView }) {
               </TabsList>
               <div className="pt-3">
                 <TabsContent value="details"><DetailsPanel view={view} /></TabsContent>
-                <TabsContent value="shorten"><ShortenPanel view={view} onPreview={setPreview} /></TabsContent>
+                <TabsContent value="shorten"><ShortenPanel view={view} /></TabsContent>
                 <TabsContent value="library"><LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /></TabsContent>
                 <TabsContent value="similar"><SimilarPanel view={view} /></TabsContent>
               </div>
