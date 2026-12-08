@@ -4,14 +4,19 @@
   "aliases": [
    "Python",
    "Python3",
-   "פייתון"
+   "פייתון",
+   "פיתון",
+   "פייטון"
   ]
  },
  "Java": {
   "category": "Languages",
   "aliases": [
    "Java",
-   "ג'אווה"
+   "ג'אווה",
+   "ג'אוה",
+   "ג׳אוה",
+   "ג׳אווה"
   ]
  },
  "C#": {
@@ -20,19 +25,25 @@
    "C#",
    "C-Sharp",
    "C Sharp",
-   "סי שארפ"
+   "סי שארפ",
+   "סי-שארפ",
+   "סישארפ"
   ]
  },
  "C": {
   "category": "Languages",
-  "aliases": [],
+  "aliases": [
+   "שפת סי"
+  ],
   "pattern": "(?<![\\w#+.\\-/])C(?![\\w#+])"
  },
  "C++": {
   "category": "Languages",
   "aliases": [
    "C++",
-   "CPP"
+   "CPP",
+   "סי פלוס פלוס",
+   "סי++"
   ]
  },
  "JavaScript": {
@@ -40,13 +51,23 @@
   "aliases": [
    "JavaScript",
    "JS",
-   "ES6"
+   "ES6",
+   "ג'אווה סקריפט",
+   "ג׳אווה סקריפט",
+   "ג'אווהסקריפט",
+   "ג׳אווהסקריפט",
+   "ג'אווסקריפט",
+   "ג׳אווסקריפט",
+   "ג'אוה סקריפט",
+   "ג׳אוה סקריפט"
   ]
  },
  "TypeScript": {
   "category": "Languages",
   "aliases": [
-   "TypeScript"
+   "TypeScript",
+   "טייפסקריפט",
+   "טייפ סקריפט"
   ]
  },
  "SQL": {
@@ -54,7 +75,10 @@
   "aliases": [
    "SQL",
    "T-SQL",
-   "TSQL"
+   "TSQL",
+   "כתיבת שאילתות",
+   "שאילתות מורכבות",
+   "שאילתות SQL"
   ]
  },
  "Bash": {
@@ -64,19 +88,24 @@
    "Bash scripting",
    "shell scripting",
    "shell scripts",
-   "Shell"
+   "Shell",
+   "סקריפטי באש",
+   "סקריפטים בבאש"
   ]
  },
  "PowerShell": {
   "category": "Languages",
   "aliases": [
-   "PowerShell"
+   "PowerShell",
+   "פאוורשל",
+   "פאוור של"
   ]
  },
  "Groovy": {
   "category": "Languages",
   "aliases": [
-   "Groovy"
+   "Groovy",
+   "גרובי"
   ]
  },
  "YAML": {
@@ -95,7 +124,9 @@
  "JSON": {
   "category": "Languages",
   "aliases": [
-   "JSON"
+   "JSON",
+   "ג'ייסון",
+   "ג׳ייסון"
   ]
  },
  "HTML": {
@@ -127,7 +158,7 @@
  "React": {
   "category": "Frontend",
   "aliases": [],
-  "pattern": "(?i:(?<![\\w#+.])React(?:\\.js|JS)?(?!\\s*Native)(?![\\w#+]))"
+  "pattern": "(?i:(?<![\\w#+.])React(?:\\.js|JS)?(?!\\s*Native)(?![\\w#+]))|(?<![֐-׿])[והבלמשכ]{0,2}ריאקט(?!\\s*נייטיב)(?![֐-׿])"
  },
  "Next.js": {
   "category": "Frontend",
@@ -157,7 +188,8 @@
  "Figma": {
   "category": "Frontend",
   "aliases": [
-   "Figma"
+   "Figma",
+   "פיגמה"
   ]
  },
  "Responsive Design": {
@@ -166,7 +198,12 @@
    "responsive design",
    "responsive web",
    "responsive UI",
-   "responsive"
+   "responsive",
+   "רספונסיבי",
+   "רספונסיבית",
+   "רספונסיביות",
+   "עיצוב רספונסיבי",
+   "התאמה למובייל"
   ]
  },
  "UI/UX Design": {
@@ -184,7 +221,13 @@
    "usability",
    "ממשק משתמש",
    "חווית משתמש",
-   "חוויית משתמש"
+   "חוויית משתמש",
+   "ממשקי משתמש",
+   "ממשק המשתמש",
+   "חוויית המשתמש",
+   "חווית המשתמש",
+   "עיצוב ממשק",
+   "עיצוב ממשקים"
   ]
  },
  "Accessibility": {
@@ -196,7 +239,8 @@
    "a11y",
    "נגישות",
    "נגיש",
-   "נגישה"
+   "נגישה",
+   "הנגשה"
   ]
  },
  "Frontend Development": {
@@ -207,12 +251,20 @@
    "front end",
    "client-side",
    "client side",
-   "צד לקוח"
+   "צד לקוח",
+   "פרונטאנד",
+   "פרונט אנד",
+   "פרונט-אנד",
+   "פרונט",
+   "צד הלקוח"
   ]
  },
  ".NET": {
   "category": "Backend",
-  "aliases": [],
+  "aliases": [
+   "דוט נט",
+   "דוטנט"
+  ],
   "pattern": "(?i:\\.NET(?![\\w#+])|(?<![\\w.])NET\\s+Core\\b|\\bdotnet\\b)"
  },
  "ASP.NET Core": {
@@ -254,20 +306,26 @@
   "aliases": [
    "Node.js",
    "NodeJS",
-   "Node JS"
+   "Node JS",
+   "נוד ג'יי אס",
+   "נוד ג׳יי אס",
+   "נוד גיי אס"
   ]
  },
  "Flask": {
   "category": "Backend",
   "aliases": [
-   "Flask"
+   "Flask",
+   "פלאסק"
   ]
  },
  "Spring": {
   "category": "Backend",
   "aliases": [
    "Spring",
-   "Spring Boot"
+   "Spring Boot",
+   "ספרינג",
+   "ספרינג בוט"
   ]
  },
  "SQLAlchemy": {
@@ -296,7 +354,11 @@
    "API development",
    "API engineering",
    "API design",
-   "API maintenance"
+   "API maintenance",
+   "פיתוח ממשקים",
+   "ממשקי תכנות",
+   "ממשק תכנות",
+   "ממשקי API"
   ]
  },
  "OpenAPI/Swagger": {
@@ -304,7 +366,8 @@
   "aliases": [
    "OpenAPI",
    "Swagger",
-   "OpenAPI/Swagger"
+   "OpenAPI/Swagger",
+   "סוואגר"
   ]
  },
  "AsyncAPI": {
@@ -325,7 +388,9 @@
   "category": "Backend",
   "aliases": [
    "webhooks",
-   "webhook"
+   "webhook",
+   "וובהוק",
+   "וובהוקים"
   ]
  },
  "Microservices": {
@@ -336,7 +401,11 @@
    "micro-services",
    "microservices architecture",
    "מיקרו-שירותים",
-   "מיקרוסרוויסים"
+   "מיקרוסרוויסים",
+   "מיקרו שירותים",
+   "מיקרו-סרוויסים",
+   "מיקרו סרוויסים",
+   "מיקרוסרוויס"
   ]
  },
  "Client-Server Architecture": {
@@ -353,7 +422,11 @@
   "category": "Backend",
   "aliases": [
    "distributed systems",
-   "distributed system"
+   "distributed system",
+   "מערכות מבוזרות",
+   "מערכת מבוזרת",
+   "ארכיטקטורה מבוזרת",
+   "מחשוב מבוזר"
   ]
  },
  "Concurrency/Multithreading": {
@@ -362,7 +435,14 @@
    "concurrency",
    "multithreading",
    "multi-threading",
-   "multithreaded"
+   "multithreaded",
+   "ריבוי תהליכונים",
+   "תהליכונים",
+   "ריבוי חוטים",
+   "מקביליות",
+   "תכנות מקבילי",
+   "מולטי-תרדינג",
+   "מולטי תרדינג"
   ]
  },
  "Backend Development": {
@@ -373,7 +453,11 @@
    "back end",
    "server-side",
    "server side",
-   "צד שרת"
+   "צד שרת",
+   "בקאנד",
+   "בק אנד",
+   "בק-אנד",
+   "צד השרת"
   ]
  },
  "OOP": {
@@ -383,33 +467,46 @@
    "object-oriented",
    "object oriented",
    "object-oriented programming",
-   "מונחה עצמים"
+   "מונחה עצמים",
+   "מונחית עצמים",
+   "מונחה אובייקטים",
+   "מונחית אובייקטים",
+   "תכנות מונחה עצמים"
   ]
  },
  "Design Patterns": {
   "category": "Backend",
   "aliases": [
    "design patterns",
-   "design pattern"
+   "design pattern",
+   "תבניות עיצוב",
+   "תבנית עיצוב",
+   "דפוסי עיצוב",
+   "דיזיין פטרנס"
   ]
  },
  "Clean Code": {
   "category": "Backend",
   "aliases": [
-   "clean code"
+   "clean code",
+   "קוד נקי",
+   "קלין קוד"
   ]
  },
  "Functional Programming": {
   "category": "Backend",
   "aliases": [
-   "functional programming"
+   "functional programming",
+   "תכנות פונקציונלי",
+   "תכנות פונקציונאלי"
   ]
  },
  "React Native": {
   "category": "Mobile",
   "aliases": [
    "React Native",
-   "Expo"
+   "Expo",
+   "ריאקט נייטיב"
   ]
  },
  "Mobile Development": {
@@ -423,7 +520,10 @@
    "iOS",
    "Android",
    "מובייל",
-   "אפליקציית מובייל"
+   "אפליקציית מובייל",
+   "אפליקציות מובייל",
+   "אנדרואיד",
+   "פיתוח אפליקציות"
   ]
  },
  "Cross-Platform": {
@@ -432,7 +532,10 @@
    "cross-platform",
    "cross platform",
    "חוצת-פלטפורמות",
-   "חוצת פלטפורמות"
+   "חוצת פלטפורמות",
+   "חוצה פלטפורמות",
+   "רב-פלטפורמי",
+   "רב פלטפורמי"
   ]
  },
  "Databases": {
@@ -446,7 +549,13 @@
    "מסדי נתונים",
    "מסד נתונים",
    "בסיסי נתונים",
-   "בסיס נתונים"
+   "בסיס נתונים",
+   "מאגרי מידע",
+   "מאגר מידע",
+   "דאטאבייס",
+   "דטאבייס",
+   "מסדי הנתונים",
+   "בסיסי הנתונים"
   ]
  },
  "MS SQL Server": {
@@ -463,7 +572,8 @@
   "category": "Databases",
   "aliases": [
    "PostgreSQL",
-   "Postgres"
+   "Postgres",
+   "פוסטגרס"
   ]
  },
  "MySQL": {
@@ -476,7 +586,8 @@
   "category": "Databases",
   "aliases": [
    "MongoDB",
-   "Mongo"
+   "Mongo",
+   "מונגו"
   ]
  },
  "DynamoDB": {
@@ -491,13 +602,17 @@
   "aliases": [
    "NoSQL",
    "non-relational",
-   "non relational"
+   "non relational",
+   "לא רלציוני",
+   "לא רלציוניים",
+   "מסדי נתונים לא רלציוניים"
   ]
  },
  "Firebase": {
   "category": "Databases",
   "aliases": [
-   "Firebase"
+   "Firebase",
+   "פיירבייס"
   ]
  },
  "Supabase": {
@@ -516,7 +631,11 @@
    "normalization",
    "תכנון מסדי נתונים",
    "תכנון בסיסי נתונים",
-   "עיצוב מסדי נתונים"
+   "עיצוב מסדי נתונים",
+   "מידול נתונים",
+   "תכנון סכמות",
+   "תכנון סכמה",
+   "נרמול"
   ]
  },
  "Stored Procedures": {
@@ -524,7 +643,8 @@
   "aliases": [
    "stored procedures",
    "stored procedure",
-   "פרוצדורות מאוחסנות"
+   "פרוצדורות מאוחסנות",
+   "פרוצדורות שמורות"
   ]
  },
  "Query Optimization": {
@@ -532,14 +652,19 @@
   "aliases": [
    "query optimization",
    "SQL query optimization",
-   "אופטימיזציה של שאילתות"
+   "אופטימיזציה של שאילתות",
+   "אופטימיזציית שאילתות",
+   "ייעול שאילתות",
+   "שיפור ביצועי שאילתות"
   ]
  },
  "Big Data": {
   "category": "Databases",
   "aliases": [
    "big data",
-   "נתוני עתק"
+   "נתוני עתק",
+   "ביג דאטה",
+   "ביג-דאטה"
   ]
  },
  "Data Engineering": {
@@ -549,7 +674,12 @@
    "data engineer",
    "ETL",
    "data pipelines",
-   "data pipeline"
+   "data pipeline",
+   "הנדסת נתונים",
+   "מהנדס נתונים",
+   "מהנדסת נתונים",
+   "צנרת נתונים",
+   "צנרות נתונים"
   ]
  },
  "Data Analysis": {
@@ -558,7 +688,13 @@
    "data analysis",
    "data analytics",
    "analytics",
-   "ניתוח נתונים"
+   "ניתוח נתונים",
+   "ניתוח הנתונים",
+   "ניתוח מידע",
+   "אנליזה של נתונים",
+   "אנליטיקה",
+   "אנליסט נתונים",
+   "אנליסטית נתונים"
   ]
  },
  "Data Visualization": {
@@ -566,7 +702,11 @@
   "aliases": [
    "visualization",
    "data visualization",
-   "ויזואליזציה"
+   "ויזואליזציה",
+   "ויזואליזציות",
+   "הצגת נתונים",
+   "דשבורד",
+   "דשבורדים"
   ]
  },
  "AWS": {
@@ -577,7 +717,9 @@
    "AWS Cloud",
    "AWS services",
    "aws-cli",
-   "AWS CLI"
+   "AWS CLI",
+   "ענן אמזון",
+   "אמזון ווב סרוויסס"
   ]
  },
  "AWS EC2": {
@@ -648,7 +790,9 @@
   "aliases": [
    "GCP",
    "Google Cloud",
-   "Google Cloud Platform"
+   "Google Cloud Platform",
+   "גוגל קלאוד",
+   "ענן גוגל"
   ]
  },
  "Cloud Run": {
@@ -661,7 +805,12 @@
   "category": "Cloud",
   "aliases": [
    "Azure",
-   "Microsoft Azure"
+   "Microsoft Azure",
+   "אז'ור",
+   "אז׳ור",
+   "אזו'ר",
+   "אזו׳ר",
+   "ענן מיקרוסופט"
   ]
  },
  "Cloud Computing": {
@@ -672,13 +821,21 @@
    "cloud-native",
    "cloud native",
    "מחשוב ענן",
-   "ענן"
+   "ענן",
+   "סביבת ענן",
+   "סביבות ענן",
+   "תשתיות ענן",
+   "עננים",
+   "קלאוד"
   ]
  },
  "Serverless": {
   "category": "Cloud",
   "aliases": [
-   "serverless"
+   "serverless",
+   "סרברלס",
+   "ללא שרת",
+   "ללא שרתים"
   ]
  },
  "DevOps": {
@@ -688,28 +845,37 @@
    "Dev Ops",
    "SRE",
    "site reliability",
-   "site reliability engineering"
+   "site reliability engineering",
+   "דבאופס",
+   "דב-אופס",
+   "דב אופס",
+   "דבופס"
   ]
  },
  "Docker": {
   "category": "DevOps",
   "aliases": [
    "Docker",
-   "דוקר"
+   "דוקר",
+   "דוקרים"
   ]
  },
  "Docker Compose": {
   "category": "DevOps",
   "aliases": [
    "Docker Compose",
-   "Docker-compose"
+   "Docker-compose",
+   "דוקר קומפוז"
   ]
  },
  "Kubernetes": {
   "category": "DevOps",
   "aliases": [
    "Kubernetes",
-   "K8s"
+   "K8s",
+   "קוברנטיס",
+   "קוברנטס",
+   "קוברנטיז"
   ]
  },
  "Containers": {
@@ -720,7 +886,9 @@
    "containerization",
    "containerized",
    "container images",
-   "קונטיינרים"
+   "קונטיינרים",
+   "קונטיינר",
+   "קונטיינריזציה"
   ]
  },
  "Jenkins": {
@@ -728,7 +896,9 @@
   "aliases": [
    "Jenkins",
    "Jenkinsfile",
-   "Multibranch Pipelines"
+   "Multibranch Pipelines",
+   "ג'נקינס",
+   "ג׳נקינס"
   ]
  },
  "GitHub Actions": {
@@ -754,52 +924,69 @@
    "continuous delivery",
    "continuous deployment",
    "software delivery pipelines",
-   "delivery pipelines"
+   "delivery pipelines",
+   "אינטגרציה רציפה",
+   "אינטגרציה מתמשכת",
+   "פריסה רציפה",
+   "פריסה מתמשכת"
   ]
  },
  "Terraform": {
   "category": "DevOps",
   "aliases": [
-   "Terraform"
+   "Terraform",
+   "טרהפורם",
+   "טרראפורם",
+   "טראפורם"
   ]
  },
  "Infrastructure as Code": {
   "category": "DevOps",
   "aliases": [
    "infrastructure as code",
-   "IaC"
+   "IaC",
+   "תשתית כקוד",
+   "תשתיות כקוד"
   ]
  },
  "Artifactory": {
   "category": "DevOps",
   "aliases": [
    "Artifactory",
-   "JFrog"
+   "JFrog",
+   "ארטיפקטורי"
   ]
  },
  "Maven": {
   "category": "DevOps",
   "aliases": [
-   "Maven"
+   "Maven",
+   "מייבן"
   ]
  },
  "Gradle": {
   "category": "DevOps",
   "aliases": [
-   "Gradle"
+   "Gradle",
+   "גריידל"
   ]
  },
  "NGINX": {
   "category": "DevOps",
   "aliases": [
-   "NGINX"
+   "NGINX",
+   "אנג'ינקס",
+   "אנג׳ינקס"
   ]
  },
  "Configuration Management": {
   "category": "DevOps",
   "aliases": [
    "configuration management",
-   "system configuration"
+   "system configuration",
+   "ניהול תצורה",
+   "ניהול תצורות",
+   "ניהול קונפיגורציה"
   ]
  },
  "Monitoring": {
@@ -809,7 +996,9 @@
    "health monitoring",
    "health-monitoring",
    "observability",
-   "ניטור"
+   "ניטור",
+   "ניטור מערכות",
+   "מוניטורינג"
   ]
  },
  "Release Automation": {
@@ -819,7 +1008,11 @@
    "release management",
    "semantic versioning",
    "Git tagging",
-   "release protocols"
+   "release protocols",
+   "ניהול שחרורים",
+   "שחרור גרסאות",
+   "שחרורי גרסאות",
+   "ניהול ריליסים"
   ]
  },
  "Deployment": {
@@ -830,7 +1023,14 @@
    "deploy",
    "deployed",
    "deploying",
-   "פריסה"
+   "פריסה",
+   "פריסות",
+   "פריסת גרסאות",
+   "פריסת גרסה",
+   "פריסת מערכות",
+   "פריסת תוכנה",
+   "דיפלוי",
+   "דיפלוימנט"
   ]
  },
  "Git": {
@@ -838,19 +1038,26 @@
   "aliases": [
    "Git",
    "version control",
-   "source control"
+   "source control",
+   "גיט",
+   "בקרת גרסאות",
+   "ניהול קוד מקור"
   ]
  },
  "GitHub": {
   "category": "DevOps",
   "aliases": [
-   "GitHub"
+   "GitHub",
+   "גיטהאב",
+   "גיטהב"
   ]
  },
  "GitLab": {
   "category": "DevOps",
   "aliases": [
-   "GitLab"
+   "GitLab",
+   "גיטלאב",
+   "גיטלב"
   ]
  },
  "QA": {
@@ -861,7 +1068,11 @@
    "software quality",
    "אבטחת איכות",
    "בודק תוכנה",
-   "בודקת"
+   "בודקת",
+   "בודקי תוכנה",
+   "בודקת תוכנה",
+   "בודק/ת תוכנה",
+   "בדיקות תוכנה"
   ]
  },
  "Software Testing": {
@@ -876,7 +1087,15 @@
    "test planning",
    "regression testing",
    "functional testing",
-   "בדיקות"
+   "בדיקות",
+   "בדיקות תוכנה",
+   "בדיקות פונקציונליות",
+   "בדיקות רגרסיה",
+   "תוכנית בדיקות",
+   "תוכניות בדיקה",
+   "תסריטי בדיקה",
+   "תרחישי בדיקה",
+   "מקרי בדיקה"
   ]
  },
  "Test Automation": {
@@ -891,7 +1110,12 @@
    "automated testing frameworks",
    "בדיקות אוטומטיות",
    "בדיקות אוטומציה",
-   "אוטומציית בדיקות"
+   "אוטומציית בדיקות",
+   "אוטומציה לבדיקות",
+   "בודק אוטומציה",
+   "בודקת אוטומציה",
+   "מפתח אוטומציה",
+   "מפתחת אוטומציה"
   ]
  },
  "Manual Testing": {
@@ -900,20 +1124,27 @@
    "manual testing",
    "manual tests",
    "manual test",
-   "בדיקות ידניות"
+   "בדיקות ידניות",
+   "בודק ידני",
+   "בודקת ידנית",
+   "בדיקות ידני"
   ]
  },
  "API Testing": {
   "category": "Testing",
   "aliases": [
    "API testing",
-   "API tests"
+   "API tests",
+   "בדיקות API",
+   "בדיקות ממשקים",
+   "בדיקות ממשקי API"
   ]
  },
  "Pytest": {
   "category": "Testing",
   "aliases": [
-   "Pytest"
+   "Pytest",
+   "פייטסט"
   ]
  },
  "JUnit": {
@@ -925,13 +1156,15 @@
  "Playwright": {
   "category": "Testing",
   "aliases": [
-   "Playwright"
+   "Playwright",
+   "פליירייט"
   ]
  },
  "Selenium": {
   "category": "Testing",
   "aliases": [
-   "Selenium"
+   "Selenium",
+   "סלניום"
   ]
  },
  "Appium": {
@@ -958,7 +1191,12 @@
   "category": "Testing",
   "aliases": [
    "debugging",
-   "debug"
+   "debug",
+   "דיבאג",
+   "דיבוג",
+   "דיבאגינג",
+   "ניפוי באגים",
+   "ניפוי שגיאות"
   ]
  },
  "AI": {
@@ -966,7 +1204,8 @@
   "aliases": [
    "AI",
    "artificial intelligence",
-   "בינה מלאכותית"
+   "בינה מלאכותית",
+   "אינטליגנציה מלאכותית"
   ]
  },
  "LLMs": {
@@ -982,38 +1221,52 @@
    "GenAI",
    "OpenAI",
    "Anthropic",
-   "GPT"
+   "GPT",
+   "מודלי שפה",
+   "מודל שפה",
+   "מודלי שפה גדולים",
+   "בינה מלאכותית יוצרת",
+   "בינה יוצרת",
+   "בינה מלאכותית גנרטיבית"
   ]
  },
  "Claude Code": {
   "category": "AI",
   "aliases": [
    "Claude Code",
-   "Claude"
+   "Claude",
+   "קלוד",
+   "קלוד קוד"
   ]
  },
  "Gemini": {
   "category": "AI",
   "aliases": [
-   "Gemini"
+   "Gemini",
+   "ג'מיני",
+   "ג׳מיני"
   ]
  },
  "GitHub Copilot": {
   "category": "AI",
   "aliases": [
    "GitHub Copilot",
-   "Copilot"
+   "Copilot",
+   "קופיילוט"
   ]
  },
  "Codex": {
   "category": "AI",
   "aliases": [
-   "Codex"
+   "Codex",
+   "קודקס"
   ]
  },
  "Cursor": {
   "category": "AI",
-  "aliases": [],
+  "aliases": [
+   "קרסר"
+  ],
   "pattern": "(?<![\\w#+.])Cursor(?![\\w#+])"
  },
  "Antigravity": {
@@ -1032,7 +1285,13 @@
    "agent-based",
    "agent workflows",
    "multi-step automated workflows",
-   "סוכני AI"
+   "סוכני AI",
+   "סוכני בינה מלאכותית",
+   "סוכן AI",
+   "סוכנים חכמים",
+   "אייג'נטים",
+   "אייג׳נטים",
+   "אייגנטים"
   ]
  },
  "MCP": {
@@ -1048,7 +1307,11 @@
   "aliases": [
    "prompt engineering",
    "prompting",
-   "prompts"
+   "prompts",
+   "הנדסת פרומפטים",
+   "פרומפטים",
+   "פרומפט",
+   "הנדסת הנחיות"
   ]
  },
  "AI-Assisted Development": {
@@ -1063,7 +1326,12 @@
    "AI-driven development",
    "AI code evaluation",
    "code generation",
-   "AI-assisted development"
+   "AI-assisted development",
+   "כלי AI",
+   "כלי בינה מלאכותית",
+   "פיתוח בעזרת AI",
+   "פיתוח בעזרת בינה מלאכותית",
+   "פיתוח מבוסס AI"
   ]
  },
  "Machine Learning": {
@@ -1073,7 +1341,11 @@
    "ML",
    "MLOps",
    "AI models",
-   "deep learning"
+   "deep learning",
+   "למידת מכונה",
+   "למידה עמוקה",
+   "רשתות נוירונים",
+   "רשתות עצביות"
   ]
  },
  "Linux": {
@@ -1082,7 +1354,8 @@
    "Linux",
    "Ubuntu",
    "Ubuntu Linux",
-   "לינוקס"
+   "לינוקס",
+   "אובונטו"
   ]
  },
  "Windows": {
@@ -1091,7 +1364,9 @@
    "Windows",
    "Windows Server",
    "Windows OS",
-   "Windows operating systems"
+   "Windows operating systems",
+   "ווינדוס",
+   "וינדוס"
   ]
  },
  "Operating Systems": {
@@ -1138,13 +1413,18 @@
    "VMware",
    "VM",
    "VMs",
-   "Hyper-V"
+   "Hyper-V",
+   "וירטואליזציה",
+   "מכונות וירטואליות",
+   "מכונה וירטואלית"
   ]
  },
  "Wireshark": {
   "category": "Systems & Networking",
   "aliases": [
-   "Wireshark"
+   "Wireshark",
+   "ווירשארק",
+   "וויירשארק"
   ]
  },
  "System Administration": {
@@ -1162,7 +1442,10 @@
    "information systems administrator",
    "system maintenance",
    "ניהול מערכות",
-   "אדמין"
+   "אדמין",
+   "מנהל מערכות",
+   "מנהלת מערכות",
+   "מנהל/ת מערכות"
   ]
  },
  "Hardware Support": {
@@ -1185,7 +1468,11 @@
   "category": "Systems & Networking",
   "aliases": [
    "storage",
-   "storage technologies"
+   "storage technologies",
+   "מערכות אחסון",
+   "אחסון נתונים",
+   "סטורג'",
+   "סטורג׳"
   ]
  },
  "Embedded Systems": {
@@ -1196,14 +1483,24 @@
    "firmware",
    "microcontroller",
    "microcontrollers",
-   "RTOS"
+   "RTOS",
+   "אמבדד",
+   "משובצות",
+   "מערכות משובצות",
+   "תוכנה משובצת",
+   "קושחה",
+   "מיקרו-בקרים",
+   "מיקרובקרים"
   ]
  },
  "Computer Architecture": {
   "category": "Systems & Networking",
   "aliases": [
    "computer architecture",
-   "ארכיטקטורה ומבנה המחשב"
+   "ארכיטקטורה ומבנה המחשב",
+   "ארכיטקטורת מחשבים",
+   "ארכיטקטורת מחשב",
+   "מבנה המחשב"
   ]
  },
  "Command Line": {
@@ -1212,7 +1509,10 @@
    "command-line",
    "command line",
    "CLI",
-   "terminal"
+   "terminal",
+   "שורת פקודה",
+   "שורת הפקודה",
+   "טרמינל"
   ]
  },
  "Information Security": {
@@ -1224,7 +1524,9 @@
    "cyber",
    "security",
    "אבטחת מידע",
-   "סייבר"
+   "סייבר",
+   "אבטחת סייבר",
+   "הגנת סייבר"
   ]
  },
  "Offensive Security": {
@@ -1237,7 +1539,14 @@
    "pen testing",
    "attack techniques",
    "common attack techniques",
-   "security tools"
+   "security tools",
+   "סייבר התקפי",
+   "סייבר התקפית",
+   "מבדקי חדירה",
+   "בדיקות חדירה",
+   "בדיקות חדירות",
+   "בדיקות חוסן",
+   "האקינג"
   ]
  },
  "Web Application Security": {
@@ -1247,7 +1556,10 @@
    "web security",
    "OWASP",
    "web security standards",
-   "application security"
+   "application security",
+   "אבטחת אפליקציות",
+   "אבטחת יישומים",
+   "אבטחת אתרים"
   ]
  },
  "Access Control": {
@@ -1257,7 +1569,9 @@
    "access controls",
    "user access",
    "permissions",
-   "הרשאות"
+   "הרשאות",
+   "בקרת גישה",
+   "ניהול הרשאות"
   ]
  },
  "Firewall": {
@@ -1268,7 +1582,10 @@
    "firewall settings",
    "firewall configuration",
    "firewall management",
-   "חומת אש"
+   "חומת אש",
+   "פיירוול",
+   "פיירוולים",
+   "חומות אש"
   ]
  },
  "Security Patching": {
@@ -1279,20 +1596,28 @@
    "patches",
    "patching",
    "security updates",
-   "עדכוני אבטחה"
+   "עדכוני אבטחה",
+   "טלאי אבטחה",
+   "פאצ'ים",
+   "פאצ׳ים"
   ]
  },
  "Compliance": {
   "category": "Security",
   "aliases": [
    "compliance",
-   "regulatory compliance"
+   "regulatory compliance",
+   "רגולציה",
+   "עמידה ברגולציה",
+   "עמידה בתקנים",
+   "ציות"
   ]
  },
  "Cloud Security": {
   "category": "Security",
   "aliases": [
-   "cloud security"
+   "cloud security",
+   "אבטחת ענן"
   ]
  },
  "AI Red Teaming": {
@@ -1302,20 +1627,24 @@
    "red teaming",
    "red-team",
    "AI red team",
-   "adversarial"
+   "adversarial",
+   "צוות אדום",
+   "רד טים"
   ]
  },
  "Jira": {
   "category": "Tools",
   "aliases": [
    "Jira",
-   "ג'ירה"
+   "ג'ירה",
+   "ג׳ירה"
   ]
  },
  "Postman": {
   "category": "Tools",
   "aliases": [
-   "Postman"
+   "Postman",
+   "פוסטמן"
   ]
  },
  "Visual Studio Code": {
@@ -1328,12 +1657,18 @@
  },
  "Visual Studio": {
   "category": "Tools",
-  "aliases": [],
+  "aliases": [
+   "ויז'ואל סטודיו",
+   "ויז׳ואל סטודיו",
+   "ויזואל סטודיו"
+  ],
   "pattern": "(?<![\\w#+.])Visual Studio(?!\\s+Code)(?![\\w#+])"
  },
  "Excel": {
   "category": "Tools",
-  "aliases": [],
+  "aliases": [
+   "אקסל"
+  ],
   "pattern": "(?<![\\w#+.])Excel(?![\\w#+])"
  },
  "Office 365": {
@@ -1343,26 +1678,32 @@
    "Microsoft 365",
    "O365",
    "MS Office",
-   "Microsoft Office"
+   "Microsoft Office",
+   "אופיס",
+   "חבילת אופיס",
+   "תוכנות אופיס"
   ]
  },
  "Salesforce": {
   "category": "Tools",
   "aliases": [
-   "Salesforce"
+   "Salesforce",
+   "סיילספורס"
   ]
  },
  "SAP": {
   "category": "Tools",
   "aliases": [
-   "SAP"
+   "SAP",
+   "סאפ"
   ]
  },
  "CRM": {
   "category": "Tools",
   "aliases": [
    "CRM",
-   "customer relationship management"
+   "customer relationship management",
+   "ניהול קשרי לקוחות"
   ]
  },
  "ERP": {
@@ -1374,14 +1715,16 @@
  "Teamcenter": {
   "category": "Tools",
   "aliases": [
-   "Teamcenter"
+   "Teamcenter",
+   "טימסנטר"
   ]
  },
  "SolidWorks PDM": {
   "category": "Tools",
   "aliases": [
    "SolidWorks PDM",
-   "SolidWorks"
+   "SolidWorks",
+   "סולידוורקס"
   ]
  },
  "PLM/PDM": {
@@ -1389,14 +1732,17 @@
   "aliases": [
    "PLM",
    "PDM",
-   "product lifecycle management"
+   "product lifecycle management",
+   "ניהול מחזור חיי מוצר"
   ]
  },
  "Google Maps API": {
   "category": "Tools",
   "aliases": [
    "Google Maps API",
-   "Google Maps"
+   "Google Maps",
+   "גוגל מפות",
+   "מפות גוגל"
   ]
  },
  "npm": {
@@ -1415,7 +1761,8 @@
  "Pandas": {
   "category": "Tools",
   "aliases": [
-   "Pandas"
+   "Pandas",
+   "פנדס"
   ]
  },
  "Plotly": {
@@ -1431,7 +1778,9 @@
  },
  "Unity": {
   "category": "Tools",
-  "aliases": [],
+  "aliases": [
+   "יוניטי"
+  ],
   "pattern": "(?<![\\w#+.])Unity(?![\\w#+])"
  },
  "Agile": {
@@ -1440,7 +1789,13 @@
    "Agile",
    "agile methodologies",
    "Agile/Scrum",
-   "agile development"
+   "agile development",
+   "אג'ייל",
+   "אג׳ייל",
+   "אג'יל",
+   "אג׳יל",
+   "אג'ילי",
+   "אג׳ילי"
   ]
  },
  "Scrum": {
@@ -1448,14 +1803,21 @@
   "aliases": [
    "Scrum",
    "Scrum methodology",
-   "Agile/Scrum"
+   "Agile/Scrum",
+   "סקראם",
+   "סקרם",
+   "ספרינטים"
   ]
  },
  "Code Review": {
   "category": "Methodologies",
   "aliases": [
    "code review",
-   "code reviews"
+   "code reviews",
+   "סקירת קוד",
+   "סקירות קוד",
+   "ביקורת קוד",
+   "קוד ריוויו"
   ]
  },
  "SDLC": {
@@ -1463,7 +1825,9 @@
   "aliases": [
    "SDLC",
    "software development life cycle",
-   "software development lifecycle"
+   "software development lifecycle",
+   "מחזור חיי פיתוח",
+   "מחזור חיי תוכנה"
   ]
  },
  "Data Structures": {
@@ -1483,7 +1847,8 @@
    "Dijkstra",
    "Dijkstra's",
    "אלגוריתם",
-   "אלגוריתמים"
+   "אלגוריתמים",
+   "Dijkstra׳s"
   ]
  },
  "User Research": {
@@ -1492,7 +1857,10 @@
    "user research",
    "surveys",
    "survey",
-   "product-market fit"
+   "product-market fit",
+   "מחקר משתמשים",
+   "סקר משתמשים",
+   "סקרי משתמשים"
   ]
  },
  "Best Practices": {
@@ -1502,7 +1870,10 @@
    "engineering best practices",
    "industry best practices",
    "coding standards",
-   "code standards"
+   "code standards",
+   "שיטות עבודה מומלצות",
+   "סטנדרטים של קוד",
+   "סטנדרטי קוד"
   ]
  },
  "Software Engineering": {
@@ -1630,9 +2001,7 @@
    "course materials",
    "lecturer",
    "עוזר הוראה",
-   "הוראה",
-   "סטודנטים",
-   "סטודנט"
+   "הוראה"
   ]
  },
  "Feedback & Assessment": {
@@ -1664,8 +2033,7 @@
    "enterprise client",
    "customers",
    "clients",
-   "שירות לקוחות",
-   "לקוחות"
+   "שירות לקוחות"
   ]
  },
  "Automation": {
@@ -1706,7 +2074,9 @@
    "implementer",
    "הטמעה",
    "הטמעת",
-   "מטמיע"
+   "מטמיע",
+   "הטמעות",
+   "מטמיעה"
   ]
  },
  "IT Asset Management": {
@@ -1717,7 +2087,10 @@
    "hardware assets",
    "inventory",
    "cataloged",
-   "cataloging"
+   "cataloging",
+   "ניהול ציוד",
+   "ציוד מחשוב",
+   "ניהול נכסי IT"
   ]
  },
  "Software Updates": {
@@ -1727,7 +2100,9 @@
    "software update",
    "update deployment",
    "updates",
-   "עדכוני תוכנה"
+   "עדכוני תוכנה",
+   "עדכוני מערכת",
+   "עדכוני גרסה"
   ]
  },
  "Process Improvement": {
@@ -1743,7 +2118,9 @@
    "business process",
    "process analysis",
    "שיפור תהליכים",
-   "ייעול"
+   "ייעול",
+   "ייעול תהליכים",
+   "שיפור תהליכי עבודה"
   ]
  },
  "Product Development": {
@@ -1753,7 +2130,13 @@
    "product roadmap",
    "product roadmaps",
    "business requirements",
-   "product requirements"
+   "product requirements",
+   "פיתוח מוצר",
+   "פיתוח מוצרים",
+   "דרישות מוצר",
+   "דרישות עסקיות",
+   "אפיון מוצר",
+   "מפת דרכים"
   ]
  },
  "Full-Stack Development": {
@@ -1763,7 +2146,10 @@
    "full stack",
    "fullstack",
    "פולסטאק",
-   "פול סטאק"
+   "פול סטאק",
+   "פול-סטאק",
+   "פולסטק",
+   "פול סטק"
   ]
  },
  "Web Development": {
@@ -1778,7 +2164,12 @@
    "web app",
    "web apps",
    "web",
-   "פיתוח אתרים"
+   "פיתוח אתרים",
+   "פיתוח ווב",
+   "אתרי אינטרנט",
+   "אתר אינטרנט",
+   "אפליקציות ווב",
+   "ווב"
   ]
  },
  "Game Development": {
@@ -1789,7 +2180,10 @@
    "games",
    "game",
    "gaming",
-   "פיתוח משחקים"
+   "פיתוח משחקים",
+   "משחקים",
+   "משחקי מחשב",
+   "גיימינג"
   ]
  },
  "Information Systems": {
@@ -1807,13 +2201,18 @@
    "enterprise systems",
    "enterprise software",
    "enterprise system",
-   "enterprise platforms"
+   "enterprise platforms",
+   "מערכות ארגוניות",
+   "מערכת ארגונית",
+   "תוכנה ארגונית"
   ]
  },
  "SaaS": {
   "category": "Duties & Domains",
   "aliases": [
-   "SaaS"
+   "SaaS",
+   "סאס",
+   "תוכנה כשירות"
   ]
  },
  "IT Service Management": {
@@ -1822,7 +2221,9 @@
    "IT Service Management",
    "ITSM",
    "ITIL",
-   "service management"
+   "service management",
+   "ניהול שירותי IT",
+   "ניהול שירות"
   ]
  },
  "Reporting": {
@@ -1831,7 +2232,11 @@
    "reports",
    "reporting",
    "report generation",
-   "דוחות"
+   "דוחות",
+   "דו\"חות",
+   "דו״חות",
+   "הפקת דוחות",
+   "דוח"
   ]
  },
  "Problem Solving": {
@@ -1853,7 +2258,11 @@
    "critical thinking",
    "חשיבה לוגית",
    "חשיבה אנליטית",
-   "כישורים אנליטיים"
+   "כישורים אנליטיים",
+   "יכולת אנליטית",
+   "יכולות אנליטיות",
+   "חשיבה ביקורתית",
+   "יכולות ניתוח"
   ]
  },
  "Self-Learning": {
@@ -1868,7 +2277,13 @@
    "continuous learning",
    "quick adaptation",
    "learn new technologies",
-   "למידה עצמית"
+   "למידה עצמית",
+   "יכולת למידה",
+   "למידה מהירה",
+   "לומד מהר",
+   "לומדת מהר",
+   "אוטודידקט",
+   "אוטודידקטית"
   ]
  },
  "Ownership": {
@@ -1878,7 +2293,11 @@
    "sense of ownership",
    "ownership mindset",
    "ownership mentality",
-   "accountability"
+   "accountability",
+   "תחושת אחריות",
+   "אחריות אישית",
+   "ראש גדול",
+   "אחריותיות"
   ]
  },
  "Attention to Detail": {
@@ -1887,7 +2306,13 @@
    "attention to detail",
    "detail-oriented",
    "detail oriented",
-   "meticulous"
+   "meticulous",
+   "תשומת לב לפרטים",
+   "יסודיות",
+   "יסודי",
+   "יסודית",
+   "קפדנות",
+   "עין לפרטים"
   ]
  },
  "Communication Skills": {
@@ -1896,7 +2321,15 @@
    "communication skills",
    "interpersonal",
    "written communication",
-   "verbal communication"
+   "verbal communication",
+   "כישורי תקשורת",
+   "יכולת תקשורת",
+   "יכולות תקשורת",
+   "יחסי אנוש",
+   "תקשורת בין-אישית",
+   "תקשורת בינאישית",
+   "יכולת ביטוי",
+   "יכולות ביטוי"
   ]
  },
  "Teamwork & Collaboration": {
@@ -1933,7 +2366,8 @@
    "perseverance",
    "determined",
    "התמדה",
-   "חוסן"
+   "חוסן",
+   "נחישות"
   ]
  },
  "Planning & Prioritization": {
@@ -1944,7 +2378,11 @@
    "prioritizing",
    "time management",
    "planning",
-   "תיעדוף"
+   "תיעדוף",
+   "ניהול זמן",
+   "סדרי עדיפויות",
+   "תעדוף",
+   "יכולת תכנון"
   ]
  },
  "Working Under Pressure": {
@@ -1955,7 +2393,12 @@
    "fast paced",
    "tight deadlines",
    "deadlines",
-   "תחת לחץ"
+   "תחת לחץ",
+   "עבודה בלחץ",
+   "עמידה בלחץ",
+   "עמידה בלוחות זמנים",
+   "לוחות זמנים צפופים",
+   "סביבה דינמית"
   ]
  },
  "Leadership": {
@@ -1963,7 +2406,13 @@
   "aliases": [
    "leadership",
    "team lead",
-   "team leader"
+   "team leader",
+   "מנהיגות",
+   "יכולת הובלה",
+   "יכולות הובלה",
+   "הובלת צוות",
+   "הובלת צוותים",
+   "הובלת פרויקטים"
   ]
  },
  "Entrepreneurship": {
@@ -1972,7 +2421,10 @@
    "entrepreneurship",
    "entrepreneurial",
    "initiative",
-   "יזמות"
+   "יזמות",
+   "יוזמה",
+   "יזמי",
+   "יזמית"
   ]
  },
  "Adaptability": {
@@ -1980,7 +2432,10 @@
   "aliases": [
    "adaptability",
    "adaptable",
-   "flexible thinking"
+   "flexible thinking",
+   "גמישות מחשבתית",
+   "יכולת הסתגלות",
+   "הסתגלות"
   ]
  },
  "Motivation": {
@@ -1990,7 +2445,10 @@
    "highly motivated",
    "motivation",
    "passionate",
-   "מוטיבציה"
+   "מוטיבציה",
+   "תשוקה",
+   "נלהב",
+   "נלהבת"
   ]
  }
 }

@@ -234,14 +234,15 @@ CITIES = {
 
 
 def _norm_place_text(text: str) -> str:
-    t = re.sub(r"['’׳`\"״]", "", (text or "").lower())
+    t = re.sub(r"ת[\"״]א", "תל אביב", (text or "").lower())  # the abbreviation, before quotes are dropped
+    t = re.sub(r"['’׳`\"״]", "", t)
     return re.sub(r"\s+", " ", re.sub(r"[\-–—_,;/|()]+", " ", t)).strip()
 
 
 def _place_rx(spellings: list[str], *, city: bool = False) -> re.Pattern:
     alts = "|".join(re.escape(_norm_place_text(s)) for s in sorted(spellings, key=len, reverse=True))
     district = r"(?<!מחוז )(?! district)" if city else ""  # "Haifa District" is a region, not the city
-    return re.compile(rf"(?<![\w֐-׿]){district}[בל]?(?:{alts})(?![\w֐-׿]){district}")
+    return re.compile(rf"(?<![\w֐-׿]){district}ו?[בל]?(?:{alts})(?![\w֐-׿]){district}")  # "ובתל אביב"
 
 
 _CITY_RX = {city: _place_rx(sp, city=True) for city, (_, sp) in CITIES.items()}

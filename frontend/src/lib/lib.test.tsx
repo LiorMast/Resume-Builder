@@ -18,6 +18,7 @@ describe('keywordPattern', () => {
   })
   it('allows a Hebrew prefix letter', () => {
     expect('ניסיון בפייתון'.match(keywordPattern('Python', 'פייתון'))?.[0]).toBe('בפייתון')
+    expect('ובבדיקות'.match(keywordPattern('Software Testing', 'בדיקות'))?.[0]).toBe('ובבדיקות')
   })
 })
 

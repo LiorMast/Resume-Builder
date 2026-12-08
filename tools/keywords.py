@@ -14,7 +14,7 @@ INDEX_COLUMNS = ["keyword", "category", "aliases", "profile_tier", "n_parts", "n
                  "verified_part_ids"]
 
 _HEB = re.compile(r"[֐-׿]")
-_HEB_PREFIX = "[והבלמשכ]?"
+_HEB_PREFIX = "[והבלמשכ]{0,2}"  # "ובבדיקות"
 
 
 @dataclass
@@ -53,8 +53,9 @@ def parse_keywords(data: dict) -> list[Keyword]:
         if entry.get("pattern"):
             alts.append("(?:" + entry["pattern"] + ")")
         hints = () if entry.get("pattern") else tuple(_fold(a) for a in aliases)
-        out.append(Keyword(name=name, category=entry["category"], regex=re.compile("|".join(alts)), aliases=aliases,
-                           hints=hints))
+        # ASCII: \w and \b leave Hebrew letters out, so "בJava" (a prefix letter, no hyphen) still matches
+        out.append(Keyword(name=name, category=entry["category"], regex=re.compile("|".join(alts), re.ASCII),
+                           aliases=aliases, hints=hints))
     return out
 
 

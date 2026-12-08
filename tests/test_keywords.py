@@ -36,6 +36,36 @@ def test_hebrew_prefix():
     assert "Databases" in tags("תכנון מסדי נתונים ושאילתות SQL")
 
 
+def test_english_after_a_hebrew_prefix_letter():
+    assert "Java" in tags("ניסיון בJava") and "Python" in tags("כתיבת קוד בPython.")
+    assert "React" in tags("פיתוח בReact") and "React" not in tags("פיתוח בReact Native")
+    assert ".NET" in tags("עבודה ב.NET") and "C++" in tags("הכתיבה בC++/C")
+    assert "Web Development" in tags("תוכנה Webית")
+
+
+def test_hebrew_names_and_two_prefix_letters():
+    assert "Software Testing" in tags("ובבדיקות רגרסיה") and "Kubernetes" in tags("עבודה עם דוקרים וקוברנטיס")
+    assert "React" in tags("פיתוח בריאקט") and "React" not in tags("ריאקט נייטיב")
+    assert "React Native" in tags("ריאקט נייטיב")
+    assert "JavaScript" in tags("ג׳אווה סקריפט") and "JavaScript" in tags("ג'אווה סקריפט")  # geresh or apostrophe
+
+
+# Written in Latin letters in Hebrew postings too, so they have no Hebrew alias.
+LATIN_ONLY = {"YAML", "XML", "HTML", "CSS", "SCSS", "LESS", "Next.js", "Webpack", "Babel", "TanStack", "ASP.NET Core",
+              "Entity Framework", "LINQ", "WCF", "WinForms", "SQLAlchemy", "REST APIs", "AsyncAPI", "OAuth2",
+              "MS SQL Server", "MySQL", "DynamoDB", "Supabase", "AWS EC2", "AWS Lambda", "AWS S3", "AWS IAM",
+              "AWS VPC", "AWS API Gateway", "AWS ALB", "AWS ECR", "CloudFormation", "Cloud Run", "GitHub Actions",
+              "GitLab CI/CD", "JUnit", "Appium", "Antigravity", "MCP", "TCP/IP", "Visual Studio Code", "ERP", "npm",
+              "pip", "Plotly", "Snap"}
+
+
+def test_every_keyword_has_a_hebrew_form():
+    data = json.loads(KW_PATH.read_text(encoding="utf-8"))
+    hebrew = {name for name, e in data.items()
+              if any(re.search("[֐-׿]", a) for a in [*e.get("aliases", []), e.get("pattern", "")])}
+    assert set(data) - hebrew == LATIN_ONLY
+
+
 def test_hints_only_skip_regexes_that_cannot_match():
     kws = load_keywords(KW_PATH)
     text = "TECHNICAL\n  Support,  ci/cd and ניהול ידע ותיעוד; react native, C/C++ and node.JS"

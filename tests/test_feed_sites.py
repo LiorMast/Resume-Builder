@@ -163,3 +163,35 @@ def test_site_feeds_are_chosen_by_host_and_read_whole():
         "careers_page:www.ness-tech.co.il:43350", "https://www.ness-tech.co.il/careers/job/43350", "Center",
         "2026-11-29T00:00:00+00:00", "he")
     assert "someone" not in j.description and "\n" in j.description          # recruiter not kept; <BR> breaks lines
+
+
+# ---------------------------------------------------------------- GotFriends (list pages holding each job's text)
+GF_LIST = "https://www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/"
+GF_CARD = """<div class="item"><a href="/jobslobby/software/graduate-with-high-honors/{href}/" class="position p-1108">
+<h2 class="title">{title}</h2></a><strong class="hotornot ir">משרה חמה</strong>
+<div class="item_content"><div class="inner"><section class="info meta"><dl><dd><span class="info-label">מיקום:</span>
+<span class="info-data"> {place} </span></dd></dl></section>
+<div class="desc"><div class="title_c">תיאור המשרה:</div>פיתוח בPython ו-React.<br />עבודה במודל היברידי.</div>
+<div class="desc"><div class="title_c">דרישות המשרה:</div><p>- תואר ראשון בהצטיינות<br />- שנתיים ניסיון בפיתוח</p></div>
+<div class="career_num">מס&#x27; משרה: {num}</div></div></div></div>"""
+
+
+def gf_page(*cards) -> str:
+    return f'<div class="careers_list jobs_list"><div class="list">{"".join(GF_CARD.format(**c) for c in cards)}</div></div>'
+
+
+def test_gotfriends_reads_list_pages_until_one_repeats():
+    a = {"href": "144338", "title": "Backend Developer בחברת סייבר", "place": "ת&quot;א והמרכז", "num": "144338"}
+    b = {"href": "junior-developer-בחברת-סטארטפ", "title": "Junior Developer", "place": "השרון", "num": "140598"}
+    page2 = gf_page(b, b)  # a page can list a job twice
+    jobs, asked = fetch_one({"ats": "careers_page", "board": GF_LIST, "company": "GotFriends"},
+                            {f"{GF_LIST}?page=1": gf_page(a), f"{GF_LIST}?page=2": page2,
+                             f"{GF_LIST}?page=3": page2})  # past the end the site shows its last page again
+    assert asked == [f"{GF_LIST}?page={n}" for n in (1, 2, 3)]
+    assert [(j.id, j.url, j.city, j.region, j.language) for j in jobs] == [
+        ("careers_page:www.gotfriends.co.il:144338", f"{GF_LIST}144338/", "Tel Aviv", "Gush Dan", "he"),
+        ("careers_page:www.gotfriends.co.il:140598", f"{GF_LIST}junior-developer-בחברת-סטארטפ/", "", "Sharon", "he")]
+    j = jobs[0]
+    assert j.company == "GotFriends" and j.title == "Backend Developer בחברת סייבר" and j.location == 'ת"א והמרכז'
+    assert "פיתוח בPython" in j.description and "דרישות המשרה" in j.description and "משרה חמה" not in j.description
+    assert (j.work_model, j.min_years) == ("hybrid", 2)

@@ -582,6 +582,8 @@ def test_detect_category(title, category):
     ("Tel Aviv District, Israel", ("", "Gush Dan")), ("Haifa District", ("", "Haifa")),
     ("Migdal Ha-Emek", ("Migdal HaEmek", "North")), ("Beer-Sheva", ("Beer Sheva", "South")),
     ("השיזף 4, רעננה 4366411, Haifa", ("Raanana", "Sharon")), ("Remote", ("", "")),
+    ('ת"א והמרכז', ("Tel Aviv", "Gush Dan")), ("ת״א", ("Tel Aviv", "Gush Dan")), ("השרון", ("", "Sharon")),
+    ("חיפה והצפון", ("Haifa", "Haifa")), ("ובתל אביב", ("Tel Aviv", "Gush Dan")), ("תא שטח", ("", "")),
 ])
 def test_detect_place(location, place):
     assert D.detect_place(location) == place

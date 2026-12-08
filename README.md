@@ -94,8 +94,10 @@ backs. Use those as a list of what to learn or add to the profile.
   resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
 - **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever, Ashby,
   Comeet, SmartRecruiters), their careers site (Jobvite, SAP SuccessFactors, Radancy, or any page listing job links;
-  Elbit's and Ness's sites through their own job feeds), or their LinkedIn jobs (LinkedIn's pages for logged-out
-  visitors). Boards that list every country are searched in Israel unless the board names another place
+  Elbit's and Ness's sites through their own job feeds), GotFriends' job lists (a recruiting agency; follow a list's
+  address, e.g. `www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/`), or their LinkedIn jobs
+  (LinkedIn's pages for logged-out visitors). The keyword dictionary has Hebrew forms for its keywords, so Hebrew
+  postings are scored too. Boards that list every country are searched in Israel unless the board names another place
   (`careers.example.com:GB`, `COMPANY_ID:Location`). Where a list carries no job text, a job's own page is read the
   first time it is seen, for at most 25 new jobs per company per fetch. LinkedIn requests are spaced 5 seconds apart,
   and when LinkedIn asks for a pause it is waited out. Postings found on several boards are shown once, and jobs no

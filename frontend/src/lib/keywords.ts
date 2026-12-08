@@ -4,7 +4,7 @@ const HEB = /[֐-׿]/
 function aliasPattern(alias: string): string {
   const body = alias.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')
   return HEB.test(alias)
-    ? `(?<![\\u0590-\\u05FF])[והבלמשכ]?${body}(?![\\u0590-\\u05FF])`
+    ? `(?<![\\u0590-\\u05FF])[והבלמשכ]{0,2}${body}(?![\\u0590-\\u05FF])`
     : `(?<![\\w#+.])${body}(?![\\w#+])`
 }
 

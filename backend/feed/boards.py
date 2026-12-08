@@ -1,7 +1,7 @@
 """Fetch open jobs from the public job-board APIs that applicant-tracking systems publish for careers pages
 (Greenhouse, Lever, Ashby, Comeet, SmartRecruiters), from careers sites (Jobvite, SAP SuccessFactors, Radancy, or a
-plain list of job links), and from LinkedIn's job pages for logged-out visitors: no login. Postings found elsewhere
-are added by hand."""
+plain list of job links), from GotFriends' job lists, and from LinkedIn's job pages for logged-out visitors: no login.
+Postings found elsewhere are added by hand."""
 from __future__ import annotations
 
 import hashlib
@@ -505,6 +505,11 @@ def parse_job_links(markup: str, page_url: str, prefix: str) -> list[dict]:
     return list(cards.values())
 
 
+def place_in_text(text: str) -> str:
+    """The first city a job's text names, else its first region ('' when none)."""
+    return next(iter(find_cities(text) or find_regions(text)), "")
+
+
 def read_job_page(markup: str, url: str, prefix: str) -> dict:
     """A job page of a careers site: its text, its title (JobPosting data, else the first <h1>), its place
     (JobPosting data, else the first city or region the text names) and date. Blocks linking to other jobs (a
@@ -514,9 +519,7 @@ def read_job_page(markup: str, url: str, prefix: str) -> dict:
     for card in {id(c): c for c in (_card(a, others) for a in others)}.values():
         card.decompose()
     found, source = parse_posting(str(soup))
-    place = found["location"] if source == "jobposting" else ""
-    if not place:
-        place = next(iter(find_cities(found["text"]) or find_regions(found["text"])), "")
+    place = (found["location"] if source == "jobposting" else "") or place_in_text(found["text"])
     return {"text": found["text"], "title": found["title"] if source == "jobposting" else node_text(soup.select_one("h1")),
             "location": place, "posted": found.get("posted", "")}
 
@@ -565,9 +568,56 @@ SITE_FEEDS = {
 }
 
 
+# ---------------------------------------------------------------- GotFriends (an agency's job lists, in Hebrew)
+GOTFRIENDS_PAGES = 20  # list pages read per list (10 jobs each)
+
+
+def parse_gotfriends_list(markup: str, base: str) -> list[dict]:
+    """The jobs on a GotFriends list page, each with its whole text: {id, title, location, text, url}. The id is the
+    card's job number (some links carry a title instead); some cards name no place."""
+    out = []
+    for item in BeautifulSoup(markup or "", "html.parser").select(".careers_list .item"):
+        num, link = re.search(r"\d+", node_text(item.select_one(".career_num"))), item.select_one("a.position[href]")
+        if not num or not link:
+            continue
+        out.append({"id": num.group(), "title": node_text(item.select_one(".title")) or node_text(link),
+                    "location": node_text(item.select_one(".info-data")),
+                    "text": "\n\n".join(t for d in item.select(".desc") if (t := html_to_text(str(d)))),
+                    "url": urllib.parse.urljoin(base, link["href"])})
+    return out
+
+
+def fetch_gotfriends(url: str, company: str, fetch: Fetch, seen: datetime) -> list[Job]:
+    """A GotFriends job list (www.gotfriends.co.il/jobslobby/<field>/<role>/), page by page. A page number past the
+    end shows the last page again, so reading stops at a page with no new jobs."""
+    base = urllib.parse.urlunsplit(urllib.parse.urlsplit(url)._replace(query=""))
+    found: set[str] = set()
+
+    def read_page(_, page: int) -> list[dict]:  # a page can list a job twice
+        cards = {c["id"]: c for c in parse_gotfriends_list(fetch(f"{base}?page={page + 1}"), base)
+                 if c["id"] not in found}
+        found.update(cards)
+        return list(cards.values())
+
+    out = []
+    for card in read_list_pages(read_page, GOTFRIENDS_PAGES):
+        job = Job(id=f"careers_page:www.gotfriends.co.il:{card['id']}", source="careers_page", company=company,
+                  title=card["title"], url=card["url"], location=card["location"] or place_in_text(card["text"]),
+                  description=card["text"])
+        out.append(finish(job, seen))
+    return out
+
+
+# Careers sites read page by page with a reader of their own.
+SITE_READERS = {"www.gotfriends.co.il": fetch_gotfriends}
+
+
 def fetch_careers_page(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
-    """A careers site: its own job feed when SITE_FEEDS knows one, else the jobs its list page links to."""
+    """A careers site: its own reader or job feed when SITE_READERS or SITE_FEEDS knows one, else the jobs its list
+    page links to."""
     url, host, prefix = careers_page(board)
+    if host in SITE_READERS:
+        return SITE_READERS[host](url, company, fetch, seen)
     if host in SITE_FEEDS:
         feed_url, parse = SITE_FEEDS[host]
         return parse(_json(fetch(feed_url)), company, seen)
