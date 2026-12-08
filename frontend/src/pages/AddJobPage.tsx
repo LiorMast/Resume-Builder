@@ -10,6 +10,7 @@ import { PasteDropzone } from '@/components/PasteDropzone'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { shortDate } from '@/lib/format'
+import { useFollowBoard } from '@/features/feed/useFollowBoard'
 import { LinkStart } from '@/features/jobs/LinkStart'
 import { openBeside, readScreenshot } from '@/features/jobs/posting'
 
@@ -31,6 +32,7 @@ export function AddJobPage() {
   const [read, setRead] = useState<PostingRead | null>(null)
   const [dupes, setDupes] = useState<Duplicates>({ link: null, similar: [] })
   const [keepBoth, setKeepBoth] = useState(false)
+  const board = useFollowBoard()
 
   function reset() {
     setStep('start'); setUrl(''); setText(''); setRead(null); setKeepBoth(false)
@@ -57,6 +59,7 @@ export function AddJobPage() {
     onSuccess: (r, link) => {
       setRead(r); setText(r.text); take(r); setStep('details')
       if (!r.complete) openBeside(link.includes('://') ? link : `https://${link}`)
+      board.offer(link, r.company)
     },
     onError: toastError,
   })
@@ -183,6 +186,7 @@ export function AddJobPage() {
           </div>
         </form>
       )}
+      {board.dialog}
     </div>
   )
 }

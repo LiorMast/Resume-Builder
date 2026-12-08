@@ -32,7 +32,8 @@ from tools.repository import load_repository
 ROOT = Path(__file__).resolve().parent.parent
 JSON_DOCS = {"keywords": 1, "custom_parts": 2, "status_overrides": 2, "generate_defaults": 2}  # name -> indent
 INT_INDEX_COLUMNS = ("n_parts", "n_verified", "n_resumes")
-FEED_DOCS = {"feed_profile": "search_profile", "feed_companies": "companies", "feed_presets": "presets"}  # -> jobs/
+FEED_DOCS = {"feed_profile": "search_profile", "feed_companies": "companies", "feed_presets": "presets",
+             "feed_board_skips": "board_skips"}  # -> jobs/
 
 
 def _read_json(path: Path):

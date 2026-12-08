@@ -195,3 +195,30 @@ def test_export_import_keeps_settings_saved_and_manual_postings(feed, tmp_path):
     assert "Kubernetes" in tags["lever:beta:abc"]
     assert data.profile()["locations"] == ["Haifa"] and list(data.presets()) == ["Remote"]
     assert len(data.companies()) == 4
+
+
+def test_a_pasted_links_board_is_offered_until_followed_or_skipped(feed):
+    def suggest(url, company=""):
+        r = feed.post("/api/feed/boards/suggest", json={"url": url, "company": company})
+        assert r.status_code == 200, r.json
+        return r.json["suggestion"]
+    assert suggest("https://jobs.lever.co/beta/abc") is None                 # followed (fixture's lever:beta)
+    assert suggest("https://www.linkedin.com/jobs/view/123", "Gee") is None   # followed by name, on Ashby
+    offer = suggest("https://jobs.lever.co/delta/x1", "Delta")
+    assert offer == {"ats": "lever", "board": "delta", "company": "Delta", "url": "https://jobs.lever.co/delta",
+                     "check": [], "key": "lever:delta"}
+
+    added = feed.post("/api/feed/companies", json={k: offer[k] for k in ("ats", "board", "company", "url")})
+    assert added.status_code == 200 and added.json["companies"][-1]["board"] == "delta"
+    again = feed.post("/api/feed/companies", json={"ats": "lever", "board": "DELTA", "company": "Delta"})
+    assert len(again.json["companies"]) == 5                                  # kept once
+    assert suggest("https://jobs.lever.co/delta/x2") is None
+
+    offer = suggest("https://www.linkedin.com/jobs/view/456", "Epsilon")
+    assert offer["check"] == ["board"]
+    assert feed.post("/api/feed/boards/skip", json={"key": offer["key"]}).status_code == 200
+    assert suggest("https://www.linkedin.com/jobs/view/789", "Epsilon") is None
+
+    assert feed.post("/api/feed/companies", json={"ats": "comeet", "board": "08.004"}).status_code == 400
+    assert feed.post("/api/feed/companies", json={"ats": "lever", "board": ""}).status_code == 400
+    assert feed.post("/api/feed/companies", json={"ats": "bogus", "board": "x"}).status_code == 400

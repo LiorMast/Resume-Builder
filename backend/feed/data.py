@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from backend import store
-from backend.feed import boards
+from backend.feed import boards, discover
 from backend.feed.boards import Fetch, Progress, clean_companies, fetch_all, is_enabled
 from backend.feed.filters import clean_facets, clean_profile
 from backend.feed.pool import Job, iso, job_from_dict, merge, now_utc, prune
@@ -76,6 +76,31 @@ def save_companies(data) -> list[dict]:
     cleaned = clean_companies(data if isinstance(data, list) else [])
     store.put_doc("feed_companies", cleaned)
     return cleaned
+
+
+def add_company(entry: dict) -> list[dict]:
+    """Follow one more company (kept once: a board already followed is not added again); the list as saved."""
+    followed = companies()
+    if any(discover.board_keys(entry["ats"], entry["board"]) & discover.board_keys(c["ats"], c["board"])
+           for c in followed):
+        return followed
+    return save_companies([*followed, entry])
+
+
+def skipped_boards() -> list[str]:
+    """The boards (discover's keys) the user asked not to be offered again."""
+    saved = store.get_doc("feed_board_skips", [])
+    return saved if isinstance(saved, list) else []
+
+
+def skip_board(key: str) -> None:
+    store.put_doc("feed_board_skips", sorted({*skipped_boards(), key}))
+
+
+def suggest_board(url: str, company: str = "") -> dict | None:
+    """The board a job link comes from, when the feed does not follow it yet and the user did not skip it."""
+    found = discover.suggest_board(url, company)
+    return found if found and discover.is_new(found, companies(), skipped_boards()) else None
 
 
 def presets() -> dict[str, dict]:

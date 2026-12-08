@@ -12,11 +12,16 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ProfileField } from '@/features/profile/ProfileField'
+import { SkillsEditor } from '@/features/profile/SkillsEditor'
 import { dateTime } from '@/lib/format'
 import { isObj, type Json, type Obj, problemSections, sectionTitle } from '@/lib/profile'
 import { cn } from '@/lib/utils'
 
 interface Saved { version_id: number | null; data: Obj | null }
+
+/** Sections not in the nav: `skills` and `softSkills` are edited (and `skills` kept in step) on the Skills page. */
+const HIDDEN = new Set(['$schema', 'skills', 'softSkills'])
+const SKILL_SECTIONS = ['skillInventory', 'skills', 'softSkills']
 
 export function ProfilePage() {
   const qc = useQueryClient()
@@ -74,7 +79,7 @@ export function ProfilePage() {
   if (!saved) return null
   if (!saved.data || !draft) return <PageHeader title="Profile" description="No profile yet. Import your files with flask import-files." />
 
-  const sections = Object.keys(draft).filter((k) => k !== '$schema')
+  const sections = Object.keys(draft).filter((k) => !HIDDEN.has(k))
   const current = sections.includes(section) ? section : sections[0]
   const count = (v: Json) => (Array.isArray(v) ? v.length : isObj(v) ? null : null)
 
@@ -100,13 +105,15 @@ export function ProfilePage() {
                   k === current ? 'bg-accent font-medium' : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground')}>
                 <span className="flex-1">{sectionTitle(k)}</span>
                 {count(draft[k]) !== null && <span className="text-muted-foreground text-xs tabular-nums">{count(draft[k])}</span>}
-                {bad.has(k) && <span className="bg-bad size-1.5 rounded-full" aria-label="has problems" />}
+                {(bad.has(k) || (k === 'skillInventory' && SKILL_SECTIONS.some((x) => bad.has(x)))) && <span className="bg-bad size-1.5 rounded-full" aria-label="has problems" />}
               </button>
             ))}
           </nav>
           <section className="min-w-0">
             <h2 className="mb-3 text-[15px] font-semibold">{sectionTitle(current)}</h2>
-            <ProfileField key={current} label={current} value={draft[current]} onChange={(v) => setDraft({ ...draft, [current]: v })} />
+            {current === 'skillInventory'
+              ? <SkillsEditor key={base} profile={draft} problems={problems} onChange={setDraft} />
+              : <ProfileField key={current} label={current} value={draft[current]} onChange={(v) => setDraft({ ...draft, [current]: v })} />}
           </section>
         </div>
       )}

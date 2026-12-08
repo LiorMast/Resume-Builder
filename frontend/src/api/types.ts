@@ -369,3 +369,16 @@ export interface FeedCompanies {
   companies: FeedCompany[]
   systems: { ats: string; help: string }[]
 }
+
+/** The job board a pasted job link comes from, offered for the feed to follow. */
+export interface BoardSuggestion {
+  ats: string
+  board: string
+  company: string
+  /** The board's public page, kept for reference ('' when not known). */
+  url: string
+  /** What "don't ask again" remembers. */
+  key: string
+  /** The fields to fill in or confirm. */
+  check: ('company' | 'board')[]
+}

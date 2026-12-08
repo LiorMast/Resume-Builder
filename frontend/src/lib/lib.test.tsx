@@ -1,11 +1,12 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 import type { Resume } from '@/api/types'
 import { Marked } from '@/components/Marked'
+import { PillPanel } from '@/components/PillPanel'
 import { ResumePaper } from '@/components/ResumePaper'
 import { activeChips, ago, clearedFacets, DEFAULT_FACETS, dropChip, facetOptions, fromLines } from './feed'
 import { keywordPattern } from './keywords'
-import { blankLike, isTable, problemSections } from './profile'
+import { blankLike, isTable, type Json, problemSections, syncSkills } from './profile'
 import { withPreview } from './resume'
 
 describe('keywordPattern', () => {
@@ -69,6 +70,39 @@ describe('profile helpers', () => {
     const profile = { basics: { name: '' }, work: [{ id: 'dell' }], skillInventory: [] }
     expect(problemSections(["basics.name is empty.", "Fact 'dell.x' has no text.", "Skill 'Go' tier must be one of a"], profile))
       .toEqual(new Set(['basics', 'work', 'skillInventory']))
+  })
+  it('rebuilds the skills section from the evidenced inventory', () => {
+    const inventory = [
+      { name: 'Python', category: 'Languages', tier: 'evidenced' }, { name: 'C#', category: 'Languages', tier: 'evidenced' },
+      { name: 'Groovy', category: 'Languages', tier: 'rare' }, { name: 'Docker', category: 'DevOps', tier: 'evidenced' },
+      { name: 'Swift', category: 'Mobile', tier: 'rejected' },
+    ]
+    const previous: Json = [{ name: 'DevOps', keywords: ['Kubernetes'], level: 'x' }, { name: 'Mobile', keywords: ['Swift'] }]
+    expect(syncSkills([...inventory, { name: 'Ansible', category: 'DevOps', tier: 'evidenced' }], previous)[0])
+      .toEqual({ name: 'DevOps', keywords: ['Ansible', 'Docker'], level: 'x' })  // gone dropped, new added A→Z
+    expect(syncSkills(inventory, previous)).toEqual([
+      { name: 'DevOps', keywords: ['Docker'], level: 'x' },   // order and other keys kept
+      { name: 'Languages', keywords: ['C#', 'Python'] },      // new category last, A→Z, no rare skills
+    ])                                                         // Mobile has no evidenced skill left
+  })
+})
+
+describe('PillPanel', () => {
+  it('adds on Enter, removes with ×, and keeps the field when adding is refused', () => {
+    const onAdd = vi.fn((label: string) => (label === 'Go' ? 'Go is already in Languages' : undefined))
+    const onRemove = vi.fn()
+    render(<PillPanel title="Languages" items={[{ key: '0', label: 'Python' }]} onAdd={onAdd} onRemove={onRemove}
+      renderEditor={() => null} addPlaceholder="Add skill…" />)
+    const field = screen.getByLabelText('Add skill… (Languages)') as HTMLInputElement
+    fireEvent.change(field, { target: { value: ' Rust ' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(onAdd).toHaveBeenCalledWith('Rust')
+    expect(field.value).toBe('')
+    fireEvent.change(field, { target: { value: 'Go' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    expect(field.value).toBe('Go')
+    fireEvent.click(screen.getByLabelText('Remove Python'))
+    expect(onRemove).toHaveBeenCalledWith('0')
   })
 })
 

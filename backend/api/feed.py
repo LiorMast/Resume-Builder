@@ -12,7 +12,7 @@ from flask import jsonify, request
 from backend import store
 from backend.api import ApiError, body, bp, text_field
 from backend.feed import data
-from backend.feed.boards import ATS, ATS_HELP, is_enabled, manual_job
+from backend.feed.boards import ATS, ATS_HELP, board_url, is_enabled, manual_job
 from backend.feed.filters import (active_facets, candidates, clean_facets, facet_counts, feed, has_active_roles,
                                   is_new, suggest_titles, why_hidden)
 from backend.feed.query import apply_query, parse_query
@@ -157,6 +157,40 @@ def feed_put_companies():
     if not isinstance(companies, list):
         raise ApiError(400, "'companies' must be a list.")
     return _companies(data.save_companies(companies))
+
+
+@bp.post("/feed/companies")
+def feed_add_company():
+    """Follow one more company (from a pasted job link's board)."""
+    req = body()
+    ats, board = text_field(req, "ats"), text_field(req, "board")
+    if ats not in ATS:
+        raise ApiError(400, f"'ats' must be one of: {', '.join(ATS)}.")
+    if not board:
+        raise ApiError(400, "The board name is needed.")
+    try:
+        board_url(ats, board)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    return _companies(data.add_company({"ats": ats, "board": board, "company": text_field(req, "company"),
+                                        "url": text_field(req, "url")}))
+
+
+@bp.post("/feed/boards/suggest")
+def feed_suggest_board():
+    """The job board a pasted job link comes from, when the feed does not follow it yet (null otherwise)."""
+    req = body()
+    return jsonify({"suggestion": data.suggest_board(text_field(req, "url"), text_field(req, "company"))})
+
+
+@bp.post("/feed/boards/skip")
+def feed_skip_board():
+    """Stop offering a board (its suggestion's key)."""
+    key = text_field(body(), "key")
+    if not key:
+        raise ApiError(400, "The board's key is needed.")
+    data.skip_board(key)
+    return jsonify({"key": key})
 
 
 @bp.get("/feed/suggest-titles")

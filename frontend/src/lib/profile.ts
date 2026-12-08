@@ -26,7 +26,7 @@ export function entryTitle(e: Obj, fallback: string): string {
   return fallback
 }
 
-const TITLES: Record<string, string> = { basics: 'Basics', skillInventory: 'Skill inventory', softSkills: 'Soft skills', targetTracks: 'Target tracks', meta: 'Meta' }
+const TITLES: Record<string, string> = { basics: 'Basics', skillInventory: 'Skills', softSkills: 'Soft skills', targetTracks: 'Target tracks', meta: 'Meta' }
 export const sectionTitle = (k: string) => TITLES[k] ?? k.replace(/(?<!^)(?=[A-Z])/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
 /** Which top-level sections a validation problem is about (by section name or an entry id in it). */
@@ -42,4 +42,33 @@ export function problemSections(problems: string[], profile: Obj): Set<string> {
 }
 
 export const FACT_STATUSES = ['verified', 'unconfirmed']
-export const COLUMN_CHOICES: Record<string, string[]> = { status: FACT_STATUSES, tier: ['evidenced', 'listed', 'rare', 'rejected'] }
+export const SKILL_TIERS = ['evidenced', 'listed', 'rare', 'rejected']
+export const COLUMN_CHOICES: Record<string, string[]> = { status: FACT_STATUSES, tier: SKILL_TIERS }
+
+/** What each skill tier means, for the legend. */
+export const TIER_MEANING: Record<string, string> = {
+  evidenced: 'backed by your work or studies; can go on resumes',
+  listed: 'not backed up; sentences naming it are unconfirmed',
+  rare: 'seldom used; sentences naming it are unconfirmed',
+  rejected: 'never used; sentences naming it are unsupported',
+}
+
+/** The `skills` section rebuilt from the inventory: each category with its evidenced skills. Categories and the skills
+ *  in them keep their order (and other keys) from `previous`; new ones go last, A→Z. Categories with none are dropped. */
+export function syncSkills(inventory: Obj[], previous: Json): Obj[] {
+  const byCategory = new Map<string, string[]>()
+  for (const s of inventory) {
+    if (s.tier !== 'evidenced') continue
+    const cat = String(s.category ?? '')
+    byCategory.set(cat, [...(byCategory.get(cat) ?? []), String(s.name)])
+  }
+  const old = Array.isArray(previous) ? previous.filter(isObj) : []
+  const order = [...new Set([...old.map((c) => String(c.name)), ...byCategory.keys()])]
+  return order.filter((cat) => byCategory.has(cat)).map((cat) => {
+    const before = old.find((c) => c.name === cat)
+    const kept = (Array.isArray(before?.keywords) ? before.keywords : []).map(String)
+    const names = byCategory.get(cat)!
+    const added = names.filter((n) => !kept.includes(n)).sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
+    return { ...before, name: cat, keywords: [...kept.filter((n) => names.includes(n)), ...added] }
+  })
+}

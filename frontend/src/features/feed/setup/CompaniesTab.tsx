@@ -9,18 +9,9 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { SOURCE_LABELS } from '@/lib/labels'
+import { BOARD_PLACEHOLDERS, SOURCE_LABELS } from '@/lib/labels'
 
 const BLANK: FeedCompany = { company: '', ats: 'greenhouse', board: '', enabled: true, url: '' }
-const BOARD_PLACEHOLDERS: Record<string, string> = {
-  comeet: 'COMPANY_UID:TOKEN',
-  smartrecruiters: 'COMPANY_ID or COMPANY_ID:GB',
-  jobvite: 'company or company:Country',
-  successfactors: 'careers.example.com or careers.example.com:GB',
-  radancy: 'jobs.example.com/en/location/…',
-  careers_page: 'www.example.com/careers',
-  linkedin: 'COMPANY_ID or COMPANY_ID:Location',
-}
 
 /** The companies whose job boards are fetched. */
 export function CompaniesTab({ data }: { data: FeedCompanies }) {

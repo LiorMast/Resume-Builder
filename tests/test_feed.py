@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.feed import boards as B, detect as D, filters as F, pool as P, query as Q
+from backend.feed import boards as B, detect as D, discover as DI, filters as F, pool as P, query as Q
 from backend.postings import PostingError
 from tools.keywords import load_keywords
 from tools.pace import Pacer
@@ -324,6 +324,70 @@ def test_default_companies_are_well_formed():
     assert len(cleaned) == len(listed) > 50 and all(c["company"] for c in cleaned)
     assert len({(c["ats"], c["board"]) for c in cleaned}) == len(cleaned)
     assert all(B.board_url(c["ats"], c["board"]) for c in cleaned)  # Comeet boards carry their token
+
+
+# ---------------------------------------------------------------- a pasted link's board
+COMEET_PAGE = ('<script>COMPANY_DATA = {"company_uid": "08.004", "token": "804301820104824281440201008402004020", '
+               '"slug": "8fig"}; POSITIONS_DATA = [{"company_name": "8fig"}]</script>')
+
+
+def _no_page(url):
+    raise AssertionError(f"no page should be read for {url}")
+
+
+@pytest.mark.parametrize("url, ats, board, url_kept", [
+    ("https://boards.greenhouse.io/acme/jobs/101", "greenhouse", "acme", "https://boards.greenhouse.io/acme"),
+    ("job-boards.greenhouse.io/acme/jobs/101?gh_src=x", "greenhouse", "acme", "https://job-boards.greenhouse.io/acme"),
+    ("https://jobs.lever.co/beta/abc-123/apply", "lever", "beta", "https://jobs.lever.co/beta"),
+    ("https://jobs.ashbyhq.com/gee/x1", "ashby", "gee", "https://jobs.ashbyhq.com/gee"),
+    ("https://jobs.smartrecruiters.com/Acme1/7443", "smartrecruiters", "Acme1", "https://jobs.smartrecruiters.com/Acme1"),
+    ("https://jobs.jobvite.com/acme/job/oAbC", "jobvite", "acme", "https://jobs.jobvite.com/acme"),
+    ("https://careers.example.com/job/Haifa-Engineer/1234567/", "successfactors", "careers.example.com",
+     "https://careers.example.com/"),
+])
+def test_a_job_link_names_its_board(url, ats, board, url_kept):
+    got = DI.suggest_board(url, "Acme", _no_page)
+    assert (got["ats"], got["board"], got["url"], got["company"], got["check"]) == (ats, board, url_kept, "Acme", [])
+
+
+def test_comeet_board_takes_its_token_and_name_from_the_job_page():
+    got = DI.suggest_board("https://www.comeet.com/jobs/8fig/08.004/rd-team-lead/37.574", "", lambda url: COMEET_PAGE)
+    assert got == {"ats": "comeet", "board": "08.004:804301820104824281440201008402004020", "company": "8fig",
+                   "url": "https://www.comeet.com/jobs/8fig/08.004", "check": [], "key": "comeet:08.004"}
+    def unreadable(url):
+        raise PostingError("The page could not be loaded.")
+    got = DI.suggest_board("https://www.comeet.com/jobs/8fig/08.004/rd-team-lead/37.574", "", unreadable)
+    assert got["board"] == "" and got["check"] == ["company", "board"]
+
+
+def test_greenhouse_job_on_a_company_site_reads_the_board_from_the_page():
+    page = '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>'
+    got = DI.suggest_board("https://www.acme.com/careers?gh_jid=101", "Acme", lambda url: page)
+    assert (got["ats"], got["board"]) == ("greenhouse", "acme")
+    assert DI.suggest_board("https://www.acme.com/careers?gh_jid=101", "Acme", lambda url: "")["check"] == ["board"]
+
+
+def test_linkedin_and_careers_sites_ask_for_what_the_link_does_not_say():
+    got = DI.suggest_board("https://www.linkedin.com/jobs/view/4366514167", "Acme", _no_page)
+    assert (got["ats"], got["board"], got["check"], got["key"]) == ("linkedin", "", ["board"], "company:acme")
+    assert DI.suggest_board("linkedin.com/jobs/search?f_C=1441&location=Israel", "", _no_page)["board"] == "1441"
+    got = DI.suggest_board("https://www.acme.co.il/careers/job/123", "", _no_page)
+    assert (got["ats"], got["board"], got["check"], got["key"]) == \
+        ("careers_page", "www.acme.co.il/careers/job", ["company", "board"], "site:acme.co.il")
+    assert DI.suggest_board("mailto:x@y.com", "", _no_page) is None
+    assert DI.suggest_board("not a link", "", _no_page) is None
+
+
+def test_a_board_is_new_unless_followed_by_board_or_name_or_skipped():
+    followed = [{"ats": "comeet", "board": "08.004:TOKEN", "company": "8fig"},
+                {"ats": "careers_page", "board": "https://www.ibi.co.il/career/", "company": "IBI"},
+                {"ats": "linkedin", "board": "1441,2000:Remote", "company": ""}]
+    def new(ats, board, company=""):
+        return DI.is_new({"ats": ats, "board": board, "company": company}, followed)
+    assert not new("comeet", "08.004:OTHER") and not new("careers_page", "ibi.co.il/career/job")
+    assert not new("linkedin", "2000") and not new("linkedin", "", "8FIG Ltd.") and not new("lever", "x", "IBI")
+    assert new("lever", "beta", "Beta") and new("linkedin", "", "Gamma")
+    assert not DI.is_new({"ats": "linkedin", "board": "", "company": "Gamma"}, followed, ["company:gamma"])
 
 
 # ---------------------------------------------------------------- detection

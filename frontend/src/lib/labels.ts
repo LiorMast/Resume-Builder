@@ -49,6 +49,16 @@ export const SOURCE_LABELS: Record<string, string> = {
   greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', smartrecruiters: 'SmartRecruiters', jobvite: 'Jobvite',
   successfactors: 'SuccessFactors', radancy: 'Radancy', careers_page: 'Careers site', linkedin: 'LinkedIn', manual: 'Added by hand',
 }
+/** What a board name looks like, by hiring system (the plain ones are a single name). */
+export const BOARD_PLACEHOLDERS: Record<string, string> = {
+  comeet: 'COMPANY_UID:TOKEN',
+  smartrecruiters: 'COMPANY_ID or COMPANY_ID:GB',
+  jobvite: 'company or company:Country',
+  successfactors: 'careers.example.com or careers.example.com:GB',
+  radancy: 'jobs.example.com/en/location/…',
+  careers_page: 'www.example.com/careers',
+  linkedin: 'COMPANY_ID or COMPANY_ID:Location',
+}
 export const LANGUAGE_LABELS: Record<string, string> = { en: 'English', he: 'Hebrew' }
 export const LEVEL_LABELS: Record<string, string> = {
   student: 'Student / intern', junior: 'Junior / entry', mid: 'Mid-level', senior: 'Senior', lead: 'Lead / principal', executive: 'Head / VP',
