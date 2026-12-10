@@ -12,7 +12,7 @@ from typing import Callable, Protocol
 
 from backend import store
 from backend.apply import ai, bank, browser, sites
-from backend.apply.answers import resolve, unknown
+from backend.apply.answers import CHOICES, normalize, resolve, unknown
 from backend.apply.files import resume_file
 from backend.apply.locate import resolve_apply_url
 from backend.apply.model import settings
@@ -79,6 +79,18 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
+def _still_fits(answer: dict, before: dict | None, now: dict) -> bool:
+    """An approved answer still applies to the question as the form asks it now: the same kind of control and, for a
+    choice, options that still include the approved one."""
+    if before is not None and before.get("kind") != now.get("kind"):
+        return False
+    options = {normalize(o) for o in now.get("options") or []}
+    if now.get("kind") not in CHOICES or not options:
+        return True
+    values = answer["value"] if isinstance(answer["value"], list) else [answer["value"]]
+    return all(normalize(v) in options for v in values)
+
+
 def _shot(app_id: int, session: Session | None, kind: str, message: str) -> None:
     shot = None
     if session is not None:
@@ -122,10 +134,17 @@ class _Run:
         if kind := self.session.challenge():
             self.clear(kind)
 
+    def approved(self, questions: list[dict]) -> dict[str, dict]:
+        """The answers you approved earlier, by question, for the questions the form still asks the same way."""
+        before = {q["id"]: q for q in self.app["questions"]}
+        given = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
+        return {q["id"]: given[q["id"]] for q in questions
+                if q["id"] in given and _still_fits(given[q["id"]], before.get(q["id"]), q)}
+
     def answers(self, questions: list[dict]) -> tuple[list[dict], str]:
         """Fresh answers, with ones you approved earlier in their place, completed by the AI where it can help."""
         fresh = resolve(questions, self.fields, self.profile)
-        earlier = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
+        earlier = self.approved(questions)
         merged = [earlier.get(a["qid"], a) for a in fresh]
         return ai.complete(self.ctx.client(), questions, merged, self.fields, self.profile, self.job)
 
@@ -156,12 +175,17 @@ class _Run:
 
     def submit_approved(self) -> None:
         questions = self.questions()
-        approved = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
+        approved = self.approved(questions)
+        given = {a["qid"] for a in self.app["answers"] if a.get("known")}
         fresh = resolve(questions, self.fields, self.profile)
-        changed = [q for q, a in zip(questions, fresh) if q["id"] not in approved and (q.get("required") or unknown([a]))]
-        if changed:
+        new = [q for q, a in zip(questions, fresh) if q["id"] not in given and (q.get("required") or unknown([a]))]
+        changed = [q for q in questions if q["id"] in given and q["id"] not in approved]
+        if new or changed:
             answers, ai_message = self.answers(questions)
-            needs = f"The form changed since you approved it: {_plural(len(changed), 'new question', 'new questions')}."
+            what = [_plural(len(new), "new question", "new questions")] if new else []
+            if changed:
+                what.append(_plural(len(changed), "changed question", "changed questions"))
+            needs = f"The form changed since you approved it: {' and '.join(what)}."
             self.stop(questions, answers, f"{needs} {ai_message}".strip())
         answers = [approved.get(a["qid"], a) for a in fresh]
         self.send(questions, answers)
@@ -206,7 +230,7 @@ class _Run:
             if result == "error":
                 _end(self.id, self.session, "review", "error", FORM_ERROR + said, needs=FORM_ERROR)
             kind = self.session.challenge()
-            if not kind:
+            if not kind or kind == "login":  # after Submit, a password box is more often "make an account" than a gate
                 _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
             self.clear(kind)
             result = self.session.outcome()

@@ -38,7 +38,8 @@ SUBMIT_ACTIONS = ("click", "dblclick", "press")
 WAIT_MS = 30_000     # how long a step waits for its element
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 PAGE_NAME = re.compile(r"^page\d*$")
-PASSWORD_WORDS = ("password", "סיסמה", "סיסמא")
+# a password box by its type, name or label: "password", "passcode", "סיסמה", or the short "pass", "passwd", "pwd"
+PASSWORD = re.compile(r"password|passcode|סיסמ|(?<![a-z])(?:pass|passwd|pwd)(?![a-z])")
 
 # codegen's method → step action; codegen's locator method → the target part's "by"
 _ACTIONS = {"click": "click", "dblclick": "dblclick", "fill": "fill", "press": "press", "check": "check",
@@ -345,14 +346,17 @@ def clean_steps(raw) -> list[dict]:
             if not PAGE_NAME.match(value) or value in pages:
                 raise ValueError(f"{where}: name the new tab page1, page2…")
             pages.add(value)
-        out.append(_step(action, page, frames, target, value))
+        step = _step(action, page, frames, target, value)
+        if action == "fill" and _is_password(step):
+            raise ValueError(f"{where} types into a password box: use Sign in to a site instead.")
+        out.append(step)
     return out
 
 
 # ---------------------------------------------------------------- values → field bank placeholders
 def _is_password(step: dict) -> bool:
     text = " ".join([*step["frames"], *(str(v) for part in step["target"] for v in part.values())]).casefold()
-    return any(word in text for word in PASSWORD_WORDS)
+    return bool(PASSWORD.search(text))
 
 
 def bind_values(steps: list[dict], fields: list[dict], profile: dict) -> tuple[list[dict], list[dict], list[str]]:

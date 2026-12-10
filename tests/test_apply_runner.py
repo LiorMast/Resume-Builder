@@ -40,13 +40,15 @@ def seeded(db, monkeypatch):
     sites.trust("greenhouse")
 
 
-def new_app(mode="auto", dry_run=False, attended=False, approved=None):
+def new_app(mode="auto", dry_run=False, attended=False, approved=None, asked=None):
     job_id = store.create_job(title="Backend Dev", company="Acme", apply_url=URL, posting="We build APIs.")
     version = store.save_version(job_id, {"id": "c1", "title": "Backend Dev", "posting": "", "posting_keywords": [],
                                           "resume": {"name": "Dana Levi"}})
     app = store.create_application(job_id, version["id"], mode=mode, dry_run=dry_run)
     if attended:
         store.update_application(app["id"], attended=True)
+    if asked is not None:
+        store.update_application(app["id"], questions=asked)
     if approved is not None:
         store.update_application(app["id"], status="approved", answers=approved)
     return store.claim_application()
@@ -142,6 +144,45 @@ def test_form_changed_after_approval_goes_back_to_review(tmp_path):
     assert got["status"] == "review" and not session.submitted and session.filled_with
     assert "The form changed since you approved it: 1 new question." in got["needs"]
     assert [a["value"] for a in got["answers"][:3]] == ["Dana", "dana@example.com", "{{resume}}"]
+
+
+AUTHORIZED = "Are you authorized to work in the UK?"  # no bank field has this wording
+
+
+def test_option_renamed_after_approval_goes_back_to_review(tmp_path):
+    """An approved option the form no longer offers is a changed question: back to you, never a failed run."""
+    before = KNOWN + [q("auth", AUTHORIZED, "choice", options=["Yes", "No"])]
+    approved = [{"qid": x["id"], "value": v, "field": "", "source": "bank", "known": True, "save": "job"}
+                for x, v in zip(before, ["Dana", "dana@example.com", "{{resume}}", "Yes"])]
+    app = new_app(approved=approved, asked=before)
+    session = FakeSession(KNOWN + [q("auth", AUTHORIZED, "choice", options=["Yes, I am", "No"])])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and not session.submitted
+    assert "The form changed since you approved it: 1 changed question." in got["needs"]
+    assert got["answers"][3]["value"] != "Yes"
+
+
+def test_retry_does_not_reuse_an_answer_whose_option_is_gone(tmp_path):
+    before = [q("auth", AUTHORIZED, "choice", options=["Yes", "No"])]
+    app = new_app(asked=before)
+    store.update_application(app["id"], answers=[{"qid": "auth", "value": "Yes", "field": "", "source": "bank",
+                                                  "known": True, "save": "job"}])
+    app = store.get_application(app["id"])
+    session = FakeSession(KNOWN + [q("auth", AUTHORIZED, "choice", options=["Yes, I am", "No"])])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and not session.submitted and got["answers"][3]["value"] != "Yes"
+
+
+def test_password_box_after_submit_is_unsure_never_run_again(tmp_path):
+    """A password box after Submit is often an offer to make an account: it may have been sent already."""
+    app = new_app()
+    session = FakeSession(KNOWN, submit_result="", challenges=["", "login"])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "unsure" and session.submitted
+    assert store.get_job(app["job_id"])["sent_version_id"] is None
 
 
 def test_no_confirmation_is_unsure_and_job_not_marked(tmp_path):

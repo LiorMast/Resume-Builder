@@ -122,3 +122,14 @@ def test_lever_matches_and_goes_to_the_apply_form():
     assert recipe.form_url(posting + "/apply") == posting + "/apply"
     assert recipe.form_url(posting + "?lever-source=x") == posting + "/apply?lever-source=x"
     assert pick_recipe(posting + "/apply", []).key == "lever"
+
+
+def test_a_resaved_or_deleted_macro_loses_its_trust(db):
+    """Trust was earned by the steps that were approved; new steps under the same name start untrusted."""
+    entry = dict(RECORDED[0])
+    sites.save_recorded(entry)
+    trust(entry["key"])
+    sites.save_recorded(dict(entry, steps=[]))
+    assert not is_trusted(entry["key"], sites.load())
+    trust(entry["key"])
+    assert sites.delete_recorded(entry["key"]) and not is_trusted(entry["key"], sites.load())

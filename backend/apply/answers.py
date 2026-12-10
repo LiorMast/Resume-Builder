@@ -30,18 +30,23 @@ DECLINE = ("decline", "prefer not", "don t wish", "dont wish", "do not wish", "d
 CHOICES = ("choice", "multi_choice", "yes_no")
 
 
+def _only(options: list[str]) -> str | None:
+    return options[0] if len(options) == 1 else None
+
+
 def match_option(value: str, options: list[str]) -> str | None:
-    """The option a bank value stands for: the same text, the same yes/no, or any "decline to answer" wording."""
+    """The option a bank value stands for: the same text, the only yes (or no) among the options, or any "decline to
+    answer" wording. Two options that both say yes ("Yes, I am a citizen", "Yes, I have a permit") match neither."""
     v = normalize(value)
     for o in options:
         if normalize(o) == v:
             return o
     family = YES if v in YES else NO if v in NO else None
     if family:
-        for o in options:
-            words = normalize(o).split()
-            if words and (" ".join(words) in family or words[0] in family):
-                return o
+        said = {o: normalize(o).split() for o in options}
+        whole = [o for o, words in said.items() if " ".join(words) in family]
+        first = [o for o, words in said.items() if words and len(words[0]) > 1 and words[0] in family]
+        return _only(whole) if whole else _only(first)
     if any(d in v for d in DECLINE):
         for o in options:
             if any(d in normalize(o) for d in DECLINE):

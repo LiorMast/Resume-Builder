@@ -104,3 +104,13 @@ def test_a_yes_takes_an_agree_option():
     assert match_option("Yes", ["אני מסכים", "לא מסכים"]) == "אני מסכים"
     assert match_option("I agree", ["Yes", "No"]) == "Yes"
     assert match_option("No", ["I agree"]) is None
+
+
+def test_an_ambiguous_yes_or_no_is_not_picked():
+    """Two options that both say yes (or no) are a choice for you, never a pick that Automatic mode would send."""
+    assert match_option("Yes", ["Yes, I am a citizen", "Yes, I have a work permit", "No"]) is None
+    assert match_option("No", ["לא רלוונטי", "לא"]) == "לא"
+    assert match_option("No", ["N/A", "Yes"]) is None
+    [a] = resolve([q("q1", "Are you legally authorized to work in Israel?", kind="choice",
+                     options=["Yes, I am a citizen", "Yes, I have a work permit", "No"])], FIELDS, PROFILE)
+    assert (a["source"], a["field"], a["known"]) == ("missing", "work_authorization", False)

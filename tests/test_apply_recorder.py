@@ -45,6 +45,7 @@ STEPS = [
     _step("wait", [{"by": "text", "value": "Accepted"}], page="page1"),
     _step("click", [_role("button", "Send")]),
 ]
+SAVED = STEPS[:5] + STEPS[6:]  # what the review screen saves: the password step left out
 
 
 def test_parse_steps_and_frames_and_popup():
@@ -92,7 +93,7 @@ def test_bind_values_placeholders_and_password_warning():
 
 
 def test_clean_steps_refuses_what_it_cannot_replay():
-    assert recorder.clean_steps(STEPS) == STEPS
+    assert recorder.clean_steps(SAVED) == SAVED
     for bad in ([{**STEPS[1], "action": "evaluate"}], [{**STEPS[1], "target": [{"by": "xpath", "value": "//a"}]}],
                 [{**STEPS[0], "value": "javascript:alert(1)"}], [{**STEPS[1], "page": "page.context"}],
                 [{**STEPS[1], "target": []}], "steps", [{**STEPS[9], "target": [{"by": "css", "value": "div",
@@ -104,7 +105,7 @@ def test_clean_steps_refuses_what_it_cannot_replay():
 # ---------------------------------------------------------------- routes (needs Postgres)
 @pytest.mark.usefixtures("db")
 def test_recipe_routes(client, monkeypatch):  # noqa: F811
-    entry = {"name": "Example jobs", "pattern": "jobs.example.co.il/*", "steps": STEPS, "submit_step": 16}
+    entry = {"name": "Example jobs", "pattern": "jobs.example.co.il/*", "steps": SAVED, "submit_step": 15}
     r = client.post("/api/recipes", json=entry)
     assert r.status_code == 201, r.json
     assert r.json["key"] == "recorded:example_jobs"
@@ -113,8 +114,8 @@ def test_recipe_routes(client, monkeypatch):  # noqa: F811
     assert {"key": "greenhouse", "name": "Greenhouse", "trusted": False} in listed["builtin"]
     [saved] = listed["recorded"]
     assert (saved["key"], saved["pattern"], saved["submit_step"], saved["trusted"]) == (
-        "recorded:example_jobs", "jobs.example.co.il/*", 16, False)
-    assert saved["steps"] == STEPS
+        "recorded:example_jobs", "jobs.example.co.il/*", 15, False)
+    assert saved["steps"] == SAVED
 
     for bad in ({**entry, "name": "  "}, {**entry, "pattern": ""}, {**entry, "submit_step": 99},
                 {**entry, "submit_step": 0}, {**entry, "steps": [{"action": "evaluate"}]}):
@@ -224,3 +225,20 @@ def test_run_steps_follows_a_popup(chromium):
     assert last is not page and last.url == "https://example.test/terms"
     assert last.get_by_role("button").inner_text() == "Accepted"
     context.close()
+
+
+PASSWORD_TARGETS = ([{"by": "css", "value": 'input[name="pass"]'}], [_role("textbox", "Pwd")],
+                    [{"by": "css", "value": "#user_passwd"}], [{"by": "css", "value": 'input[type="password"]'}],
+                    [{"by": "label", "value": "סיסמתך"}])
+
+
+def test_password_fills_under_other_names_are_dropped():
+    passport = _step("fill", [{"by": "label", "value": "Passport number"}], "12345678")
+    steps, _, warnings = bind_values([_step("fill", t, "hunter2") for t in PASSWORD_TARGETS] + [passport], [], {})
+    assert steps == [passport] and warnings == [PASSWORD_WARNING]
+
+
+def test_clean_steps_refuses_a_password_fill():
+    for target in PASSWORD_TARGETS:
+        with pytest.raises(ValueError, match="password"):
+            recorder.clean_steps([_step("fill", target, "hunter2")])

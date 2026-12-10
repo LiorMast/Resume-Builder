@@ -50,9 +50,10 @@ def trust(key: str) -> None:
 
 
 def save_recorded(entry: dict) -> None:
-    """Keep a recorded macro, in place of one with the same key."""
+    """Keep a recorded macro, in place of one with the same key; its trust goes, since new steps were never sent."""
     doc = load()
     doc["recorded"] = [e for e in doc["recorded"] if e["key"] != entry["key"]] + [entry]
+    doc["trusted"].pop(entry["key"], None)
     store.put_doc("recipes", doc)
 
 
@@ -63,6 +64,7 @@ def delete_recorded(key: str) -> bool:
     if len(kept) == len(doc["recorded"]):
         return False
     doc["recorded"] = kept
+    doc["trusted"].pop(key, None)
     store.put_doc("recipes", doc)
     return True
 
