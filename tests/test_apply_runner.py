@@ -245,6 +245,21 @@ def test_page_without_a_form_fails_and_is_never_submitted(tmp_path):
     assert not session.submitted and session.closed
 
 
+def test_recorded_macro_with_no_values_to_fill_still_runs(tmp_path):
+    """A macro that only clicks (the site keeps your CV) asks nothing: no questions is not "no form" for it."""
+    key = "recorded:acme_careers"
+    store.put_doc("recipes", {"recorded": [{"key": key, "name": "Acme careers", "pattern": "job-boards.greenhouse.io/acme/*",
+                                            "steps": [{"action": "click", "page": "page", "frames": [],
+                                                       "target": [{"by": "role", "value": "button", "name": "Send CV"}],
+                                                       "value": ""}], "submit_step": 0, "created_at": ""}],
+                              "trusted": {key: 1}})
+    app = new_app()
+    session = FakeSession([])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["recipe"]) == ("submitted", key) and session.submitted
+
+
 def test_ai_not_set_up_stops_with_message(tmp_path):
     app = new_app()
     session = FakeSession(KNOWN + [q("color", "What is your favourite colour?")])

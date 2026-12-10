@@ -487,15 +487,53 @@ export interface ApplySettings {
   show_browser: boolean
 }
 
-/** A built-in recipe or a recorded macro; `trusted` counts its approved submissions. */
+/** A built-in recipe; `trusted` once a submission with it was approved (Automatic may then send without review). */
 export interface RecipeInfo {
   key: string
   name: string
-  trusted: number
-  pattern?: string
+  trusted: boolean
+}
+
+/** One locator in a step's target chain, as Playwright's recorder wrote it. */
+export interface TargetPart {
+  by: 'role' | 'label' | 'text' | 'placeholder' | 'test_id' | 'alt_text' | 'title' | 'css'
+  value: string
+  name?: string
+  exact?: boolean
+  nth?: number
+  has_text?: string
+  has_text_re?: string
+}
+
+/** One replayed action; `value` may hold {{field_key}} placeholders. A popup step names the tab the next step opens. */
+export interface MacroStep {
+  action: 'goto' | 'click' | 'dblclick' | 'fill' | 'press' | 'check' | 'uncheck' | 'select' | 'upload' | 'wait' | 'popup'
+  page: string
+  frames: string[]
+  target: TargetPart[]
+  value: string
+}
+
+/** A macro you recorded: its steps up to `submit_step` fill the form, the rest send it. */
+export interface RecordedRecipe extends RecipeInfo {
+  pattern: string
+  steps: MacroStep[]
+  submit_step: number
+  created_at: string
 }
 
 export interface Recipes {
   builtin: RecipeInfo[]
-  recorded: RecipeInfo[]
+  recorded: RecordedRecipe[]
+}
+
+/** A recording in progress or finished: the steps, values left as typed, warnings and what couldn't be replayed. */
+export interface Recording {
+  status: 'recording' | 'done' | 'error'
+  url: string
+  steps?: MacroStep[]
+  literals?: { step: number; value: string }[]
+  warnings?: string[]
+  unsupported?: string[]
+  error?: string
 }

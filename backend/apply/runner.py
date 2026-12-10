@@ -131,7 +131,7 @@ class _Run:
 
     def questions(self) -> list[dict]:
         questions = self.session.questions()
-        if not questions:
+        if not questions and self.recipe.reads_form:
             _end(self.id, self.session, "failed", "failed", NO_FORM, error=NO_FORM)
         return questions
 

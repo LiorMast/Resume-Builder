@@ -36,7 +36,7 @@ def profile_dir() -> Path:
     return folder
 
 
-def _lock_profile(folder: Path) -> int:
+def lock_profile(folder: Path) -> int:
     """Hold the profile for this process. Headless Chromium doesn't lock its profile, so the app does (the lock goes
     away with the process, so it can't go stale)."""
     fd = os.open(folder / "resume-builder.lock", os.O_RDWR | os.O_CREAT, 0o600)
@@ -66,7 +66,7 @@ class Browser:
             self.close()
         if self._context is None:
             folder = profile_dir()
-            self._lock = _lock_profile(folder)
+            self._lock = lock_profile(folder)
             try:
                 if self._playwright is None:
                     self._playwright = sync_playwright().start()
@@ -323,7 +323,7 @@ def _tick(control: Locator) -> None:
         control.evaluate("(e) => ((e.labels && e.labels[0]) || e.closest('label') || e).click()")
 
 
-def _type(control: Locator, value: str) -> None:
+def type_text(control: Locator, value: str) -> None:
     control.fill("")
     if len(value) <= TYPE_LIMIT:
         control.press_sequentially(value, delay=random.uniform(20, 60))
@@ -411,7 +411,7 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
         control.fill(values[0])
         control.blur()  # moving on, as a person would: some fields check or reformat what was typed when left
     else:
-        _type(control, ", ".join(values))
+        type_text(control, ", ".join(values))
         control.blur()
     frame.page.wait_for_timeout(random.uniform(150, 400))
 

@@ -14,7 +14,8 @@ from backend.apply.sites.lever import Lever
 from backend.apply.sites.recipe import Recipe
 from backend.apply.sites.recorded import Recorded
 
-__all__ = ["BUILTIN", "GENERIC", "Recipe", "is_trusted", "load", "pick_recipe", "trust"]
+__all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "is_trusted", "load", "pick_recipe", "save_recorded",
+           "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever()]
 GENERIC = Generic()
@@ -46,3 +47,22 @@ def trust(key: str) -> None:
     doc = load()
     doc["trusted"][key] = doc["trusted"].get(key, 0) + 1
     store.put_doc("recipes", doc)
+
+
+def save_recorded(entry: dict) -> None:
+    """Keep a recorded macro, in place of one with the same key."""
+    doc = load()
+    doc["recorded"] = [e for e in doc["recorded"] if e["key"] != entry["key"]] + [entry]
+    store.put_doc("recipes", doc)
+
+
+def delete_recorded(key: str) -> bool:
+    """Forget a recorded macro; False when there is none with that key."""
+    doc = load()
+    kept = [e for e in doc["recorded"] if e["key"] != key]
+    if len(kept) == len(doc["recorded"]):
+        return False
+    doc["recorded"] = kept
+    store.put_doc("recipes", doc)
+    return True
+

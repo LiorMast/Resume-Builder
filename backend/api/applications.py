@@ -7,12 +7,12 @@ import re
 from flask import Response, jsonify
 
 from backend import store
-from backend.api import ApiError, body, bp, found
+from backend.api import ApiError, body, bp, found, text_field
 from backend.api.jobs import get_job, job_resume
 from backend.api.versions import _save
-from backend.apply import bank, sites, worker
+from backend.apply import bank, recorder, sites, worker
 from backend.apply.answers import CHOICES
-from backend.apply.model import ACTIVE, MODES, SENT, settings
+from backend.apply.model import ACTIVE, MODES, SENT, settings, slug
 
 IN_PROGRESS = "This job already has an application in progress."
 ALREADY_SENT = "This job's application was already sent."
@@ -242,3 +242,96 @@ def put_field_bank():
     except ValueError as e:
         raise ApiError(400, str(e)) from None
     return jsonify({"fields": bank.views(fields, _profile())})
+
+
+# ---------------------------------------------------------------- site macros
+def _site_url(data: dict) -> str:
+    url = text_field(data, "url")
+    if not url.lower().startswith(("http://", "https://")):
+        raise ApiError(400, "The address must start with http:// or https://.")
+    return url
+
+
+def _window(start, url: str):
+    try:
+        return start(url)
+    except recorder.RecorderUnavailable as e:
+        raise ApiError(409, str(e)) from None
+
+
+@bp.get("/recipes")
+def list_recipes():
+    doc = sites.load()
+    return jsonify({
+        "builtin": [{"key": r.key, "name": r.name, "trusted": sites.is_trusted(r.key, doc)} for r in sites.BUILTIN],
+        "recorded": [{**e, "trusted": sites.is_trusted(e["key"], doc)} for e in doc["recorded"]],
+    })
+
+
+@bp.post("/recipes")
+def save_recipe():
+    """Keep a recorded macro (its steps checked again), in place of one with the same name."""
+    data = body()
+    name, pattern = text_field(data, "name"), text_field(data, "pattern")
+    if not slug(name):
+        raise ApiError(400, "Give the macro a name.")
+    if not pattern:
+        raise ApiError(400, "Say which addresses the macro is for, such as www.example.com/jobs/*.")
+    try:
+        steps = recorder.clean_steps(data.get("steps"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    submit = data.get("submit_step")
+    if not isinstance(submit, int) or isinstance(submit, bool) or not 0 <= submit < len(steps) \
+            or steps[submit]["action"] not in recorder.SUBMIT_ACTIONS:
+        raise ApiError(400, "'submit_step' must point at the click (or key press) that sends the application.")
+    entry = {"key": f"recorded:{slug(name)}", "name": name, "pattern": pattern, "steps": steps, "submit_step": submit,
+             "created_at": dt.datetime.now(dt.UTC).isoformat()}
+    sites.save_recorded(entry)
+    return jsonify(entry), 201
+
+
+@bp.delete("/recipes/<key>")
+def delete_recipe(key: str):
+    if key == sites.GENERIC.key or any(r.key == key for r in sites.BUILTIN):
+        raise ApiError(400, "Built-in recipes can't be deleted.")
+    found(True if sites.delete_recorded(key) else None, "That macro")
+    return jsonify({"deleted": key})
+
+
+@bp.post("/recipes/<key>/test")
+def try_recipe(key: str):
+    """A dry run of a job's application with this recipe: everything but the final click."""
+    known = {sites.GENERIC.key, *(r.key for r in sites.BUILTIN), *(e["key"] for e in sites.load()["recorded"])}
+    found(key if key in known else None, "That recipe")
+    job_id = body().get("job_id")
+    if not isinstance(job_id, int) or isinstance(job_id, bool):
+        raise ApiError(400, "'job_id' must be a job's number.")
+    job = get_job(job_id)
+    version = _save(job, job_resume(job))
+    try:
+        app = store.create_application(job_id, version["id"], mode="review", dry_run=True, recipe=key)
+    except store.ApplicationActive as e:
+        raise _conflict(e.app_id, e.sent) from None
+    worker.kick()
+    return jsonify(app), 201
+
+
+@bp.post("/recipes/record")
+def record_macro():
+    """Open Playwright's recorder on a page; poll GET /recipes/record/<id> for the steps once you close it."""
+    return jsonify({"id": _window(recorder.start_recording, _site_url(body()))}), 202
+
+
+@bp.get("/recipes/record/<rec_id>")
+def get_recording(rec_id: str):
+    return jsonify(found(recorder.recording(rec_id), "That recording"))
+
+
+@bp.post("/recipes/sign-in")
+def sign_in():
+    """Open the app's browser on a site so you can sign in; the session is kept for applying and recording."""
+    url = _site_url(body())
+    _window(recorder.start_sign_in, url)
+    return jsonify({"opened": url}), 202
+

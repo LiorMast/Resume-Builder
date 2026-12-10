@@ -14,6 +14,7 @@ class Recipe:
 
     key = ""
     name = ""
+    reads_form = True  # questions come from the page, so none means there is no form
 
     def matches(self, url: str) -> bool:
         return False
