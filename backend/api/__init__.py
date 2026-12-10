@@ -56,4 +56,4 @@ def text_field(data: dict, key: str, default: str = "") -> str:
     return value.strip()
 
 
-from backend.api import feed, jobs, library, postings, profile, settings, versions  # noqa: E402,F401
+from backend.api import applications, feed, jobs, library, postings, profile, settings, versions  # noqa: E402,F401

@@ -7,6 +7,7 @@ sensitive, confirmed, questions}. See docs/superpowers/specs/2026-12-10-auto-app
 from __future__ import annotations
 
 import re
+import unicodedata
 
 STATUSES = ("queued", "preparing", "review", "approved", "submitting", "submitted", "unsure", "needs_you",
             "filled", "failed", "cancelled")
@@ -30,3 +31,14 @@ def settings() -> dict:
 def slug(text: str) -> str:
     """Lowercase letters (any script) and digits joined by '_': a field key from a label."""
     return "_".join(re.findall(r"[^\W_]+", (text or "").casefold()))
+
+
+_HINTS = re.compile(r"\((?:required|optional|אופציונלי|חובה)\)")
+
+
+def normalize(text: str) -> str:
+    """A form label or option made comparable: lowercase, no "(required)"/"(optional)" hints or marks (Hebrew points),
+    every run of punctuation or spaces as one space. "* דוא״ל" and 'דוא"ל' both become "דוא ל"."""
+    t = _HINTS.sub(" ", (text or "").casefold())
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    return " ".join(re.findall(r"[^\W_]+", t))
