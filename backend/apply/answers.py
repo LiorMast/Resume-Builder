@@ -1,0 +1,133 @@
+"""Answers to a form's questions from the field bank, without AI.
+
+For each question, in order: a past question with the same wording and options, the control's standard name
+(Greenhouse, Ashby, Lever), the label equal to a field's label or alias, then a guess by shared words. Only a
+confirmed field matched by one of the first three is *known*: Automatic mode submits known answers without asking.
+"""
+from __future__ import annotations
+
+from backend.apply.bank import value_of
+from backend.apply.model import normalize
+
+__all__ = ["GUESS_THRESHOLD", "STANDARD_NAMES", "match_option", "normalize", "resolve", "unknown"]
+
+STANDARD_NAMES = {
+    "first_name": "first_name", "last_name": "last_name", "preferred_name": "preferred_name", "email": "email",
+    "phone": "phone", "resume": "resume", "cover_letter_text": "cover_letter", "location": "city",
+    "_systemfield_name": "full_name", "_systemfield_email": "email", "_systemfield_phone": "phone",
+    "_systemfield_resume": "resume", "_systemfield_location": "city",
+    "name": "full_name", "org": "current_company", "urls[LinkedIn]": "linkedin", "urls[GitHub]": "github",
+    "urls[Portfolio]": "website", "urls[Other]": "website",
+}
+GUESS_THRESHOLD = 0.6  # share of words in common (Jaccard), with at least two words shared
+
+YES = {"yes", "y", "true", "כן"}
+NO = {"no", "n", "false", "לא"}
+DECLINE = ("decline", "prefer not", "don t wish", "dont wish", "do not wish", "don t want", "do not want",
+           "not to answer", "not to disclose")
+CHOICES = ("choice", "multi_choice", "yes_no")
+
+
+def match_option(value: str, options: list[str]) -> str | None:
+    """The option a bank value stands for: the same text, the same yes/no, or any "decline to answer" wording."""
+    v = normalize(value)
+    for o in options:
+        if normalize(o) == v:
+            return o
+    family = YES if v in YES else NO if v in NO else None
+    if family:
+        for o in options:
+            words = normalize(o).split()
+            if words and (" ".join(words) in family or words[0] in family):
+                return o
+    if any(d in v for d in DECLINE):
+        for o in options:
+            if any(d in normalize(o) for d in DECLINE):
+                return o
+    return None
+
+
+def _wordings(field: dict) -> list[str]:
+    return [normalize(field["label"]), *(normalize(a) for a in field["aliases"])]
+
+
+def _guess_score(label: str, wording: str) -> float:
+    a, b = set(label.split()), set(wording.split())
+    if len(b) >= 2 and f" {wording} " in f" {label} ":  # the whole wording appears in the label
+        return 1.0
+    shared = a & b
+    return len(shared) / len(a | b) if len(shared) >= 2 else 0.0
+
+
+def _match(question: dict, fields: list[dict]) -> tuple[dict | None, str, object]:
+    """(field, how, past value): how is "past", "standard", "exact", "guess" or ""."""
+    label = normalize(question.get("label", ""))
+    options = [normalize(o) for o in question.get("options") or []]
+    for f in fields:
+        for past in f.get("questions") or []:
+            if past["text"] == label and past["options"] == options:
+                return f, "past", past["value"]
+    by_key = {f["key"]: f for f in fields}
+    standard = by_key.get(STANDARD_NAMES.get(question.get("name", ""), ""))
+    if standard:
+        return standard, "standard", None
+    for f in fields:
+        if label and label in _wordings(f):
+            return f, "exact", None
+    best, score = None, 0.0
+    for f in fields:
+        s = max((_guess_score(label, w) for w in _wordings(f) if w), default=0.0)
+        if s > score:
+            best, score = f, s
+    return (best, "guess", None) if score >= GUESS_THRESHOLD else (None, "", None)
+
+
+def _empty(question: dict, field: str) -> dict:
+    return {"qid": question["id"], "value": "", "field": field, "source": "missing" if question.get("required")
+            else "blank", "known": False, "save": ""}
+
+
+def _value_for(question: dict, value: str, how: str):
+    """The bank value as this question takes it (an option for choices), or None when no option fits."""
+    kind, options = question.get("kind"), question.get("options") or []
+    if kind == "checkbox":
+        return "Yes" if normalize(value) in YES else "No"
+    if kind in CHOICES and options:
+        if kind == "multi_choice" and not isinstance(value, list):
+            value = [v for v in str(value).split(",") if v.strip()]
+        if isinstance(value, list):
+            picked = [match_option(v, options) for v in value]
+            return picked if picked and all(picked) else None
+        return value if how == "past" and value in options else match_option(value, options)
+    return value
+
+
+def resolve(questions: list[dict], fields: list[dict], profile: dict) -> list[dict]:
+    """One answer per question, in order (see the module docstring for the matching order)."""
+    out = []
+    for q in questions:
+        field, how, past = _match(q, fields)
+        if field is None:
+            out.append(_empty(q, ""))
+            continue
+        if q.get("kind") == "file" or field["kind"] == "file":
+            if q.get("kind") == "file" and field["key"] == "resume":
+                out.append({"qid": q["id"], "value": "{{resume}}", "field": "resume", "source": "file",
+                            "known": how != "guess", "save": ""})
+            else:
+                out.append(_empty(q, field["key"]))
+            continue
+        raw = past if how == "past" else value_of(field, profile)
+        value = _value_for(q, raw, how) if raw else None
+        if not value:
+            out.append(_empty(q, field["key"]))
+            continue
+        source = "guessed" if how == "guess" else "profile" if field["source"].startswith("profile:") else "bank"
+        out.append({"qid": q["id"], "value": value, "field": field["key"], "source": source,
+                    "known": bool(field.get("confirmed")) and how != "guess", "save": ""})
+    return out
+
+
+def unknown(answers: list[dict]) -> list[dict]:
+    """Answers the user hasn't approved before (new or missing); optional questions left blank don't count."""
+    return [a for a in answers if not a["known"] and a["source"] != "blank"]

@@ -1,0 +1,91 @@
+"""Answering a form's questions from the field bank, without AI: matching order, Hebrew, options, provenance."""
+from backend.apply import bank
+from backend.apply.answers import match_option, normalize, resolve, unknown
+
+PROFILE = {"basics": {"name": "Dana Levi", "email": "d@x.io", "phone": "050-1234567", "location": {"city": "Haifa"},
+                      "profiles": [{"network": "LinkedIn", "url": "https://linkedin.com/in/d"}]}}
+FIELDS = [{**f, "confirmed": True} for f in bank.seed()]
+
+
+def q(qid, label, kind="text", required=True, options=None, name=""):
+    return {"id": qid, "label": label, "kind": kind, "required": required, "options": options or [], "name": name,
+            "accept": "", "locator": ""}
+
+
+def test_standard_names_and_files():
+    a = resolve([q("first_name", "First Name", name="first_name"),
+                 q("resume", "Resume/CV", kind="file", name="resume"),
+                 q("_systemfield_email", "Your email", name="_systemfield_email")], FIELDS, PROFILE)
+    assert (a[0]["qid"], a[0]["value"], a[0]["field"], a[0]["source"], a[0]["known"]) == (
+        "first_name", "Dana", "first_name", "profile", True)
+    assert (a[1]["value"], a[1]["source"], a[1]["known"]) == ("{{resume}}", "file", True)
+    assert a[2]["value"] == "d@x.io" and a[2]["known"]
+
+
+def test_labels_and_aliases_english_and_hebrew():
+    a = resolve([q("q1", "Mobile Phone *"), q("q2", "* שם פרטי"), q("q3", "דוא״ל"), q("q4", "עיר מגורים")],
+                FIELDS, PROFILE)
+    assert [x["field"] for x in a] == ["phone", "first_name", "email", "city"] and all(x["known"] for x in a)
+    assert a[3]["value"] == "Haifa"
+
+
+def test_token_overlap_is_a_guess():
+    [a] = resolve([q("q1", "LinkedIn Profile URL")], FIELDS, PROFILE)
+    assert (a["field"], a["value"], a["source"], a["known"]) == ("linkedin", "https://linkedin.com/in/d", "guessed",
+                                                                  False)
+
+
+def test_unconfirmed_default_is_new():
+    unconfirmed = [{**f, "confirmed": f["key"] != "work_authorization"} for f in FIELDS]
+    question = q("q1", "Are you legally authorized to work in Israel?", kind="yes_no", options=["Yes", "No"])
+    [a] = resolve([question], unconfirmed, PROFILE)
+    assert (a["value"], a["field"], a["source"], a["known"]) == ("Yes", "work_authorization", "bank", False)
+    [a] = resolve([question], FIELDS, PROFILE)
+    assert a["known"]
+
+
+def test_match_option_families():
+    assert match_option("No", ["כן", "לא"]) == "לא"
+    assert match_option("yes", ["Yes, I am", "No, I am not"]) == "Yes, I am"
+    assert match_option("Decline to self-identify", ["Male", "Female", "I don't wish to answer"]) == \
+        "I don't wish to answer"
+    assert match_option("Haifa", ["haifa", "Tel Aviv"]) == "haifa"
+    assert match_option("Maybe", ["Yes", "No"]) is None
+
+
+def test_choice_value_through_options():
+    sponsorship = q("q1", "Do you require visa sponsorship?", kind="choice", options=["כן", "לא"])
+    gender = q("q2", "Gender", kind="choice", options=["Male", "Female", "I don't wish to answer"], required=False)
+    a = resolve([sponsorship, gender], FIELDS, PROFILE)
+    assert (a[0]["value"], a[0]["known"]) == ("לא", True)
+    assert (a[1]["value"], a[1]["known"]) == ("I don't wish to answer", True)
+
+
+def test_option_that_does_not_match_is_missing_with_its_field():
+    english = [{**f, "value": "Fluent"} if f["key"] == "english_level" else f for f in FIELDS]
+    [a] = resolve([q("q1", "English level", kind="choice", options=["Basic", "Good", "Very good"])], english, PROFILE)
+    assert (a["source"], a["field"], a["value"], a["known"]) == ("missing", "english_level", "", False)
+
+
+def test_past_question_is_known():
+    label, options = "How many years of Python?", ["0-1 years", "2-4 years", "5+ years"]
+    past = [{**f, "questions": [{"text": normalize(label), "options": [normalize(o) for o in options],
+                                 "value": "2-4 years"}]} if f["key"] == "years_experience" else f for f in FIELDS]
+    [a] = resolve([q("q1", label, kind="choice", options=options)], past, PROFILE)
+    assert (a["value"], a["field"], a["source"], a["known"]) == ("2-4 years", "years_experience", "bank", True)
+
+
+def test_missing_blank_and_empty_values():
+    a = resolve([q("q1", "Favourite colour of your first car"),
+                 q("q2", "Anything else you'd like to share?", required=False),
+                 q("q3", "Salary expectations"),
+                 q("q4", "Cover letter", kind="file", required=False)], FIELDS, PROFILE)
+    assert [(x["source"], x["field"], x["value"]) for x in a] == [
+        ("missing", "", ""), ("blank", "", ""), ("missing", "salary_expectation", ""), ("blank", "cover_letter", "")]
+    assert [x["qid"] for x in unknown(a)] == ["q1", "q3"]
+
+
+def test_checkbox_consent():
+    """Consent wordings vary: an alias found inside the label is a guess, learned once approved."""
+    [a] = resolve([q("q1", "I have read and agree to the privacy policy", kind="checkbox")], FIELDS, PROFILE)
+    assert (a["field"], a["value"], a["source"], a["known"]) == ("privacy_consent", "Yes", "guessed", False)
