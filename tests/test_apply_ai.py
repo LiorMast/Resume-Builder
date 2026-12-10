@@ -104,3 +104,14 @@ def test_nothing_to_ask_needs_no_client():
     questions = [q("first_name", "First name")]
     out, msg = ai.complete(None, questions, resolve(questions, FIELDS, PROFILE), FIELDS, PROFILE, JOB)
     assert msg == "" and out[0]["known"]
+
+
+def test_why_us_answers_may_draw_on_the_posting():
+    """A "why this company?" question is answered from the posting, not left empty for lack of a fact about it."""
+    long = [q("q1", "What appeals to you about joining Acme?", kind="long_text")]
+    client = FakeClient([{"matches": [{"qid": "q1", "field": "none"}]},
+                         {"answers": [{"qid": "q1", "value": "Acme's payments work fits my API background."}]}])
+    out, _ = ai.complete(client, long, resolve(long, FIELDS, PROFILE), FIELDS, PROFILE, JOB)
+    system = client.calls[1]["system"]
+    system = system if isinstance(system, str) else " ".join(b.get("text", "") for b in system)
+    assert "JOB POSTING" in system and out[0]["source"] == "ai_drafted"

@@ -21,6 +21,7 @@ CHALLENGE_WAIT = 600   # seconds a person has to clear a challenge while watchin
 POLL = 2               # seconds between looks at a captcha or sign-in being cleared
 GONE = "The job or its saved resume was deleted."
 NO_LINK = "No link to apply at: add the application form link on the job."
+NO_FORM = "No application form was found on the page: check the form link, or record a macro for this site."
 UNTRUSTED = "This site has no approved submission yet"
 FORM_ERROR = "The form shows an error after Submit: see the screenshot and the log."
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
@@ -128,8 +129,14 @@ class _Run:
         merged = [earlier.get(a["qid"], a) for a in fresh]
         return ai.complete(self.ctx.client(), questions, merged, self.fields, self.profile, self.job)
 
-    def prepare(self) -> None:
+    def questions(self) -> list[dict]:
         questions = self.session.questions()
+        if not questions:
+            _end(self.id, self.session, "failed", "failed", NO_FORM, error=NO_FORM)
+        return questions
+
+    def prepare(self) -> None:
+        questions = self.questions()
         answers, ai_message = self.answers(questions)
         new = unknown(answers)
         missing = sum(a["source"] == "missing" for a in new)
@@ -148,7 +155,7 @@ class _Run:
         self.send(questions, answers)
 
     def submit_approved(self) -> None:
-        questions = self.session.questions()
+        questions = self.questions()
         approved = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
         fresh = resolve(questions, self.fields, self.profile)
         changed = [q for q, a in zip(questions, fresh) if q["id"] not in approved and (q.get("required") or unknown([a]))]

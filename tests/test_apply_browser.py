@@ -77,6 +77,10 @@ def test_reader_finds_labels_kinds_required_and_options(form):
     by_id = {q["id"]: q for q in questions}
     assert by_id["resume"]["accept"] == ".pdf,.doc,.docx" and by_id["first_name"]["name"] == "first_name"
     assert form.locator(by_id["authorized"]["locator"]).count() == 2
+    assert (by_id["first_name"]["locator"], by_id["phone"]["locator"]) == ("#first_name", 'input[name="phone"]')
+    form.evaluate("() => { for (const id of ['first_name', 'city']) { const e = document.getElementById(id); "
+                  "e.outerHTML = e.outerHTML; } }")  # a page that re-creates its controls (React) drops our tags
+    assert all(form.locator(by_id[k]["locator"]).count() == 1 for k in ("first_name", "city", "phone"))
     assert [q["label"] for q in browser.read_form(form.frames[1])] == ["Referrer name", "Referrer email"]
     assert [q["id"] for q in browser.read_form(form.main_frame)] == [q["id"] for q in questions]
 
@@ -89,6 +93,20 @@ def test_best_frame_prefers_the_frame_with_the_form(page):
     assert frame != page.main_frame and [q["label"] for q in browser.read_form(frame)] == ["First name", "Email"]
     page.set_content("<label for=a>First name</label><input id=a>")
     assert browser.best_frame(page) == page.main_frame
+
+
+def _png_size(shot: bytes) -> tuple[int, int]:
+    return int.from_bytes(shot[16:20], "big"), int.from_bytes(shot[20:24], "big")
+
+
+def test_form_shot_shows_the_form_frame_even_below_the_fold(page):
+    page.set_viewport_size({"width": 800, "height": 600})
+    page.set_content('<div style="height:3000px">Posting</div>'
+                     '<iframe style="width:300px;height:900px;border:0" srcdoc="<label for=a>First name</label>'
+                     '<input id=a>"></iframe>')
+    frame = browser.best_frame(page)
+    assert _png_size(browser.form_shot(page, frame)) == (300, 900)
+    assert _png_size(browser.form_shot(page, page.main_frame))[1] > 3000
 
 
 def test_fill_every_kind(form, tmp_path, monkeypatch):
@@ -110,6 +128,32 @@ def test_fill_every_kind(form, tmp_path, monkeypatch):
         "notice_period": "30 days", "salary": "30000", "start": "2027-01-01", "years": "3-5",
         "why": "Because " * 40, "he_first": "דנה", "authorized": "yes", "consent": True,
         "resume": "Dana_Levi_CV.pdf", "city": "Haifa"}
+
+
+SEARCH_BOX = """<label for=country>Country</label><input id=country role=combobox aria-controls=list>
+<ul id=list role=listbox></ul>
+<script>
+  const box = document.getElementById("country"), list = document.getElementById("list");
+  const all = ["Isle of Man +44", "Israel +972", "Italy +39"];
+  box.addEventListener("input", () => {
+    list.innerHTML = all.filter((c) => c.toLowerCase().startsWith(box.value.toLowerCase()))
+      .map((c) => `<li role=option>${c}</li>`).join("");
+  });
+  list.addEventListener("click", (e) => { box.dataset.value = e.target.textContent; list.innerHTML = ""; });
+</script>"""
+
+
+def test_search_combobox_takes_the_option_that_starts_with_the_value(page, monkeypatch):
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content(SEARCH_BOX)
+    country = browser.read_form(page.main_frame)[0]
+    assert (country["label"], country["kind"], country["options"]) == ("Country", "choice", [])
+    browser.fill_answer(page.main_frame, country, {"qid": "country", "value": "Israel", "source": "bank"}, {})
+    assert page.eval_on_selector("#country", "e => e.dataset.value") == "Israel +972"
+    page.set_content(SEARCH_BOX)
+    known = dict(browser.read_form(page.main_frame)[0], options=["Israel", "Italy"])  # known options: exact only
+    with pytest.raises(browser.FillError):
+        browser.fill_answer(page.main_frame, known, {"qid": "country", "value": "Israel", "source": "bank"}, {})
 
 
 def test_missing_combobox_option_raises_fill_error(form):
@@ -192,3 +236,70 @@ def test_generic_enters_a_code(page):
                      " === '123456' ? '<p>Thank you for applying</p>' : '<p role=alert>Wrong code</p>'\">Submit</button>")
     GENERIC.enter_code(page, "123456")
     assert GENERIC.outcome(page) == "confirmed"
+
+
+def test_greenhouse_questions_on_the_page(page, monkeypatch):
+    import json
+    from backend.apply.sites import greenhouse
+    api = json.loads((FORM.parent / "greenhouse_questions.json").read_text())
+    monkeypatch.setattr(greenhouse, "http_get", lambda url: api)
+    page.route("**/*", lambda route: route.abort())
+    page.set_content((FORM.parent / "greenhouse.html").read_text())
+    recipe = greenhouse.Greenhouse()
+    questions = recipe.questions(page.main_frame, "https://job-boards.greenhouse.io/via/jobs/8962791002")
+    assert [(q["id"], q["name"], q["label"][:40], q["kind"], q["required"]) for q in questions] == [
+        ("first_name", "first_name", "First Name", "text", True),
+        ("last_name", "last_name", "Last Name", "text", True),
+        ("email", "email", "Email", "text", True),
+        ("country", "country", "Country", "choice", True),
+        ("phone", "phone", "Phone", "text", True),
+        ("candidate-location", "location", "Location (City)", "choice", True),
+        ("resume", "resume", "Resume/CV", "file", True),
+        ("cover_letter", "cover_letter", "Cover Letter", "file", False),
+        ("question_39374263002", "question_39374263002", "LinkedIn Profile", "text", True),
+        ("question_39374264002", "question_39374264002", "How did you hear about this job?", "text", True),
+        ("question_39374265002", "question_39374265002", "In a few sentences, explain what appeals", "long_text", True),
+        ("question_39374266002", "question_39374266002", "Will you now or in the future require vi", "yes_no", True),
+        ("question_39374452002", "question_39374452002", "Are you currently based in Elmira (Chemu", "yes_no", True),
+        ("gender", "gender", "Gender", "choice", False),
+        ("hispanic_ethnicity", "hispanic_ethnicity", "Are you Hispanic/Latino?", "choice", False),
+        ("veteran_status", "veteran_status", "Veteran Status", "choice", False),
+    ]
+    by_id = {q["id"]: q for q in questions}
+    assert by_id["resume"]["accept"] == ".pdf,.doc,.docx,.txt,.rtf"
+    assert by_id["gender"]["options"] == ["Decline To Self Identify", "Female", "Male"]
+    assert page.locator(by_id["question_39374266002"]["locator"]).count() == 1
+    assert recipe.submit_button(page.main_frame).count() == 1
+
+    monkeypatch.setattr(greenhouse, "http_get", lambda url: (_ for _ in ()).throw(OSError("down")))
+    assert len(recipe.questions(page.main_frame, "https://job-boards.greenhouse.io/via/jobs/8962791002")) > 16
+
+
+def test_greenhouse_finds_the_form_embedded_on_a_company_page(page, monkeypatch):
+    import time
+    from backend.apply.sites import greenhouse
+    form_html = (FORM.parent / "greenhouse.html").read_text()
+
+    def serve(route):
+        url = route.request.url
+        if url.startswith("https://www.example.com/careers/"):
+            route.fulfill(content_type="text/html", body='<h1>Engineer</h1><p>About the role</p><iframe id=grnhse_iframe '
+                          'src="https://job-boards.greenhouse.io/embed/job_app?for=via&token=1"></iframe>')
+        elif url.startswith("https://job-boards.greenhouse.io/embed/"):
+            route.fulfill(content_type="text/html", body=form_html)
+        else:
+            route.abort()
+    page.route("**/*", serve)
+    start = time.monotonic()
+    frame = greenhouse.Greenhouse().open(page, "https://www.example.com/careers/1?gh_jid=8962791002")
+    assert frame.url.startswith("https://job-boards.greenhouse.io/embed/")
+    assert time.monotonic() - start < 5  # found in the iframe, not after waiting out the page
+
+
+def test_greenhouse_sees_the_confirmation_inside_the_iframe(page):
+    from backend.apply.sites import greenhouse
+    page.route("https://www.example.com/**", lambda route: route.fulfill(
+        content_type="text/html", body='<iframe src="https://job-boards.greenhouse.io/embed/job_app/confirmation?for=via">'))
+    page.route("https://job-boards.greenhouse.io/**", lambda route: route.fulfill(content_type="text/html", body="<p>Done</p>"))
+    page.goto("https://www.example.com/careers/1")
+    assert greenhouse.Greenhouse().outcome(page) == "confirmed"

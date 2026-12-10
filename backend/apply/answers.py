@@ -21,7 +21,8 @@ STANDARD_NAMES = {
 }
 GUESS_THRESHOLD = 0.6  # share of words in common (Jaccard), with at least two words shared
 
-YES = {"yes", "y", "true", "כן"}
+YES = {"yes", "y", "true", "כן", "agree", "i agree", "i accept", "i consent", "מסכים", "מסכימה", "אני מסכים",
+       "אני מסכימה", "אני מאשר", "אני מאשרת"}  # consent dropdowns offer "I agree" where the bank says Yes
 NO = {"no", "n", "false", "לא"}
 DECLINE = ("decline", "prefer not", "don t wish", "dont wish", "do not wish", "don t want", "do not want",
            "not to answer", "not to disclose")

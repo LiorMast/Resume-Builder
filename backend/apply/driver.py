@@ -29,7 +29,7 @@ class PlaywrightSession:
         self.recipe.fill(self.frame, questions, answers, files)
 
     def screenshot(self) -> bytes:
-        return self.page.screenshot(full_page=True)
+        return browser.form_shot(self.page, self.frame)
 
     def submit(self) -> str:
         self._before = browser.page_text(self.page)

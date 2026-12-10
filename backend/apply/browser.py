@@ -139,11 +139,20 @@ const KINDS = {number: "number", date: "date", file: "file", checkbox: "checkbox
 const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
 const questions = [], used = new Set(), groups = new Set();
 const unique = (id) => { let out = id, n = 2; while (used.has(out)) out = `${id}#${n++}`; used.add(out); return out; };
+const only = (selector) => { try { return document.querySelectorAll(selector).length === 1; } catch (e) { return false; } };
+// A selector that still finds the control after the page re-creates it (React does): its id, its name, else our tag.
+const stable = (el, tag, type, id) => {
+  if (type === "radio") return `input[type=radio][name=${JSON.stringify(el.name)}]`;
+  if (el.id && only(`#${CSS.escape(el.id)}`)) return `#${CSS.escape(el.id)}`;
+  const named = el.name && `${tag}[name=${JSON.stringify(el.name)}]`;
+  if (named && only(named)) return named;
+  return `[data-rb-q=${JSON.stringify(id)}]`;
+};
 const controls = new Set(document.querySelectorAll("input, select, textarea, [role=combobox]"));
 for (const el of controls) {
   const tag = el.tagName.toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
   const role = (el.getAttribute("role") || "").toLowerCase();
-  if (el.disabled || (tag === "input" && SKIP.has(type)) || !shown(el)) continue;
+  if (el.disabled || (tag === "input" && SKIP.has(type)) || el.closest("[aria-hidden=true]") || !shown(el)) continue;
   let label, kind, options = [], required = el.required || el.getAttribute("aria-required") === "true";
   let tagged = [el];
   if (type === "radio") {
@@ -176,7 +185,7 @@ for (const el of controls) {
   for (const t of tagged) t.setAttribute("data-rb-q", id);
   questions.push({id, label, kind, required, options, name: el.getAttribute("name") || "",
                   accept: type === "file" ? (el.getAttribute("accept") || "") : "",
-                  locator: `[data-rb-q=${JSON.stringify(id)}]`});
+                  locator: stable(el, tag, type, id)});
 }
 return questions;
 }"""
@@ -242,6 +251,17 @@ def best_frame(page: Page) -> Frame:
     return best
 
 
+def form_shot(page: Page, frame: Frame) -> bytes:
+    """A screenshot of the form: its iframe alone when it has one (a cross-site iframe paints only once
+    scrolled into view, so a full-page shot can show it blank), else the whole page."""
+    if frame != page.main_frame:
+        try:
+            return frame.frame_element().screenshot()
+        except PlaywrightError:  # the frame went away, e.g. after a submit
+            pass
+    return page.screenshot(full_page=True)
+
+
 def _tick(control: Locator) -> None:
     """Check a checkbox or radio; a styled one hidden behind its label is clicked through the label."""
     if control.is_visible():
@@ -259,14 +279,22 @@ def _type(control: Locator, value: str) -> None:
 
 
 def _visible_options(frame: Frame) -> list[str]:
-    try:
-        frame.wait_for_selector("[role=option]", state="visible", timeout=OPTION_WAIT_MS)
+    try:  # any visible option (pages keep hidden ones too, such as a phone field's country list)
+        frame.locator("[role=option]").filter(visible=True).first.wait_for(state="visible", timeout=OPTION_WAIT_MS)
     except PlaywrightError:
         return []
     return frame.evaluate(_OPTIONS_JS)
 
 
-def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, label: str) -> None:
+def _starting_with(value: str, options: list[str]) -> str | None:
+    """For a search box: the first option that starts with what was typed ("Israel" → "Israel +972")."""
+    typed = normalize(value)
+    return next((o for o in options if normalize(o) == typed or normalize(o).startswith(typed + " ")), None)
+
+
+def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, label: str, loose: bool) -> None:
+    """Open the combobox and click the option for `value`; a search box (`editable`) is typed into first when the
+    option isn't listed. `loose` (the question's options weren't known ahead) also takes an option starting with it."""
     control.click()
     options = _visible_options(frame)
     choice = match_option(value, options)
@@ -274,7 +302,7 @@ def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, lab
         control.press_sequentially(value, delay=random.uniform(20, 60))
         frame.page.wait_for_timeout(500)
         options = _visible_options(frame)
-        choice = match_option(value, options)
+        choice = match_option(value, options) or (_starting_with(value, options) if loose else None)
     if choice is None:
         control.press("Escape")
         raise FillError(f"No option “{value}” for “{label}”")
@@ -308,7 +336,7 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
         control.select_option(label=values if isinstance(value, list) else values[0])
     elif info["role"] == "combobox":
         for v in values:
-            _pick_option(frame, control, info["tag"] == "input", v, label)
+            _pick_option(frame, control, info["tag"] == "input", v, label, loose=not question.get("options"))
     elif info["type"] == "date":
         control.fill(values[0])
     else:

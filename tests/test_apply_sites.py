@@ -1,4 +1,7 @@
 """Which recipe runs a form page, and when a site is trusted to submit on its own (no browser)."""
+import json
+from pathlib import Path
+
 from backend import store
 from backend.apply import sites
 from backend.apply.sites import GENERIC, Recipe, is_trusted, pick_recipe, trust
@@ -50,3 +53,35 @@ def test_confirmation_must_be_new_after_submit():
     assert confirmed(form + "\nThank you for applying!", before=form)
     assert confirmed("Your application has been submitted.") and confirmed("תודה על הגשת המועמדות")
     assert not confirmed("Submit application")
+
+
+# ---------------------------------------------------------------- Greenhouse
+GREENHOUSE_API = json.loads((Path(__file__).parent / "fixtures/apply/greenhouse_questions.json").read_text())
+
+
+def test_greenhouse_matches_and_parses():
+    from backend.apply.sites import greenhouse
+    recipe = greenhouse.Greenhouse()
+    assert recipe.matches("https://job-boards.greenhouse.io/via/jobs/8962791002")
+    assert recipe.matches("https://job-boards.eu.greenhouse.io/aidoc/jobs/4876551101?gh_src=x")
+    assert recipe.matches("https://boards.greenhouse.io/via/jobs/1") and not recipe.matches("https://jobs.lever.co/a/1")
+    assert greenhouse.parse("https://job-boards.greenhouse.io/via/jobs/8962791002?gh_src=a") == ("via", "8962791002")
+    assert greenhouse.parse("https://job-boards.greenhouse.io/via") is None
+    assert pick_recipe("https://job-boards.greenhouse.io/via/jobs/1", []).key == "greenhouse"
+
+
+def test_greenhouse_api_fields():
+    from backend.apply.sites import greenhouse
+    fields = greenhouse.api_fields(GREENHOUSE_API)
+    assert fields["first_name"] == {"label": "First Name", "kind": "text", "required": True, "options": []}
+    assert (fields["resume"]["label"], fields["resume"]["kind"]) == ("Resume/CV", "file") and "resume_text" not in fields
+    assert fields["question_39374265002"]["kind"] == "long_text"
+    assert (fields["question_39374266002"]["kind"], fields["question_39374266002"]["options"]) == ("yes_no", ["Yes", "No"])
+    assert fields["location"]["label"] == "Location" and "latitude" not in fields and "longitude" not in fields
+    assert fields["gender"] == {"label": "Gender", "kind": "choice", "required": False,
+                                "options": ["Decline To Self Identify", "Female", "Male"]}
+    assert fields["cover_letter"]["kind"] == "file" and "cover_letter_text" not in fields
+    required_letter = json.loads(json.dumps(GREENHOUSE_API))
+    required_letter["questions"][5]["required"] = True
+    fields = greenhouse.api_fields(required_letter)
+    assert fields["cover_letter_text"]["kind"] == "long_text" and "cover_letter" not in fields

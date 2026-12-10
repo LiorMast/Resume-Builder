@@ -33,10 +33,12 @@ _PICK_SYSTEM = """For each job application question, choose the option that says
 Return the option exactly as written, or "" when no option fits."""
 
 _DRAFT_SYSTEM = """You fill in job application questions for a candidate, in the first person and in the language of
-the question, using only the VERIFIED FACTS. Never invent employers, dates, degrees, numbers or skills.
-Short questions: one sentence, or just the number or word asked for. Long questions (kind long_text): at most 120
-words, specific to the job. For a question with options, return one option exactly as written.
-When the facts do not support an answer, return an empty string."""
+the question. Everything you say about the candidate comes from the VERIFIED FACTS: never invent employers, dates,
+degrees, numbers or skills. Short questions: one sentence, or just the number or word asked for. Long questions (kind
+long_text), such as why this company or this role: at most 120 words, specific to the job; what draws the candidate
+comes from the JOB POSTING (what the company does, what the role needs), tied to what the VERIFIED FACTS show they
+have done. For a question with options, return one option exactly as written.
+When the facts do not support an answer about the candidate, return an empty string."""
 
 
 def _call(client, system: str, user: str, key: str, value: str) -> dict[str, str]:

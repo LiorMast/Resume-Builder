@@ -235,6 +235,16 @@ def test_no_link_fails_with_a_hint(tmp_path):
     assert store.get_application(app["id"])["error"] == "No link to apply at: add the application form link on the job."
 
 
+def test_page_without_a_form_fails_and_is_never_submitted(tmp_path):
+    app = new_app(dry_run=True)
+    session = FakeSession([])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", runner.NO_FORM)
+    assert runner.NO_FORM == "No application form was found on the page: check the form link, or record a macro for this site."
+    assert not session.submitted and session.closed
+
+
 def test_ai_not_set_up_stops_with_message(tmp_path):
     app = new_app()
     session = FakeSession(KNOWN + [q("color", "What is your favourite colour?")])

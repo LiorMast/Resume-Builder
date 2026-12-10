@@ -89,3 +89,10 @@ def test_checkbox_consent():
     """Consent wordings vary: an alias found inside the label is a guess, learned once approved."""
     [a] = resolve([q("q1", "I have read and agree to the privacy policy", kind="checkbox")], FIELDS, PROFILE)
     assert (a["field"], a["value"], a["source"], a["known"]) == ("privacy_consent", "Yes", "guessed", False)
+
+
+def test_a_yes_takes_an_agree_option():
+    assert match_option("Yes", ["I agree"]) == "I agree"
+    assert match_option("Yes", ["אני מסכים", "לא מסכים"]) == "אני מסכים"
+    assert match_option("I agree", ["Yes", "No"]) == "Yes"
+    assert match_option("No", ["I agree"]) is None
