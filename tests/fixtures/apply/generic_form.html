@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Backend Developer</title>
+<style>.gone { display: none } label, fieldset, section { display: block; margin: 6px 0 }</style>
+</head>
+<body>
+<h1>Backend Developer</h1>
+<form id="apply" action="/submit" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="token" value="abc">
+
+  <label for="first_name">First name *</label>
+  <input id="first_name" name="first_name" type="text">
+
+  <label>Email <input name="email" type="email" required></label>
+
+  <input name="phone" type="tel" aria-label="Phone">
+
+  <input name="linkedin" type="url" placeholder="LinkedIn profile">
+
+  <div><span>Notice period</span> <input name="notice_period" type="text"></div>
+
+  <input name="nickname" class="gone" aria-label="Nickname">
+
+  <label for="salary">Expected salary</label>
+  <input id="salary" name="salary" type="number">
+
+  <label for="start">Earliest start date</label>
+  <input id="start" name="start" type="date">
+
+  <label for="years">Years of experience</label>
+  <select id="years" name="years" required>
+    <option value="">Select…</option>
+    <option>0-2</option>
+    <option>3-5</option>
+    <option>6+</option>
+  </select>
+
+  <fieldset>
+    <legend>Are you authorized to work in Israel? *</legend>
+    <label><input type="radio" name="authorized" value="yes"> Yes</label>
+    <label><input type="radio" name="authorized" value="no"> No</label>
+  </fieldset>
+
+  <label for="resume">Resume/CV</label>
+  <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" required>
+
+  <label for="why">Why do you want to work here?</label>
+  <textarea id="why" name="why"></textarea>
+
+  <section dir="rtl" lang="he">
+    <label for="he_first">שם פרטי *</label>
+    <input id="he_first" name="he_first" type="text">
+  </section>
+
+  <label id="city_label">Location</label>
+  <div id="city" role="combobox" tabindex="0" aria-labelledby="city_label" aria-controls="city_list"
+       aria-expanded="false">Choose…</div>
+  <ul id="city_list" role="listbox" hidden>
+    <li role="option">Tel Aviv</li>
+    <li role="option">Haifa</li>
+  </ul>
+
+  <label><input type="checkbox" name="consent"> I agree to the privacy policy</label>
+
+  <button type="submit">Submit application</button>
+</form>
+
+<iframe title="Referral" srcdoc="<form><label for='a'>Referrer name</label><input id='a' name='referrer'>
+<label for='b'>Referrer email</label><input id='b' name='referrer_email' type='email'></form>"></iframe>
+
+<script>
+  const box = document.getElementById("city"), list = document.getElementById("city_list");
+  box.addEventListener("click", () => { list.hidden = false; box.setAttribute("aria-expanded", "true"); });
+  list.addEventListener("click", (e) => {
+    const option = e.target.closest("[role=option]");
+    if (!option) return;
+    box.textContent = option.textContent;
+    box.dataset.value = option.textContent;
+    list.hidden = true;
+    box.setAttribute("aria-expanded", "false");
+  });
+</script>
+</body>
+</html>

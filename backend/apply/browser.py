@@ -1,0 +1,337 @@
+"""The app's own Chromium: one persistent profile, a form reader, human-paced fillers and challenge detection.
+
+Everything here uses Playwright's sync API, so it belongs to the one thread that created the Browser (the worker).
+"""
+from __future__ import annotations
+
+import fcntl
+import os
+import random
+from pathlib import Path
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Frame, Locator, Page, sync_playwright
+
+from backend.apply.answers import YES, match_option
+from backend.apply.model import normalize
+
+BUSY = "Another copy of the app is using the browser."
+TYPE_LIMIT = 200          # longer answers are pasted (fill), shorter ones typed
+OPTION_WAIT_MS = 3000     # how long a combobox may take to show its options
+
+
+class BrowserBusy(Exception):
+    """Another process holds the browser profile."""
+
+
+class FillError(Exception):
+    """A field could not take its answer."""
+
+
+def profile_dir() -> Path:
+    """The browser profile folder (APPLY_BROWSER_DIR, else ~/.local/share/resume-builder/browser), private to you."""
+    folder = Path(os.environ.get("APPLY_BROWSER_DIR") or Path.home() / ".local/share/resume-builder/browser")
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def _lock_profile(folder: Path) -> int:
+    """Hold the profile for this process. Headless Chromium doesn't lock its profile, so the app does (the lock goes
+    away with the process, so it can't go stale)."""
+    fd = os.open(folder / "resume-builder.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise BrowserBusy(BUSY) from None
+    return fd
+
+
+def has_display() -> bool:
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+class Browser:
+    """A lazily started persistent Chromium context, relaunched when the visible/hidden choice changes."""
+
+    def __init__(self):
+        self._playwright = None
+        self._context = None
+        self._headed = None
+        self._lock = None
+
+    def page(self, *, headed: bool) -> Page:
+        if self._context is not None and self._headed != headed:
+            self.close()
+        if self._context is None:
+            folder = profile_dir()
+            self._lock = _lock_profile(folder)
+            try:
+                if self._playwright is None:
+                    self._playwright = sync_playwright().start()
+                self._context = self._playwright.chromium.launch_persistent_context(
+                    str(folder), headless=not headed, accept_downloads=False)
+            except PlaywrightError as e:
+                self.close()
+                if "ProcessSingleton" in str(e) or "already in use" in str(e):
+                    raise BrowserBusy(BUSY) from e
+                raise
+            self._headed = headed
+        return self._context.new_page()
+
+    def close(self) -> None:
+        if self._context is not None:
+            try:
+                self._context.close()
+            except PlaywrightError:
+                pass
+        if self._playwright is not None:
+            self._playwright.stop()
+        if self._lock is not None:
+            os.close(self._lock)  # closing the file releases the lock
+        self._context = self._playwright = self._headed = self._lock = None
+
+
+# Shared by the scripts below: visibility, text, and a control's label as a person reads it.
+_JS_HELPERS = r"""
+const visible = (el) => {
+  if (!el || !el.getBoundingClientRect) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && el.checkVisibility({visibilityProperty: true, checkVisibilityCSS: true});
+};
+const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+const textOf = (el) => {
+  if (!el) return "";
+  const copy = el.cloneNode(true);
+  copy.querySelectorAll("input, select, textarea, option, [role=listbox], script, style").forEach((n) => n.remove());
+  return clean(copy.textContent);
+};
+const byIds = (ids) => clean((ids || "").split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" "));
+const preceding = (el) => {
+  let node = el;
+  for (let depth = 0; node && depth < 4; depth++) {
+    for (let sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
+      const t = textOf(sib);
+      if (t) return t.slice(0, 200);
+    }
+    node = node.parentElement;
+  }
+  return "";
+};
+const labelOf = (el) => {
+  for (const l of el.labels || []) { const t = textOf(l); if (t) return t; }
+  const wrap = el.closest("label");
+  return textOf(wrap) || byIds(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"))
+    || clean(el.getAttribute("placeholder")) || preceding(el);
+};
+const shown = (el) => visible(el) || [...(el.labels || [])].some(visible)
+  || (["file", "radio", "checkbox"].includes(el.type) && visible(el.parentElement));
+"""
+
+FORM_READER_JS = "() => {" + _JS_HELPERS + r"""
+const unstar = (s) => s.replace(/^\s*\*+\s*|\s*\*+\s*$/g, "");
+const starred = (s) => /\*/.test(s);
+const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "") || "field";
+const KINDS = {number: "number", date: "date", file: "file", checkbox: "checkbox"};
+const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
+const questions = [], used = new Set(), groups = new Set();
+const unique = (id) => { let out = id, n = 2; while (used.has(out)) out = `${id}#${n++}`; used.add(out); return out; };
+const controls = new Set(document.querySelectorAll("input, select, textarea, [role=combobox]"));
+for (const el of controls) {
+  const tag = el.tagName.toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
+  const role = (el.getAttribute("role") || "").toLowerCase();
+  if (el.disabled || (tag === "input" && SKIP.has(type)) || !shown(el)) continue;
+  let label, kind, options = [], required = el.required || el.getAttribute("aria-required") === "true";
+  let tagged = [el];
+  if (type === "radio") {
+    if (!el.name || groups.has(el.name)) continue;
+    groups.add(el.name);
+    tagged = [...(el.form || document).querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)];
+    const set = el.closest("fieldset"), group = el.closest("[role=radiogroup]");
+    label = (set && textOf(set.querySelector("legend")))
+      || (group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label"))))
+      || preceding(el.closest("label") || el);
+    options = tagged.map((r) => labelOf(r) || r.value);
+    required = required || tagged.some((r) => r.required)
+      || (group && group.getAttribute("aria-required") === "true");
+    kind = "choice";
+  } else {
+    label = labelOf(el);
+    if (role === "combobox") {
+      kind = "choice";
+      const list = document.getElementById(el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || "");
+      if (list) options = [...list.querySelectorAll("[role=option]")].map(textOf).filter(Boolean);
+    } else if (tag === "textarea") kind = "long_text";
+    else if (tag === "select") {
+      kind = el.multiple ? "multi_choice" : "choice";
+      options = [...el.options].filter((o) => o.value !== "").map((o) => clean(o.label || o.text));
+    } else kind = KINDS[type] || "text";
+  }
+  required = Boolean(required) || starred(label);
+  label = unstar(label);
+  const id = unique(el.getAttribute("name") || el.id || slug(label));
+  for (const t of tagged) t.setAttribute("data-rb-q", id);
+  questions.push({id, label, kind, required, options, name: el.getAttribute("name") || "",
+                  accept: type === "file" ? (el.getAttribute("accept") || "") : "",
+                  locator: `[data-rb-q=${JSON.stringify(id)}]`});
+}
+return questions;
+}"""
+
+_CHALLENGE_JS = "() => {" + _JS_HELPERS + r"""
+const CAPTCHA = [/recaptcha\/(api2|enterprise)\/bframe/, /hcaptcha\.com\/.*frame=challenge/, /challenges\.cloudflare\.com/];
+for (const f of document.querySelectorAll("iframe")) {
+  if (visible(f) && CAPTCHA.some((re) => re.test(f.getAttribute("src") || ""))) return "captcha";
+}
+if ([...document.querySelectorAll(".cf-turnstile")].some(visible)) return "captcha";
+const CODE = /security code|verification code|one-time code|קוד אימות/i;
+for (const el of document.querySelectorAll("input")) {
+  if (visible(el) && CODE.test(labelOf(el))) return "code";
+}
+if ([...document.querySelectorAll("input[type=password]")].some(visible)) return "login";
+return "";
+}"""
+
+_ERRORS_JS = "() => {" + _JS_HELPERS + r"""
+const out = [];
+for (const el of document.querySelectorAll("[role=alert], .error, .field-error")) {
+  if (visible(el) && textOf(el)) out.push(textOf(el));
+}
+for (const el of document.querySelectorAll("[aria-invalid=true]")) {
+  if (shown(el) && labelOf(el)) out.push(labelOf(el));
+}
+return [...new Set(out)];
+}"""
+
+_OPTIONS_JS = "() => {" + _JS_HELPERS + r"""
+const out = [];
+for (const o of document.querySelectorAll("[role=option]")) {
+  o.removeAttribute("data-rb-opt");
+  if (visible(o)) { o.setAttribute("data-rb-opt", String(out.length)); out.push(textOf(o)); }
+}
+return out;
+}"""
+
+_RADIO_LABELS_JS = "(els) => {" + _JS_HELPERS + "return els.map((e) => labelOf(e) || e.value); }"
+_ELEMENT_JS = ("(e) => ({tag: e.tagName.toLowerCase(), type: (e.getAttribute('type') || '').toLowerCase(), "
+               "role: (e.getAttribute('role') || '').toLowerCase()})")
+
+
+def read_form(frame: Frame) -> list[dict]:
+    """The questions of the frame's visible form controls, in page order; each control is tagged data-rb-q."""
+    return frame.evaluate(FORM_READER_JS)
+
+
+def best_frame(page: Page) -> Frame:
+    """The frame holding the form: the one with the most questions, the main document on ties."""
+    best, most = page.main_frame, -1
+    for frame in page.frames:
+        try:
+            count = len(read_form(frame))
+        except PlaywrightError:  # a frame that went away or refuses scripts
+            continue
+        if count > most:
+            best, most = frame, count
+    return best
+
+
+def _tick(control: Locator) -> None:
+    """Check a checkbox or radio; a styled one hidden behind its label is clicked through the label."""
+    if control.is_visible():
+        control.check()
+    else:
+        control.evaluate("(e) => ((e.labels && e.labels[0]) || e.closest('label') || e).click()")
+
+
+def _type(control: Locator, value: str) -> None:
+    control.fill("")
+    if len(value) <= TYPE_LIMIT:
+        control.press_sequentially(value, delay=random.uniform(20, 60))
+    else:
+        control.fill(value)
+
+
+def _visible_options(frame: Frame) -> list[str]:
+    try:
+        frame.wait_for_selector("[role=option]", state="visible", timeout=OPTION_WAIT_MS)
+    except PlaywrightError:
+        return []
+    return frame.evaluate(_OPTIONS_JS)
+
+
+def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, label: str) -> None:
+    control.click()
+    options = _visible_options(frame)
+    choice = match_option(value, options)
+    if choice is None and editable:
+        control.press_sequentially(value, delay=random.uniform(20, 60))
+        frame.page.wait_for_timeout(500)
+        options = _visible_options(frame)
+        choice = match_option(value, options)
+    if choice is None:
+        control.press("Escape")
+        raise FillError(f"No option “{value}” for “{label}”")
+    frame.locator(f'[data-rb-opt="{options.index(choice)}"]').click()
+
+
+def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Path]) -> None:
+    """Put one answer into its control, at a person's pace; blank answers are left alone."""
+    value = answer.get("value")
+    if answer.get("source") == "blank" or value in ("", None, []):
+        return
+    controls = frame.locator(question["locator"])
+    control = controls.first
+    info = control.evaluate(_ELEMENT_JS)
+    label = question.get("label", "")
+    values = value if isinstance(value, list) else [str(value)]
+    if info["type"] == "file":
+        if values[0] not in files:
+            raise FillError(f"No file for “{label}”")
+        control.set_input_files(str(files[values[0]]))
+    elif info["type"] == "checkbox":
+        if normalize(values[0]) in YES:
+            _tick(control)
+    elif info["type"] == "radio":
+        labels = controls.evaluate_all(_RADIO_LABELS_JS)
+        choice = match_option(values[0], labels)
+        if choice is None:
+            raise FillError(f"No option “{values[0]}” for “{label}”")
+        _tick(controls.nth(labels.index(choice)))
+    elif info["tag"] == "select":
+        control.select_option(label=values if isinstance(value, list) else values[0])
+    elif info["role"] == "combobox":
+        for v in values:
+            _pick_option(frame, control, info["tag"] == "input", v, label)
+    elif info["type"] == "date":
+        control.fill(values[0])
+    else:
+        _type(control, ", ".join(values))
+    frame.page.wait_for_timeout(random.uniform(150, 400))
+
+
+def detect_challenge(page: Page) -> str:
+    """"captcha", "code" (an emailed code is asked for), "login" (a password is asked for), or "" when none shows."""
+    found = set()
+    for frame in page.frames:
+        try:
+            found.add(frame.evaluate(_CHALLENGE_JS))
+        except PlaywrightError:
+            continue
+    return next((kind for kind in ("captcha", "code", "login") if kind in found), "")
+
+
+def page_text(page: Page) -> str:
+    """The visible text of every frame of the page."""
+    texts = []
+    for frame in page.frames:
+        try:
+            texts.append(frame.evaluate("() => document.body ? document.body.innerText : ''"))
+        except PlaywrightError:
+            continue
+    return "\n".join(texts)
+
+
+def form_errors(frame: Frame) -> list[str]:
+    """The error messages the form shows, and the labels of fields marked invalid."""
+    return frame.evaluate(_ERRORS_JS)
