@@ -156,6 +156,17 @@ def test_search_combobox_takes_the_option_that_starts_with_the_value(page, monke
         browser.fill_answer(page.main_frame, known, {"qid": "country", "value": "Israel", "source": "bank"}, {})
 
 
+def test_phone_is_filled_whole_where_typing_plus_opens_a_country_list(page, monkeypatch):
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content('<label for=tel>Phone</label><input type=tel id=tel><input aria-label=Search id=search>'
+                     '<script>tel.addEventListener("keydown", e => { if (e.key === "+") { e.preventDefault(); '
+                     'search.focus(); } }); tel.addEventListener("blur", () => { tel.value = tel.value.replace("+972-", ""); '
+                     '});</script>')  # what a phone widget with its own country code does: "+" opens its list, and
+    phone = browser.read_form(page.main_frame)[0]  # leaving the field shows the number without the country code
+    browser.fill_answer(page.main_frame, phone, {"qid": "tel", "value": "+972-52-597-6330", "source": "profile"}, {})
+    assert page.input_value("#tel") == "52-597-6330" and page.input_value("#search") == ""
+
+
 def test_missing_combobox_option_raises_fill_error(form):
     city = next(q for q in browser.read_form(form.main_frame) if q["id"] == "city")
     with pytest.raises(browser.FillError, match="No option “Eilat” for “Location”"):
@@ -303,3 +314,37 @@ def test_greenhouse_sees_the_confirmation_inside_the_iframe(page):
     page.route("https://job-boards.greenhouse.io/**", lambda route: route.fulfill(content_type="text/html", body="<p>Done</p>"))
     page.goto("https://www.example.com/careers/1")
     assert greenhouse.Greenhouse().outcome(page) == "confirmed"
+
+
+def test_comeet_opens_the_form_behind_apply_and_reads_it(page):
+    from backend.apply.sites import comeet
+    # the one rule of Comeet's stylesheet (not saved with the page) that matters: the phone's country list is closed
+    form_html = "<style>.iti__hide{display:none}</style>" + (FORM.parent / "comeet.html").read_text()
+    posting = ('<h1>Program Manager</h1><button id=apply>Apply for this job</button><div id=box></div><script>'
+               'document.getElementById("apply").onclick = () => { document.getElementById("apply").remove(); '
+               'document.getElementById("box").innerHTML = \'<iframe style="width:600px;height:1500px" '
+               'src="https://www.comeet.co/jobs/59.004/FF.476/apply?token=1"></iframe>\'; };</script>')
+
+    def serve(route):
+        url = route.request.url
+        if url.startswith("https://www.comeet.com/jobs/"):
+            route.fulfill(content_type="text/html", body=posting)
+        elif url.startswith("https://www.comeet.co/jobs/"):
+            route.fulfill(content_type="text/html", body=form_html)
+        else:
+            route.abort()
+    page.route("**/*", serve)
+    recipe = comeet.Comeet()
+    url = "https://www.comeet.com/jobs/port/59.004/program-manager-marketing/FF.476"
+    frame = recipe.open(page, url)
+    assert frame.url.startswith("https://www.comeet.co/jobs/59.004/FF.476/apply")
+    questions = recipe.questions(frame, url)
+    assert [(q["id"], q["kind"], q["required"]) for q in questions] == [
+        ("firstName", "text", True), ("lastName", "text", True), ("email", "text", True), ("phone", "text", True),
+        ("cv", "file", True), ("websiteUrl", "text", False), ("coverLetter", "file", False),
+        ("portfolio", "file", False), ("comment", "long_text", False),
+        ("Please share a link to your LinkedIn profile", "text", True),
+        ("q11580_1766916640810", "choice", True),
+    ]
+    assert questions[-1]["options"] == ["Yes", "No"] and questions[0]["label"] == "First name"
+    assert recipe.submit_button(frame).count() == 1

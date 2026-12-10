@@ -18,6 +18,7 @@ STANDARD_NAMES = {
     "_systemfield_resume": "resume", "_systemfield_location": "city",
     "name": "full_name", "org": "current_company", "urls[LinkedIn]": "linkedin", "urls[GitHub]": "github",
     "urls[Portfolio]": "website", "urls[Other]": "website",
+    "firstName": "first_name", "lastName": "last_name", "cv": "resume", "websiteUrl": "website",  # Comeet
 }
 GUESS_THRESHOLD = 0.6  # share of words in common (Jaccard), with at least two words shared
 

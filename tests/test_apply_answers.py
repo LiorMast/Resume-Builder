@@ -22,6 +22,14 @@ def test_standard_names_and_files():
     assert a[2]["value"] == "d@x.io" and a[2]["known"]
 
 
+def test_comeet_field_names_answer_hebrew_labels():
+    a = resolve([q("firstName", "שם פרטי", name="firstName"), q("lastName", "שם משפחה", name="lastName"),
+                 q("cv", "קורות חיים", kind="file", name="cv"), q("websiteUrl", "אתר אישי", required=False,
+                                                                  name="websiteUrl")], FIELDS, PROFILE)
+    assert [(x["value"], x["known"]) for x in a[:3]] == [("Dana", True), ("Levi", True), ("{{resume}}", True)]
+    assert a[3]["field"] == "website"
+
+
 def test_labels_and_aliases_english_and_hebrew():
     a = resolve([q("q1", "Mobile Phone *"), q("q2", "* שם פרטי"), q("q3", "דוא״ל"), q("q4", "עיר מגורים")],
                 FIELDS, PROFILE)

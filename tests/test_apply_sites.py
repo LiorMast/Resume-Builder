@@ -85,3 +85,12 @@ def test_greenhouse_api_fields():
     required_letter["questions"][5]["required"] = True
     fields = greenhouse.api_fields(required_letter)
     assert fields["cover_letter_text"]["kind"] == "long_text" and "cover_letter" not in fields
+
+
+def test_comeet_matches_hosted_job_pages():
+    from backend.apply.sites import comeet
+    recipe = comeet.Comeet()
+    assert recipe.matches("https://www.comeet.com/jobs/silverfort/54.007/regional-sales-manager---nynj/9E.279")
+    assert recipe.matches("https://comeet.com/jobs/port/59.004/program-manager-marketing/FF.476?ref=x")
+    assert not recipe.matches("https://www.comeet.com/pricing") and not recipe.matches("https://pentera.io/careers/")
+    assert pick_recipe("https://www.comeet.com/jobs/port/59.004/x/FF.476", []).key == "comeet"

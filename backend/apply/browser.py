@@ -251,6 +251,17 @@ def best_frame(page: Page) -> Frame:
     return best
 
 
+def frame_with(page: Page, selector: str) -> Frame | None:
+    """The first frame of the page showing an element that matches the selector."""
+    for frame in page.frames:
+        try:
+            if frame.locator(selector).filter(visible=True).count():
+                return frame
+        except PlaywrightError:  # a frame that went away while loading
+            continue
+    return None
+
+
 def form_shot(page: Page, frame: Frame) -> bytes:
     """A screenshot of the form: its iframe alone when it has one (a cross-site iframe paints only once
     scrolled into view, so a full-page shot can show it blank), else the whole page."""
@@ -337,10 +348,12 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
     elif info["role"] == "combobox":
         for v in values:
             _pick_option(frame, control, info["tag"] == "input", v, label, loose=not question.get("options"))
-    elif info["type"] == "date":
+    elif info["type"] in ("date", "tel"):  # a phone widget may turn a typed "+" into opening its country list
         control.fill(values[0])
+        control.blur()  # moving on, as a person would: some fields check or reformat what was typed when left
     else:
         _type(control, ", ".join(values))
+        control.blur()
     frame.page.wait_for_timeout(random.uniform(150, 400))
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Page
 
 from backend.apply import browser
@@ -54,19 +53,6 @@ def api_fields(data: dict) -> dict[str, dict]:
     return out
 
 
-def _form_frame(page: Page) -> Frame | None:
-    """The frame showing Greenhouse's form: the job page itself, or the board's iframe on a company's careers page."""
-    for _ in range(FORM_WAIT_MS // 500):
-        for frame in page.frames:
-            try:
-                if frame.locator("#first_name").count():
-                    return frame
-            except PlaywrightError:  # a frame that went away while loading
-                continue
-        page.wait_for_timeout(500)
-    return None
-
-
 class Greenhouse(Generic):
     key = "greenhouse"
     name = "Greenhouse"
@@ -76,10 +62,11 @@ class Greenhouse(Generic):
 
     def open(self, page: Page, url: str) -> Frame:
         page.goto(url, wait_until="domcontentloaded")
-        frame = _form_frame(page)
-        if frame is None:  # no form where expected (a closed job, a new layout): look for it like any page
-            return super().open(page, url)
-        return frame
+        for _ in range(FORM_WAIT_MS // 500):  # the job page itself, or the board's iframe on a company's careers page
+            if frame := browser.frame_with(page, "#first_name"):
+                return frame
+            page.wait_for_timeout(500)
+        return super().open(page, url)  # no form where expected (a closed job, a new layout): look like any page
 
     def _api(self, url: str) -> dict[str, dict]:
         where = parse(url)

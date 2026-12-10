@@ -6,6 +6,7 @@ matching built-in → the generic recipe.
 from __future__ import annotations
 
 from backend import store
+from backend.apply.sites.comeet import Comeet
 from backend.apply.sites.generic import Generic
 from backend.apply.sites.greenhouse import Greenhouse
 from backend.apply.sites.recipe import Recipe
@@ -13,7 +14,7 @@ from backend.apply.sites.recorded import Recorded
 
 __all__ = ["BUILTIN", "GENERIC", "Recipe", "is_trusted", "load", "pick_recipe", "trust"]
 
-BUILTIN: list[Recipe] = [Greenhouse()]
+BUILTIN: list[Recipe] = [Greenhouse(), Comeet()]
 GENERIC = Generic()
 
 
