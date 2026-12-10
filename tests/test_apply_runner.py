@@ -190,10 +190,18 @@ def test_attended_captcha_waits_until_solved(tmp_path):
 
 def test_nobody_answers_in_ten_minutes(tmp_path):
     app = new_app(attended=True)
-    session = FakeSession(KNOWN, submit_result="", challenges=["", "code"])
+    session = FakeSession(KNOWN, challenges=["captcha"] * 400)
     runner.run(app, ctx(tmp_path, session))
     got = store.get_application(app["id"])
     assert (got["status"], got["error"]) == ("failed", "Nobody answered in 10 minutes.") and session.closed
+
+
+def test_code_never_typed_after_submit_is_unsure(tmp_path):
+    app = new_app(attended=True)
+    session = FakeSession(KNOWN, submit_result="", challenges=["", "code"])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("unsure", "Nobody answered in 10 minutes.") and session.closed
 
 
 def test_cancel_while_waiting(tmp_path):
@@ -243,3 +251,20 @@ def test_crash_fails_with_a_screenshot_and_closes(tmp_path):
     got = store.get_application(app["id"])
     assert (got["status"], got["error"]) == ("failed", "the page broke during fill") and session.closed
     assert ("failed", True) in events(app["id"])
+
+
+def test_cancelled_from_the_app_while_preparing_is_not_sent(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, on_questions=lambda: store.update_application(app["id"], status="cancelled"))
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "cancelled" and not session.submitted
+    assert session.filled_with is None and session.closed
+
+
+def test_crash_after_the_submit_click_is_unsure_never_failed(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, fail_on="submit")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "unsure" and got["needs"].startswith("No confirmation came after Submit")
+    assert "the page broke during submit" in got["error"]

@@ -98,6 +98,7 @@ class _Run:
     def __init__(self, app: dict, ctx: Context):
         self.app, self.ctx, self.id = app, ctx, app["id"]
         self.session: Session | None = None
+        self.clicked = False   # Submit was clicked: from here on nothing may be sent again on its own
         self.job = self.version = self.recipe = None
         self.profile = store.data().profile or {}
         self.fields = bank.load()
@@ -158,7 +159,13 @@ class _Run:
         answers = [approved.get(a["qid"], a) for a in fresh]
         self.send(questions, answers)
 
+    def still_wanted(self) -> None:
+        """Stop if the application was cancelled in the app while this run was busy."""
+        if (store.get_application(self.id) or {}).get("status") == "cancelled":
+            raise _Cancelled
+
     def fill(self, questions: list[dict], answers: list[dict]) -> None:
+        self.still_wanted()
         by_id = {q["id"]: q for q in questions}
         files = {}
         upload = next((a for a in answers if a["value"] == "{{resume}}"), None)
@@ -176,7 +183,9 @@ class _Run:
 
     def send(self, questions: list[dict], answers: list[dict]) -> None:
         self.fill(questions, answers)
+        self.still_wanted()
         store.update_application(self.id, status="submitting", questions=questions, answers=answers, needs="")
+        self.clicked = True
         self.after_submit(self.session.submit())
 
     def after_submit(self, result: str) -> None:
@@ -237,13 +246,14 @@ def run(app: dict, ctx: Context) -> None:
         store.add_event(app["id"], "cancelled", "Cancelled.")
     except browser.BrowserBusy:  # the worker puts the application back and stops
         raise
-    except _TimedOut:
-        store.update_application(app["id"], status="failed", error=TIMED_OUT, waiting_for="", needs="")
-        _shot(app["id"], work.session, "failed", TIMED_OUT)
-    except Exception as e:  # anything the page or the code throws: record it, never leave the run half-done
-        error = str(e) or type(e).__name__
-        store.update_application(app["id"], status="failed", error=error, waiting_for="", needs="")
-        _shot(app["id"], work.session, "failed", error)
+    except Exception as e:  # anything the page or the code throws (or nobody answering): record it
+        error = TIMED_OUT if isinstance(e, _TimedOut) else str(e) or type(e).__name__
+        if work.clicked:  # it may have been sent: never failed (which Retry would send again)
+            store.update_application(app["id"], status="unsure", error=error, waiting_for="", needs=NO_CONFIRMATION)
+            _shot(app["id"], work.session, "unsure", f"{NO_CONFIRMATION} {error}")
+        else:
+            store.update_application(app["id"], status="failed", error=error, waiting_for="", needs="")
+            _shot(app["id"], work.session, "failed", error)
     finally:
         if work.session is not None:
             work.session.close()

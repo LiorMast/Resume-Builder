@@ -6,8 +6,10 @@ import copy
 
 class FakeSession:
     def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on="",
-                 errors=()):
-        """challenges: what each challenge() call returns, in order ("" once the list runs out)."""
+                 errors=(), on_questions=None):
+        """challenges: what each challenge() call returns, in order ("" once the list runs out); on_questions runs
+        when the form is read (to change the world mid-run, as a click in the app would)."""
+        self.on_questions = on_questions
         self._questions = questions
         self.submit_result = submit_result
         self.challenges = list(challenges)
@@ -27,6 +29,8 @@ class FakeSession:
 
     def questions(self):
         self._maybe_fail("questions")
+        if self.on_questions:
+            self.on_questions()
         return copy.deepcopy(self._questions)
 
     def fill(self, questions, answers, files):
@@ -38,6 +42,7 @@ class FakeSession:
 
     def submit(self):
         self.submitted = True
+        self._maybe_fail("submit")  # a crash after the click
         return self.submit_result
 
     def outcome(self):
