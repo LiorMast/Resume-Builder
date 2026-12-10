@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import io
-import re
 
 from flask import jsonify, request, send_file
 
 from backend import store
 from backend.api import ApiError, body, bp, found
 from backend.api.jobs import get_job, job_resume
+from backend.resumes import download_stem
 from tools.generate import PdfUnavailable, to_docx, to_markdown, to_pdf
 from tools.repository import make_record
 
@@ -20,12 +20,6 @@ FORMATS = {"docx": ("application/vnd.openxmlformats-officedocument.wordprocessin
 
 def _save(job: dict, resume: dict) -> dict:
     return store.save_version(job["id"], make_record(job["posting"], resume, store.data().keywords))
-
-
-def download_stem(resume: dict, title: str, company: str) -> str:
-    """Name_CV_Job_Title_Company, the naming the hand-made resumes use."""
-    words = [resume.get("name") or "Resume", "CV", title or resume.get("title", ""), company]
-    return "_".join(re.sub(r"\W+", "_", w).strip("_") for w in words if re.sub(r"\W+", "", w))
 
 
 def _file(resume: dict, stem: str):

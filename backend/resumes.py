@@ -1,6 +1,8 @@
 """A job's resume: generated from its posting (or retargeted from a saved version), with the job's hand changes."""
 from __future__ import annotations
 
+import re
+
 from backend import store
 from tools.generate import SKILLS_KEY, apply_changes, bullet_text, find_entity, generate_resume, rescore, resume_slots
 from tools.keywords import tag_keywords
@@ -115,3 +117,9 @@ def hidden(job: dict) -> list[dict]:
 
 def coverage(resume: dict) -> dict:
     return {"matched": len(resume["matched"]), "wanted": len(resume["wanted"])}
+
+
+def download_stem(resume: dict, title: str, company: str) -> str:
+    """Name_CV_Job_Title_Company, the naming the hand-made resumes use."""
+    words = [resume.get("name") or "Resume", "CV", title or resume.get("title", ""), company]
+    return "_".join(re.sub(r"\W+", "_", w).strip("_") for w in words if re.sub(r"\W+", "", w))
