@@ -94,3 +94,19 @@ def test_comeet_matches_hosted_job_pages():
     assert recipe.matches("https://comeet.com/jobs/port/59.004/program-manager-marketing/FF.476?ref=x")
     assert not recipe.matches("https://www.comeet.com/pricing") and not recipe.matches("https://pentera.io/careers/")
     assert pick_recipe("https://www.comeet.com/jobs/port/59.004/x/FF.476", []).key == "comeet"
+
+
+def test_ashby_matches_and_goes_to_the_application_tab():
+    from backend.apply.sites import ashby
+    recipe = ashby.Ashby()
+    posting = "https://jobs.ashbyhq.com/semperis/5ca21118-e0df-46cc-85a7-d2296e0f9559"
+    assert recipe.matches(posting) and not recipe.matches("https://www.ashbyhq.com/careers")
+    assert recipe.form_url(posting) == posting + "/application"
+    assert recipe.form_url(posting + "/application") == posting + "/application"
+    assert recipe.form_url(posting + "/?utm_source=x") == posting + "/application?utm_source=x"
+    assert pick_recipe(posting + "/application", []).key == "ashby"
+
+
+def test_ashby_confirmation_text():
+    from backend.apply.sites.generic import confirmed
+    assert confirmed("Your application was successfully submitted. We'll contact you if there are next steps.")

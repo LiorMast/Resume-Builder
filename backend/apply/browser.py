@@ -320,6 +320,21 @@ def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, lab
     frame.locator(f'[data-rb-opt="{options.index(choice)}"]').click()
 
 
+def _choose_in(group: Locator, values: list[str], label: str) -> None:
+    """Pick options inside a group: the buttons whose text matches (Yes / No buttons), else the boxes whose label does."""
+    options = group.get_by_role("button").filter(visible=True)
+    if options.count():
+        texts, pick = [t.strip() for t in options.all_inner_texts()], Locator.click
+    else:
+        options = group.locator("input[type=checkbox], input[type=radio]")
+        texts, pick = options.evaluate_all(_RADIO_LABELS_JS), _tick
+    for value in values:
+        choice = match_option(value, texts)
+        if choice is None:
+            raise FillError(f"No option “{value}” for “{label}”")
+        pick(options.nth(texts.index(choice)))
+
+
 def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Path]) -> None:
     """Put one answer into its control, at a person's pace; blank answers are left alone."""
     value = answer.get("value")
@@ -348,6 +363,8 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
     elif info["role"] == "combobox":
         for v in values:
             _pick_option(frame, control, info["tag"] == "input", v, label, loose=not question.get("options"))
+    elif info["tag"] not in ("input", "textarea") and question.get("options"):  # a group: one button or box per option
+        _choose_in(control, values, label)
     elif info["type"] in ("date", "tel"):  # a phone widget may turn a typed "+" into opening its country list
         control.fill(values[0])
         control.blur()  # moving on, as a person would: some fields check or reformat what was typed when left

@@ -11,7 +11,7 @@ from backend.apply.sites.recipe import Recipe
 
 APPLY_TEXTS = r"^\s*(apply( now| for this (job|position|role))?|הגש(ת)? מועמדות|הגישו מועמדות|שלח(ו)? (קורות חיים|קו\"ח)|להגשת מועמדות)\s*$"
 SUBMIT_TEXTS = r"^\s*(submit( application| your application)?|send( application)?|apply|שלח|שליחה|הגש|הגשת מועמדות)\s*$"
-CONFIRM_TEXTS = (r"thank(s| you) for (applying|your application|your interest)|application (was )?(submitted|received)"
+CONFIRM_TEXTS = (r"thank(s| you) for (applying|your application|your interest)|application (was )?(successfully )?(submitted|received)"
                  r"|we('ve| have) received your application|your application has been (submitted|received|sent)"
                  r"|תודה על (הגשת )?(ה)?מועמדות|מועמדותך התקבלה|קורות החיים נשלחו|נשלח בהצלחה|קיבלנו את (פנייתך|מועמדותך)")
 SETTLE_MS = 10_000

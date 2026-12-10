@@ -167,6 +167,26 @@ def test_phone_is_filled_whole_where_typing_plus_opens_a_country_list(page, monk
     assert page.input_value("#tel") == "52-597-6330" and page.input_value("#search") == ""
 
 
+def test_button_group_takes_the_matching_button(page, monkeypatch):
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content('<div id=yn><button type=button onclick="this.dataset.on=1">Yes</button>'
+                     '<button type=button onclick="this.dataset.on=1">No</button></div>')
+    question = {"id": "onsite", "label": "Can you work onsite?", "kind": "yes_no", "required": True,
+                "options": ["Yes", "No"], "locator": "#yn"}
+    browser.fill_answer(page.main_frame, question, {"qid": "onsite", "value": "לא", "source": "bank"}, {})
+    assert page.eval_on_selector_all("button", "bs => bs.map(b => b.dataset.on || '')") == ["", "1"]
+    with pytest.raises(browser.FillError):
+        browser.fill_answer(page.main_frame, question, {"qid": "onsite", "value": "Maybe", "source": "bank"}, {})
+
+    page.set_content('<div id=langs><label><input type=checkbox name=he>Hebrew</label><label><input type=checkbox '
+                     'name=en>English</label><label><input type=checkbox name=ar>Arabic</label></div>')
+    question = {"id": "langs", "label": "Languages", "kind": "multi_choice", "required": True,
+                "options": ["Hebrew", "English", "Arabic"], "locator": "#langs"}
+    browser.fill_answer(page.main_frame, question, {"qid": "langs", "value": ["English", "Hebrew"], "source": "bank"},
+                        {})
+    assert page.eval_on_selector_all("input", "bs => bs.map(b => b.checked)") == [True, True, False]
+
+
 def test_missing_combobox_option_raises_fill_error(form):
     city = next(q for q in browser.read_form(form.main_frame) if q["id"] == "city")
     with pytest.raises(browser.FillError, match="No option “Eilat” for “Location”"):
@@ -348,3 +368,49 @@ def test_comeet_opens_the_form_behind_apply_and_reads_it(page):
     ]
     assert questions[-1]["options"] == ["Yes", "No"] and questions[0]["label"] == "First name"
     assert recipe.submit_button(frame).count() == 1
+
+
+def test_ashby_reads_each_field_entry(page):
+    from backend.apply.sites import ashby
+    page.route("**/*", lambda route: route.abort())
+    page.set_content((FORM.parent / "ashby.html").read_text())
+    recipe = ashby.Ashby()
+    questions = recipe.questions(page.main_frame, "https://jobs.ashbyhq.com/semperis/5ca21118/application")
+    assert [(q["name"][:12], q["label"][:30], q["kind"], q["required"]) for q in questions] == [
+        ("_systemfield", "Legal First and Last Name", "text", True),
+        ("f21e8226-bf2", "Preferred Name", "text", False),
+        ("_systemfield", "Email", "text", True),
+        ("d26a5b62-03d", "Phone", "text", True),
+        ("_systemfield", "City/ State/ Country", "choice", True),
+        ("_systemfield", "Resume", "file", True),
+        ("c52d151d-e41", "Positions near an office or wi", "yes_no", True),
+        ("e2b7fb34-c31", "Have you ever worked for Sempe", "yes_no", True),
+        ("2b62976e-7cd", "How did you hear about us?", "choice", True),
+        ("abdef810-941", "Do you have the legal right to", "yes_no", True),
+        ("0b666df6-f4d", "Do you now or will you in the ", "yes_no", True),
+        ("5f42c5a7-2b0", "What is your primary language?", "text", True),
+        ("99217d8b-e03", "Do you speak, write, or unders", "yes_no", True),
+        ("81427fd6-13d", "What is your available start d", "text", False),
+        ("c8ece06e-426", "What is your desired salary?", "text", False),
+    ]
+    by_label = {q["label"][:10]: q for q in questions}
+    assert by_label["City/ Stat"]["name"] == "_systemfield_location"
+    # the radios' name changes on every page load; the field's path doesn't, so answers approved earlier still match
+    assert [q["id"] for q in questions if q["kind"] == "choice"] == ["_systemfield_location",
+                                                                     "2b62976e-7cd9-471a-ab95-6763083d8de3"]
+    assert by_label["Have you e"]["options"] == ["Yes", "No"]
+    assert page.locator(by_label["Have you e"]["locator"]).get_by_role("button").count() == 2
+    assert recipe.submit_button(page.main_frame).count() == 1
+
+    page.set_content('<div data-field-path="_systemfield_name"><label class="ashby-application-form-question-title" '
+                     'for=n>First Name</label><input id=n name=_systemfield_name></div>')
+    assert [q["name"] for q in recipe.questions(page.main_frame, "")] == ["first_name"]  # a full-name field relabelled
+
+    page.set_content('<div data-field-path="9ed8d3f8"><label class="_required_f7 ashby-application-form-question-title" '
+                     'for=x>Security Clearance Status</label>' + "".join(
+                         f'<input type=checkbox id=r{i}_9ed8d3f8 name="{o}"><label for=r{i}_9ed8d3f8>{o}</label>'
+                         for i, o in enumerate(["None", "Secret", "Top Secret"])) + '</div>')
+    group = recipe.questions(page.main_frame, "")
+    assert [(q["id"], q["label"], q["kind"], q["required"], q["options"], q["locator"]) for q in group] == [
+        ("9ed8d3f8", "Security Clearance Status", "multi_choice", True, ["None", "Secret", "Top Secret"],
+         '[data-field-path="9ed8d3f8"]')]
