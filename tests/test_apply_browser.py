@@ -167,3 +167,28 @@ def test_second_browser_on_one_profile_is_busy(tmp_path, monkeypatch, chromium):
             assert my_thread.submit(lambda: mine.page(headed=False).url).result(timeout=60) == "about:blank"
         finally:
             my_thread.submit(mine.close).result(timeout=60)
+
+
+def test_generic_apply_flow(page):
+    from backend.apply.sites import GENERIC
+    url = (FORM.parent / "generic_apply.html").as_uri()
+    frame = GENERIC.open(page, url)
+    assert [q["id"] for q in GENERIC.questions(frame, url)] == ["first_name", "last_name", "email", "phone",
+                                                                "linkedin", "resume"]
+    button = GENERIC.submit_button(frame)
+    assert button.count() == 1 and button.inner_text() == "Submit application"
+    GENERIC.submit(frame)
+    assert GENERIC.outcome(page) == "confirmed"
+
+    frame = GENERIC.open(page, url + "?variant=error")
+    GENERIC.submit(frame)
+    assert GENERIC.outcome(page) == "error"
+
+
+def test_generic_enters_a_code(page):
+    from backend.apply.sites import GENERIC
+    page.set_content("<p>We sent a code to your email.</p><label for=c>Verification code</label><input id=c>"
+                     "<button type=submit onclick=\"document.body.innerHTML = document.getElementById('c').value"
+                     " === '123456' ? '<p>Thank you for applying</p>' : '<p role=alert>Wrong code</p>'\">Submit</button>")
+    GENERIC.enter_code(page, "123456")
+    assert GENERIC.outcome(page) == "confirmed"

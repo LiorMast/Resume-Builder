@@ -125,6 +125,8 @@ const labelOf = (el) => {
   return textOf(wrap) || byIds(el.getAttribute("aria-labelledby")) || clean(el.getAttribute("aria-label"))
     || clean(el.getAttribute("placeholder")) || preceding(el);
 };
+const codeBox = () => [...document.querySelectorAll("input")].find(
+  (el) => visible(el) && /security code|verification code|one-time code|קוד אימות/i.test(labelOf(el)));
 const shown = (el) => visible(el) || [...(el.labels || [])].some(visible)
   || (["file", "radio", "checkbox"].includes(el.type) && visible(el.parentElement));
 """
@@ -185,10 +187,7 @@ for (const f of document.querySelectorAll("iframe")) {
   if (visible(f) && CAPTCHA.some((re) => re.test(f.getAttribute("src") || ""))) return "captcha";
 }
 if ([...document.querySelectorAll(".cf-turnstile")].some(visible)) return "captcha";
-const CODE = /security code|verification code|one-time code|קוד אימות/i;
-for (const el of document.querySelectorAll("input")) {
-  if (visible(el) && CODE.test(labelOf(el))) return "code";
-}
+if (codeBox()) return "code";
 if ([...document.querySelectorAll("input[type=password]")].some(visible)) return "login";
 return "";
 }"""
@@ -211,6 +210,13 @@ for (const o of document.querySelectorAll("[role=option]")) {
   if (visible(o)) { o.setAttribute("data-rb-opt", String(out.length)); out.push(textOf(o)); }
 }
 return out;
+}"""
+
+_CODE_INPUT_JS = "() => {" + _JS_HELPERS + r"""
+document.querySelectorAll("[data-rb-code]").forEach((el) => el.removeAttribute("data-rb-code"));
+const box = codeBox();
+if (box) box.setAttribute("data-rb-code", "1");
+return Boolean(box);
 }"""
 
 _RADIO_LABELS_JS = "(els) => {" + _JS_HELPERS + "return els.map((e) => labelOf(e) || e.value); }"
@@ -319,6 +325,17 @@ def detect_challenge(page: Page) -> str:
         except PlaywrightError:
             continue
     return next((kind for kind in ("captcha", "code", "login") if kind in found), "")
+
+
+def code_input(page: Page) -> tuple[Frame, Locator] | None:
+    """The box asking for an emailed verification code, and its frame, when the page shows one."""
+    for frame in page.frames:
+        try:
+            if frame.evaluate(_CODE_INPUT_JS):
+                return frame, frame.locator("[data-rb-code]")
+        except PlaywrightError:
+            continue
+    return None
 
 
 def page_text(page: Page) -> str:

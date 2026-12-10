@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data Engineer at Acme</title>
+<style>label { display: block; margin-top: 8px }</style>
+</head>
+<body>
+<header><button type="button" class="open-form">Apply now</button></header>
+<h1>Data Engineer</h1>
+<p>Acme is hiring a data engineer to build our pipelines.</p>
+
+<form id="apply" hidden novalidate>
+  <label for="first_name">First name *</label>
+  <input id="first_name" name="first_name" required>
+  <label for="last_name">Last name *</label>
+  <input id="last_name" name="last_name" required>
+  <label for="email">Email *</label>
+  <input id="email" name="email" type="email" required>
+  <label for="phone">Phone</label>
+  <input id="phone" name="phone" type="tel">
+  <label for="linkedin">LinkedIn profile</label>
+  <input id="linkedin" name="linkedin" type="url">
+  <label for="resume">Resume</label>
+  <input id="resume" name="resume" type="file" accept=".pdf,.docx">
+  <p><button type="button" class="open-form">Apply</button> <button type="submit">Submit application</button></p>
+</form>
+
+<script>
+  const form = document.getElementById("apply");
+  for (const button of document.querySelectorAll(".open-form")) {
+    button.addEventListener("click", () => { form.hidden = false; });
+  }
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (new URLSearchParams(location.search).get("variant") === "error") {
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert");
+      alert.textContent = "Please fill in all required fields";
+      form.prepend(alert);
+      document.getElementById("email").setAttribute("aria-invalid", "true");
+    } else {
+      document.body.innerHTML = "<h1>Thank you for applying!</h1>";
+    }
+  });
+</script>
+</body>
+</html>

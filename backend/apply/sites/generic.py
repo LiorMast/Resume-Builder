@@ -1,0 +1,71 @@
+"""The recipe for any page no other recipe knows: find the form (clicking Apply if needed), fill it, find Submit."""
+from __future__ import annotations
+
+import re
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Frame, Locator, Page
+
+from backend.apply import browser
+from backend.apply.sites.recipe import Recipe
+
+APPLY_TEXTS = r"^\s*(apply( now| for this (job|position|role))?|הגש(ת)? מועמדות|הגישו מועמדות|שלח(ו)? (קורות חיים|קו\"ח)|להגשת מועמדות)\s*$"
+SUBMIT_TEXTS = r"^\s*(submit( application| your application)?|send( application)?|apply|שלח|שליחה|הגש|הגשת מועמדות)\s*$"
+CONFIRM_TEXTS = (r"thank(s| you) for (applying|your application|your interest)|application (was )?(submitted|received)"
+                 r"|we('ve| have) received your application|your application has been (submitted|received|sent)"
+                 r"|תודה על (הגשת )?(ה)?מועמדות|מועמדותך התקבלה|קורות החיים נשלחו|נשלח בהצלחה|קיבלנו את (פנייתך|מועמדותך)")
+SETTLE_MS = 10_000
+
+
+def settle(page: Page) -> None:
+    """Wait until the page stops loading (at most 10 s; busy pages just go on)."""
+    try:
+        page.wait_for_load_state("networkidle", timeout=SETTLE_MS)
+    except PlaywrightError:
+        pass
+
+
+def confirmed(text: str, before: str = "") -> bool:
+    """Whether `text` thanks you for applying in words that weren't already on the page before Submit."""
+    seen = {m.group(0).casefold() for m in re.finditer(CONFIRM_TEXTS, before, re.I)}
+    return any(m.group(0).casefold() not in seen for m in re.finditer(CONFIRM_TEXTS, text, re.I))
+
+
+def shows_errors(page: Page) -> bool:
+    for frame in page.frames:
+        try:
+            if browser.form_errors(frame):
+                return True
+        except PlaywrightError:
+            continue
+    return False
+
+
+class Generic(Recipe):
+    key = "generic"
+    name = "Any other page"
+
+    def matches(self, url: str) -> bool:
+        return True
+
+    def open(self, page: Page, url: str) -> Frame:
+        page.goto(url, wait_until="domcontentloaded")
+        settle(page)
+        if len(browser.read_form(browser.best_frame(page))) < 2:
+            label = re.compile(APPLY_TEXTS, re.I)
+            apply = page.get_by_role("button", name=label).or_(page.get_by_role("link", name=label)).filter(visible=True)
+            if apply.count():
+                apply.first.evaluate("(e) => e.removeAttribute('target')")  # stay in this tab
+                apply.first.click()
+                settle(page)
+        return browser.best_frame(page)
+
+    def submit_button(self, frame: Frame) -> Locator:
+        buttons = frame.get_by_role("button", name=re.compile(SUBMIT_TEXTS, re.I)).filter(visible=True)
+        preferred = buttons.and_(frame.locator("[type=submit], form button:not([type])"))
+        return preferred.first if preferred.count() else buttons.first
+
+    def outcome(self, page: Page, before: str = "") -> str:
+        if confirmed(browser.page_text(page), before):
+            return "confirmed"
+        return "error" if shows_errors(page) else ""

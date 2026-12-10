@@ -1,0 +1,44 @@
+"""Recipes: which one runs a form page, and when a site is trusted to submit without stopping for review.
+
+Order: a recipe forced by key (a rerun, or testing a macro) → a recorded macro whose pattern matches → the first
+matching built-in → the generic recipe.
+"""
+from __future__ import annotations
+
+from backend import store
+from backend.apply.sites.generic import Generic
+from backend.apply.sites.recipe import Recipe
+from backend.apply.sites.recorded import Recorded
+
+__all__ = ["BUILTIN", "GENERIC", "Recipe", "is_trusted", "load", "pick_recipe", "trust"]
+
+BUILTIN: list[Recipe] = []
+GENERIC = Generic()
+
+
+def load() -> dict:
+    """The recipes document: recorded macros and the approved-submission count per recipe."""
+    doc = store.get_doc("recipes") or {}
+    return {"recorded": doc.get("recorded", []), "trusted": doc.get("trusted", {})}
+
+
+def pick_recipe(url: str, recorded: list[dict], forced: str = "") -> Recipe:
+    candidates = [Recorded(entry) for entry in recorded] + BUILTIN
+    if forced == GENERIC.key:
+        return GENERIC
+    for recipe in candidates:
+        if forced and recipe.key == forced:
+            return recipe
+    return next((recipe for recipe in candidates if recipe.matches(url)), GENERIC)
+
+
+def is_trusted(key: str, recipes_doc: dict | None) -> bool:
+    """A site may submit in Automatic mode once one submission there was approved; the generic recipe never may."""
+    return key != GENERIC.key and (recipes_doc or {}).get("trusted", {}).get(key, 0) >= 1
+
+
+def trust(key: str) -> None:
+    """Count one approved submission with this recipe."""
+    doc = load()
+    doc["trusted"][key] = doc["trusted"].get(key, 0) + 1
+    store.put_doc("recipes", doc)
