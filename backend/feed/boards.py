@@ -189,7 +189,8 @@ def parse_greenhouse(data, board: str, company: str, seen: datetime) -> list[Job
     for j in (data or {}).get("jobs", []):
         job = Job(id=f"greenhouse:{board}:{j.get('id')}", source="greenhouse",
                   company=j.get("company_name") or company, title=(j.get("title") or "").strip(),
-                  url=j.get("absolute_url") or "", location=((j.get("location") or {}).get("name") or "").strip(),
+                  url=j.get("absolute_url") or "", apply_url=j.get("absolute_url") or "",
+                  location=((j.get("location") or {}).get("name") or "").strip(),
                   description=_text(j.get("content") or ""),
                   posted_at=iso(parse_time(j.get("first_published") or j.get("updated_at"))))
         out.append(finish(job, seen))
@@ -205,6 +206,7 @@ def parse_lever(data, board: str, company: str, seen: datetime) -> list[Job]:
                                        j.get("additionalPlain", "")) if x and x.strip())
         job = Job(id=f"lever:{board}:{j.get('id')}", source="lever", company=company,
                   title=(j.get("text") or "").strip(), url=j.get("hostedUrl") or "",
+                  apply_url=f"{j['hostedUrl'].rstrip('/')}/apply" if j.get("hostedUrl") else "",
                   location=(cats.get("location") or "").strip(), description=desc.strip(),
                   posted_at=iso(parse_time(j.get("createdAt"))))
         out.append(finish(job, seen, work_model=_map(j.get("workplaceType", ""), _WORKPLACE),
@@ -220,6 +222,7 @@ def parse_ashby(data, board: str, company: str, seen: datetime) -> list[Job]:
         wm = _map(j.get("workplaceType", ""), _WORKPLACE) or ("remote" if j.get("isRemote") else "")
         job = Job(id=f"ashby:{board}:{j.get('id')}", source="ashby", company=company,
                   title=(j.get("title") or "").strip(), url=j.get("jobUrl") or j.get("applyUrl") or "",
+                  apply_url=j.get("applyUrl") or (f"{j['jobUrl'].rstrip('/')}/application" if j.get("jobUrl") else ""),
                   location=(j.get("location") or "").strip(),
                   description=j.get("descriptionPlain") or _text(j.get("descriptionHtml", "")),
                   posted_at=iso(parse_time(j.get("publishedAt"))))
@@ -242,6 +245,7 @@ def parse_comeet(data, board: str, company: str, seen: datetime) -> list[Job]:
         job = Job(id=f"comeet:{uid}:{j.get('uid')}", source="comeet", company=j.get("company_name") or company,
                   title=(j.get("name") or "").strip(),
                   url=j.get("url_active_page") or j.get("url_comeet_hosted_page") or "",
+                  apply_url=j.get("url_comeet_hosted_page") or "",
                   location=(place or "").strip(), description=desc,
                   posted_at=iso(parse_time(j.get("time_updated"))))
         out.append(finish(job, seen, work_model=wm, employment=_map(j.get("employment_type", ""), _EMPLOYMENT_MAP),

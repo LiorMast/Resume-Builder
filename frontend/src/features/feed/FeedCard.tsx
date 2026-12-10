@@ -42,7 +42,7 @@ function useTailor() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ job }: FeedResult) => api<JobView>('/jobs', {
-      json: { title: job.title, company: job.company, location: job.location, url: job.url, posting: job.description },
+      json: { title: job.title, company: job.company, location: job.location, url: job.url, apply_url: job.apply_url, posting: job.description },
     }),
     onSuccess: (view) => { qc.invalidateQueries({ queryKey: keys.jobs }); navigate(`/jobs/${view.job.id}`) },
     onError: (e) => {

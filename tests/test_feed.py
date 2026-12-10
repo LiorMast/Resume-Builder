@@ -91,6 +91,20 @@ def test_comeet_hebrew_posting():
     assert (j.language, j.seniority, j.work_model, j.employment_type) == ("he", "junior", "hybrid", "full_time")
 
 
+def test_parsers_record_apply_url():
+    j = fetched()
+    assert j["greenhouse"].apply_url == "https://boards.greenhouse.io/acme/jobs/101"
+    assert j["lever"].apply_url == "https://jobs.lever.co/beta/abc/apply"
+    assert j["ashby"].apply_url == "https://jobs.ashbyhq.com/g/x1/application"
+    [ashby] = B.parse_ashby({"jobs": [{"id": "y", "title": "QA", "jobUrl": "https://jobs.ashbyhq.com/g/y",
+                                      "applyUrl": "https://jobs.ashbyhq.com/g/y/application?src=x"}]}, "g", "G", NOW)
+    assert ashby.apply_url == "https://jobs.ashbyhq.com/g/y/application?src=x"
+    hosted = {**COMEET[0], "url_comeet_hosted_page": "https://www.comeet.com/jobs/gamma/U1/dev/Q1"}
+    [comeet] = B.parse_comeet([hosted], "U1:tok", "Gamma", NOW)
+    assert comeet.url == "https://gamma.co/jobs/q1" and comeet.apply_url == hosted["url_comeet_hosted_page"]
+    assert fetched()["comeet"].apply_url == ""  # no hosted page: found later from the posting's page
+
+
 def test_comeet_location_named_as_a_website_uses_city_and_country():
     posting = {"uid": "Q2", "name": "Dev", "location": {"name": "www.final.co.il", "city": "Ramat Hasharon",
                                                          "country": "IL"}}

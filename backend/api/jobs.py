@@ -52,6 +52,14 @@ def _view(job_id: int):
     return jsonify(job_view(get_job(job_id)))
 
 
+def _apply_url(data: dict) -> str:
+    """The application form link from a request: '' or an http(s) address."""
+    url = text_field(data, "apply_url")
+    if url and not url.lower().startswith(("http://", "https://")):
+        raise ApiError(400, "The application form link must start with http:// or https://.")
+    return url
+
+
 def _link(url: str) -> dict:
     try:
         normalized, host = normalize_url(url)
@@ -114,7 +122,8 @@ def create_job():
     url = text_field(data, "url")
     try:
         job_id = store.create_job(_link(url) if url else None, title=title, company=text_field(data, "company"),
-                                  location=text_field(data, "location"), posting=text_field(data, "posting"))
+                                  location=text_field(data, "location"), posting=text_field(data, "posting"),
+                                  apply_url=_apply_url(data))
     except store.LinkTaken as e:
         raise _link_taken(e) from None
     return jsonify(job_view(store.get_job(job_id))), 201
@@ -138,6 +147,8 @@ def update_one(job_id: int):
     fields = {k: text_field(data, k) for k in ("title", "company", "location", "posting", "notes") if k in data}
     if "title" in fields and not fields["title"]:
         raise ApiError(400, "Give the job a title.")
+    if "apply_url" in data:
+        fields["apply_url"] = _apply_url(data)
     if "contacts" in data:
         fields["contacts"] = _contacts(data["contacts"])
     if "options" in data:

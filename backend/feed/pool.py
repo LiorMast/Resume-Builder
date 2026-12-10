@@ -66,6 +66,7 @@ class Job:
     region: str = ""
     country: str = ""
     also_at: list[dict] = field(default_factory=list)
+    apply_url: str = ""  # the hiring system's application form, when the board says where it is
 
     @property
     def dedupe_key(self) -> str:

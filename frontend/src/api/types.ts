@@ -72,6 +72,8 @@ export interface JobSummary {
   title: string
   company: string
   location: string
+  /** The application form's address ('' when unknown). */
+  apply_url: string
   sent_version_id: number | null
   sent_at: string | null
   coverage: { matched: number; wanted: number } | null
@@ -247,6 +249,8 @@ export interface FeedJob {
   company: string
   title: string
   url: string
+  /** The hiring system's application form, when the board says where it is. */
+  apply_url: string
   location: string
   description: string
   posted_at: string
