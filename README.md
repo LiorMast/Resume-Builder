@@ -18,7 +18,9 @@ for each one from `verified` facts and parts.
 This repository holds the code, tests, docs and keyword dictionary only. Your profile, parts, verdict cache, jobs and
 saved resumes live in a Postgres database in a Docker volume outside the repository; the source resumes stay in
 `reference material/`. `.gitignore` keeps all of them, `.env` and any exports out. The app answers on 127.0.0.1 only
-unless you start it with `scripts/serve-lan.sh`, which lets other devices in with an access key.
+unless you start it with `scripts/serve-lan.sh`, which lets other devices in with an access key. The auto-apply data
+(field bank, recorded macros, applications) is never exported to files, and the browser that sends applications keeps
+its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` moves it), outside the repository.
 
 ## Setup
 
@@ -26,6 +28,7 @@ unless you start it with `scripts/serve-lan.sh`, which lets other devices in wit
 python3 -m venv .venv
 .venv/bin/pip install -r tools/requirements.txt
 npm --prefix frontend install
+.venv/bin/playwright install chromium   # the browser that fills and sends applications
 cp .env.example .env              # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
 .venv/bin/flask --app backend import-files    # one time: components/ and profile/ into the database
@@ -45,6 +48,10 @@ make serve     # build the frontend and open http://127.0.0.1:8000
 make dev       # Flask on :5000 + Vite on http://127.0.0.1:5173 with hot reload
 scripts/serve-lan.sh   # also for your phone or laptop on the same network (or: make serve-lan)
 ```
+
+Start the app from your desktop session, not over SSH: the browser that sends applications, Sign in to a site and the
+macro recorder open windows there. Without a display the browser runs hidden, and an application that hits a captcha
+waits for you until you start the app from the desktop.
 
 On the LAN, other devices open the link the script prints once (`http://<this machine's IP>:8000/?key=…`); the key is
 then kept in a cookie. The key is created in `.env` (`LAN_ACCESS_KEY`) the first time; delete that line to get a new
@@ -77,6 +84,13 @@ It reports the median share of a posting's keywords the resume shows next to the
 score), the number of repeated bullets, which headlines were picked, and the keywords postings ask for that nothing
 backs. Use those as a list of what to learn or add to the profile.
 
+To try a job's application form without sending anything (it prints each answer and where it came from, and saves a
+screenshot of the filled form):
+
+```bash
+.venv/bin/flask --app backend apply-dry-run JOB_ID
+```
+
 ### The app
 
 - **Jobs**: every job you're tailoring a resume for. Add one by pasting its link (LinkedIn, AllJobs, Drushim or a
@@ -92,6 +106,28 @@ backs. Use those as a list of what to learn or add to the profile.
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
   library. The side panel also keeps the job's notes, contacts, links and which saved version you sent, and lists
   resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
+- **Applications**: **Send application** on a job saves the resume shown as a version and has the app fill the job's
+  application form and send it in a browser of its own, while you move on to the next posting. Greenhouse, Comeet,
+  Ashby and Lever forms are built in (set a job's **Application form link** when the posting lives elsewhere); any
+  other site needs a recorded macro. LinkedIn Easy Apply is left out (its terms forbid automation). Answers come from
+  the field bank, an answer you approved before, or the AI (it maps a question to a bank field, picks an option or
+  drafts free text; your contact details and sensitive values are never sent to it). In **Automatic** mode an
+  application is sent unless something is new: an AI answer, an unconfirmed default, a missing required answer, or a
+  site with no approved submission yet. In **Review** mode (Settings, or per send from the button's menu) every one
+  stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit
+  any answer, choose **Save to bank** or **This job only** for each new one, and **Approve & send** (the form is filled
+  again and sent). A captcha, an emailed code or a sign-in prompt sets an application aside under **Needs you**
+  without holding up the rest; **I'm here: run it now** runs it again with the window shown, so you can solve it or
+  type the code in the app. A send with no confirmation becomes **Unsure**, and you choose **Mark as sent** or
+  **Submit again**: nothing is sent twice on its own. **Dry run** fills a form without sending it.
+  - **Field bank**: what forms are filled with: your profile's details plus fields such as notice period, salary
+    expectation or ID number, each with the wordings it has matched (they grow as you approve answers) and a
+    sensitive flag. A seeded default is used without asking only once you **Confirm** it; **Missing only** lists what
+    is still empty.
+  - **Site macros**: **Sign in to a site** opens the app's browser so it keeps you signed in. **Record a macro** opens
+    Playwright's recorder: apply once by hand and close it, then tie the values you typed to bank fields, pick the
+    step that sends, and say which addresses it's for. The recording is only read, never run, and password steps are
+    left out. **Test** fills a job's form with it without sending.
 - **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever, Ashby,
   Comeet, SmartRecruiters), their careers site (Jobvite, SAP SuccessFactors, Radancy, or any page listing job links;
   Elbit's and Ness's sites through their own job feeds), GotFriends' job lists (a recruiting agency; follow a list's
@@ -125,7 +161,8 @@ backs. Use those as a list of what to learn or add to the profile.
   phone and profile links are removed first, claims you rejected are skipped, and suggested facts start unconfirmed).
   Changes save on their own, deletions can be undone, and the history keeps a version at least every ten minutes of
   editing; any of them can be restored. The whole profile can also be edited as JSON.
-- **Settings**: resume defaults, the AI provider, rebuild, and the keyword dictionary and status rules as JSON.
+- **Settings**: resume defaults, the AI provider, how Send application works (Automatic or Review, and whether the
+  browser shows while applying), rebuild, and the keyword dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
 documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude on Bedrock).
@@ -145,6 +182,6 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/library.py` | parts added or replaced in the app, merged into every build |
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

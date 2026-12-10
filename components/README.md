@@ -19,7 +19,9 @@ back out in exactly these formats, and `import-files` reads them in. The descrip
 | `resumes/` (`resume_versions`) | written by the app | Saved resume versions, each with the job and posting it was made for |
 | `llm_cache.jsonl` (`llm_cache`) | generated | Every LLM verdict ever made; lets re-runs work offline and for free |
 
-Generated data is rewritten on every build. Curated data is edited in Settings.
+Generated data is rewritten on every build. Curated data is edited in Settings. The auto-apply data (`field_bank`, `recipes`,
+`apply_settings` and the applications) has no file form: it holds personal data such as an ID number and values typed
+into macros, so it stays in the database.
 
 ## Rebuilding
 
