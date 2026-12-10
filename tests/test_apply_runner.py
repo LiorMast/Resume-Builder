@@ -1,0 +1,244 @@
+"""One application through its states, with a scripted browser (needs Postgres)."""
+import pytest
+
+from backend import store
+from backend.apply import bank, browser, files, runner, sites
+from backend.apply.ai import NOT_SET_UP
+from backend.apply.sites import Recipe
+from tests.fake_browser import FakeDriver, FakeSession
+from tests.test_profile_edit import full_profile
+
+pytestmark = pytest.mark.usefixtures("db")
+URL = "https://job-boards.greenhouse.io/acme/jobs/1"
+
+
+def q(qid, label, kind="text", required=True, options=None, accept=""):
+    return {"id": qid, "label": label, "kind": kind, "required": required, "options": options or [], "name": qid,
+            "accept": accept, "locator": f"#{qid}"}
+
+
+KNOWN = [q("first_name", "First Name"), q("email", "Email"), q("resume", "Resume/CV", "file", accept=".pdf,.docx")]
+
+
+class Greenhouse(Recipe):
+    """Stands in for the built-in Greenhouse recipe: only its key and URL matching matter here."""
+    key = "greenhouse"
+
+    def matches(self, url):
+        return "greenhouse.io" in url
+
+
+@pytest.fixture(autouse=True)
+def seeded(db, monkeypatch):
+    monkeypatch.setattr(files, "to_pdf", lambda resume: b"%PDF")
+    monkeypatch.setattr(sites, "BUILTIN", [Greenhouse()])
+    monkeypatch.setattr(browser, "has_display", lambda: False)
+    profile = full_profile()
+    profile["basics"] = {"name": "Dana Levi", "email": "dana@example.com", "phone": "050-1234567"}
+    store.save_profile(profile, None)
+    store.put_doc("field_bank", [dict(f, confirmed=True) for f in bank.load()])
+    sites.trust("greenhouse")
+
+
+def new_app(mode="auto", dry_run=False, attended=False, approved=None):
+    job_id = store.create_job(title="Backend Dev", company="Acme", apply_url=URL, posting="We build APIs.")
+    version = store.save_version(job_id, {"id": "c1", "title": "Backend Dev", "posting": "", "posting_keywords": [],
+                                          "resume": {"name": "Dana Levi"}})
+    app = store.create_application(job_id, version["id"], mode=mode, dry_run=dry_run)
+    if attended:
+        store.update_application(app["id"], attended=True)
+    if approved is not None:
+        store.update_application(app["id"], status="approved", answers=approved)
+    return store.claim_application()
+
+
+def ctx(tmp_path, *sessions, replies=(), client=None):
+    waits = list(replies)
+    context = runner.Context(driver=FakeDriver(sessions), client=lambda: client,
+                             wait=lambda app_id, what, seconds: waits.pop(0) if waits else None, folder=tmp_path)
+    return context
+
+
+def events(app_id):
+    return [(e["kind"], e["has_shot"]) for e in store.list_events(app_id)]
+
+
+def test_auto_known_answers_submit_and_mark_job_sent(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN)
+    context = ctx(tmp_path, session)
+    runner.run(app, context)
+    got = store.get_application(app["id"])
+    assert got["status"] == "submitted" and got["submitted_at"] and got["recipe"] == "greenhouse"
+    assert store.get_job(app["job_id"])["sent_version_id"] == app["version_id"]
+    assert ("submitted", True) in events(app["id"]) and session.submitted and session.closed
+    assert [a["value"] for a in session.filled_with] == ["Dana", "dana@example.com", "{{resume}}"]
+    assert session.files["{{resume}}"].name == "Dana_Levi_CV_Backend_Dev_Acme.pdf"
+    assert context.driver.opened == [("greenhouse", URL, False)]
+    assert sites.load()["trusted"]["greenhouse"] == 2
+
+
+def test_auto_new_answer_stops_for_review(tmp_path):
+    store.put_doc("field_bank", [dict(f, confirmed=f["key"] != "work_authorization") for f in bank.load()])
+    app = new_app()
+    session = FakeSession(KNOWN + [q("authorized", "Are you legally authorized to work in Israel?", "choice",
+                                     options=["Yes", "No"])])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and "1 new answer to check" in got["needs"]
+    assert session.filled_with and not session.submitted and session.closed
+    assert ("filled", True) in events(app["id"])
+    assert [a["qid"] for a in got["answers"]] == ["first_name", "email", "resume", "authorized"]
+    assert got["questions"][3]["label"] == "Are you legally authorized to work in Israel?"
+
+
+def test_review_mode_always_stops(tmp_path):
+    app = new_app(mode="review")
+    session = FakeSession(KNOWN)
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "review" and session.filled_with and not session.submitted
+
+
+def test_untrusted_site_stops_in_auto(tmp_path):
+    store.put_doc("recipes", {"recorded": [], "trusted": {}})
+    app = new_app()
+    session = FakeSession(KNOWN)
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and "This site has no approved submission yet" in got["needs"]
+    assert not session.submitted
+
+
+def test_dry_run_ends_filled_never_submits(tmp_path):
+    app = new_app(dry_run=True)
+    session = FakeSession(KNOWN)
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "filled" and not session.submitted
+    assert ("filled", True) in events(app["id"]) and store.get_job(app["job_id"])["sent_version_id"] is None
+
+
+def test_approved_answers_are_used_when_submitting(tmp_path):
+    approved = [{"qid": "first_name", "value": "Danielle", "field": "first_name", "source": "bank", "known": True,
+                 "save": "job"},
+                {"qid": "email", "value": "dana@example.com", "field": "email", "source": "profile", "known": True,
+                 "save": ""},
+                {"qid": "resume", "value": "{{resume}}", "field": "resume", "source": "file", "known": True,
+                 "save": ""}]
+    app = new_app(approved=approved)
+    assert app["status"] == "submitting"
+    session = FakeSession(KNOWN)
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "submitted"
+    assert [a["value"] for a in session.filled_with] == ["Danielle", "dana@example.com", "{{resume}}"]
+
+
+def test_form_changed_after_approval_goes_back_to_review(tmp_path):
+    approved = [{"qid": x["id"], "value": v, "field": x["id"], "source": "bank", "known": True, "save": ""}
+                for x, v in zip(KNOWN, ["Dana", "dana@example.com", "{{resume}}"])]
+    app = new_app(approved=approved)
+    session = FakeSession(KNOWN + [q("why_acme", "Why do you want to join Acme?", "long_text")])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and not session.submitted and session.filled_with
+    assert "The form changed since you approved it: 1 new question." in got["needs"]
+    assert [a["value"] for a in got["answers"][:3]] == ["Dana", "dana@example.com", "{{resume}}"]
+
+
+def test_no_confirmation_is_unsure_and_job_not_marked(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, submit_result="")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "unsure" and got["needs"] == "No confirmation came after Submit. Check whether it was sent."
+    assert store.get_job(app["job_id"])["sent_version_id"] is None and ("unsure", True) in events(app["id"])
+
+
+def test_form_error_goes_back_to_review(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, submit_result="error")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and "The form shows an error after Submit" in got["needs"]
+    assert store.get_job(app["job_id"])["sent_version_id"] is None
+
+
+def test_unattended_challenge_needs_you_and_closes(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, challenges=["captcha"])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"]) == ("needs_you", "captcha")
+    assert got["needs"].startswith("A captcha appeared") and session.closed and session.filled_with is None
+
+
+def test_attended_code_is_entered_then_confirmed(tmp_path):
+    app = new_app(attended=True)
+    session = FakeSession(KNOWN, submit_result="", challenges=["", "code"], outcome="confirmed")
+    runner.run(app, ctx(tmp_path, session, replies=["code:123456"]))
+    got = store.get_application(app["id"])
+    assert session.codes == ["123456"] and got["status"] == "submitted"
+    assert (got["waiting_for"], got["attended"]) == ("", False)
+
+
+def test_attended_captcha_waits_until_solved(tmp_path):
+    app = new_app(attended=True)
+    session = FakeSession(KNOWN, challenges=["captcha", "captcha", "captcha", ""])
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "submitted" and session.challenges == []
+
+
+def test_nobody_answers_in_ten_minutes(tmp_path):
+    app = new_app(attended=True)
+    session = FakeSession(KNOWN, submit_result="", challenges=["", "code"])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", "Nobody answered in 10 minutes.") and session.closed
+
+
+def test_cancel_while_waiting(tmp_path):
+    app = new_app(attended=True)
+    session = FakeSession(KNOWN, challenges=["captcha"] * 5)
+    runner.run(app, ctx(tmp_path, session, replies=[None, "cancel"]))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"]) == ("cancelled", "") and not session.submitted and session.closed
+
+
+def test_deleted_version_fails_cleanly(tmp_path):
+    job_id = store.create_job(title="Backend Dev", company="Acme", apply_url=URL)
+    version = store.save_version(job_id, {"id": "c1", "title": "Dev", "posting": "", "posting_keywords": [],
+                                          "resume": {}})
+    store.create_application(job_id, version["id"], mode="auto", dry_run=False)
+    store.delete_version(version["id"])
+    app = store.claim_application()
+    context = ctx(tmp_path, FakeSession(KNOWN))
+    runner.run(app, context)
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", "The job or its saved resume was deleted.")
+    assert context.driver.opened == []
+
+
+def test_no_link_fails_with_a_hint(tmp_path):
+    app = new_app()
+    store.update_job(app["job_id"], apply_url="")
+    store.update_application(app["id"], apply_url="")
+    app = store.get_application(app["id"])
+    runner.run(app, ctx(tmp_path, FakeSession(KNOWN)))
+    assert store.get_application(app["id"])["error"] == "No link to apply at: add the application form link on the job."
+
+
+def test_ai_not_set_up_stops_with_message(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN + [q("color", "What is your favourite colour?")])
+    runner.run(app, ctx(tmp_path, session, client=None))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and "AI provider is not set up" in got["needs"]
+    assert NOT_SET_UP.rstrip(".") in got["needs"] and "1 required question has no answer" in got["needs"]
+
+
+def test_crash_fails_with_a_screenshot_and_closes(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, fail_on="fill")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", "the page broke during fill") and session.closed
+    assert ("failed", True) in events(app["id"])

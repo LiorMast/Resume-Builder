@@ -1,0 +1,246 @@
+"""One application through its states: read the form, answer it, stop for you or submit, and handle challenges.
+
+The browser is behind the Driver/Session protocols (Playwright in driver.py, a script in the tests). Status changes
+go through store.update_application and store.add_event only.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Protocol
+
+from backend import store
+from backend.apply import ai, bank, browser, sites
+from backend.apply.answers import resolve, unknown
+from backend.apply.files import resume_file
+from backend.apply.locate import resolve_apply_url
+from backend.apply.model import settings
+
+CHALLENGE_WAIT = 600   # seconds a person has to clear a challenge while watching
+POLL = 2               # seconds between looks at a captcha or sign-in being cleared
+GONE = "The job or its saved resume was deleted."
+NO_LINK = "No link to apply at: add the application form link on the job."
+UNTRUSTED = "This site has no approved submission yet"
+FORM_ERROR = "The form shows an error after Submit: see the screenshot and the log."
+NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
+TIMED_OUT = "Nobody answered in 10 minutes."
+NEEDS_YOU = {
+    "captcha": "A captcha appeared: press I'm here and solve it in the browser window.",
+    "code": "The site sent a verification code to your email: press I'm here and type it in.",
+    "login": "The site asks you to sign in: use Sign in to a site, then I'm here.",
+}
+WAITING = {
+    "captcha": "Solve the captcha in the browser window.",
+    "code": "Type the verification code the site emailed you.",
+    "login": "Sign in to the site in the browser window.",
+}
+
+
+class Session(Protocol):
+    recipe_key: str
+    def questions(self) -> list[dict]: ...
+    def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None: ...
+    def screenshot(self) -> bytes: ...
+    def submit(self) -> str: ...        # "confirmed" | "error" | "" (no confirmation seen)
+    def outcome(self) -> str: ...       # the same, looked at again (after a code or a captcha)
+    def challenge(self) -> str: ...     # WAITING value
+    def enter_code(self, code: str) -> None: ...
+    def close(self) -> None: ...
+
+
+class Driver(Protocol):
+    def open(self, recipe_key: str, url: str, *, headed: bool) -> Session: ...
+
+
+@dataclass
+class Context:
+    driver: Driver
+    client: Callable[[], object | None]                   # the AI client, or None when not set up
+    wait: Callable[[int, str, float], str | None]         # (app_id, what, seconds) -> "code:<digits>" | "cancel" | None
+    folder: Path                                          # scratch folder for the rendered file
+
+
+class _Ended(Exception):
+    """The application reached a state where this run stops (its status is already written)."""
+
+
+class _Cancelled(Exception):
+    pass
+
+
+class _TimedOut(Exception):
+    pass
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _shot(app_id: int, session: Session | None, kind: str, message: str) -> None:
+    shot = None
+    if session is not None:
+        try:
+            shot = session.screenshot()
+        except Exception:  # a screenshot is a nice-to-have; the event still records what happened
+            shot = None
+    store.add_event(app_id, kind, message, shot)
+
+
+def _end(app_id: int, session: Session | None, status: str, kind: str, message: str, **fields) -> None:
+    store.update_application(app_id, status=status, **fields)
+    _shot(app_id, session, kind, message)
+    raise _Ended
+
+
+class _Run:
+    def __init__(self, app: dict, ctx: Context):
+        self.app, self.ctx, self.id = app, ctx, app["id"]
+        self.session: Session | None = None
+        self.job = self.version = self.recipe = None
+        self.profile = store.data().profile or {}
+        self.fields = bank.load()
+
+    # ---- steps
+    def start(self) -> None:
+        self.job = store.get_job(self.app["job_id"])
+        self.version = store.get_version(self.app["version_id"]) if self.app["version_id"] else None
+        if self.job is None or self.version is None:
+            _end(self.id, None, "failed", "failed", GONE, error=GONE)
+        url = self.app["apply_url"] or resolve_apply_url(self.job, store.load_feed())
+        if not url:
+            _end(self.id, None, "failed", "failed", NO_LINK, error=NO_LINK)
+        self.recipes = sites.load()
+        self.recipe = sites.pick_recipe(url, self.recipes["recorded"], forced=self.app["recipe"])
+        store.update_application(self.id, recipe=self.recipe.key, apply_url=url)
+        headed = bool(self.app["attended"] or settings()["show_browser"]) and browser.has_display()
+        store.add_event(self.id, "opened", f"{self.recipe.name or self.recipe.key}: {url}")
+        self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed)
+        if kind := self.session.challenge():
+            self.clear(kind)
+
+    def answers(self, questions: list[dict]) -> tuple[list[dict], str]:
+        """Fresh answers, with ones you approved earlier in their place, completed by the AI where it can help."""
+        fresh = resolve(questions, self.fields, self.profile)
+        earlier = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
+        merged = [earlier.get(a["qid"], a) for a in fresh]
+        return ai.complete(self.ctx.client(), questions, merged, self.fields, self.profile, self.job)
+
+    def prepare(self) -> None:
+        questions = self.session.questions()
+        answers, ai_message = self.answers(questions)
+        new = unknown(answers)
+        missing = sum(a["source"] == "missing" for a in new)
+        trusted = sites.is_trusted(self.recipe.key, self.recipes)
+        needs = []
+        if len(new) > missing:
+            needs.append(_plural(len(new) - missing, "new answer to check", "new answers to check"))
+        if missing:
+            needs.append(_plural(missing, "required question has no answer", "required questions have no answer"))
+        if not trusted:
+            needs.append(UNTRUSTED)
+        if ai_message:
+            needs.append(ai_message.rstrip("."))
+        if self.app["dry_run"] or self.app["mode"] == "review" or new or not trusted:
+            self.stop(questions, answers, ". ".join(needs) + "." if needs else "")
+        self.send(questions, answers)
+
+    def submit_approved(self) -> None:
+        questions = self.session.questions()
+        approved = {a["qid"]: a for a in self.app["answers"] if a.get("known")}
+        fresh = resolve(questions, self.fields, self.profile)
+        changed = [q for q, a in zip(questions, fresh) if q["id"] not in approved and (q.get("required") or unknown([a]))]
+        if changed:
+            answers, ai_message = self.answers(questions)
+            needs = f"The form changed since you approved it: {_plural(len(changed), 'new question', 'new questions')}."
+            self.stop(questions, answers, f"{needs} {ai_message}".strip())
+        answers = [approved.get(a["qid"], a) for a in fresh]
+        self.send(questions, answers)
+
+    def fill(self, questions: list[dict], answers: list[dict]) -> None:
+        by_id = {q["id"]: q for q in questions}
+        files = {}
+        upload = next((a for a in answers if a["value"] == "{{resume}}"), None)
+        if upload is not None:
+            accept = by_id.get(upload["qid"], {}).get("accept", "")
+            files["{{resume}}"] = resume_file(self.version, self.job, accept, self.ctx.folder)
+        self.session.fill(questions, answers, files)
+
+    def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
+        """Fill without sending and wait for you (or end a dry run)."""
+        self.fill(questions, answers)
+        status = "filled" if self.app["dry_run"] else "review"
+        _end(self.id, self.session, status, "filled", needs or "Filled, not sent.", questions=questions,
+             answers=answers, needs=needs)
+
+    def send(self, questions: list[dict], answers: list[dict]) -> None:
+        self.fill(questions, answers)
+        store.update_application(self.id, status="submitting", questions=questions, answers=answers, needs="")
+        self.after_submit(self.session.submit())
+
+    def after_submit(self, result: str) -> None:
+        while True:
+            if result == "confirmed":
+                now = dt.datetime.now(dt.UTC)
+                store.update_job(self.job["id"], sent_version_id=self.version["id"], sent_at=now)
+                sites.trust(self.recipe.key)
+                _end(self.id, self.session, "submitted", "submitted", "Sent.", submitted_at=now, needs="")
+            if result == "error":
+                _end(self.id, self.session, "review", "error", FORM_ERROR, needs=FORM_ERROR)
+            kind = self.session.challenge()
+            if not kind:
+                _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION, needs=NO_CONFIRMATION)
+            self.clear(kind)
+            result = self.session.outcome()
+
+    def clear(self, kind: str) -> None:
+        """Have a person clear a challenge: unattended runs stop for them; attended ones wait up to 10 minutes."""
+        if not self.app["attended"]:
+            _end(self.id, self.session, "needs_you", "challenge", NEEDS_YOU[kind], waiting_for=kind,
+                 needs=NEEDS_YOU[kind])
+        store.update_application(self.id, waiting_for=kind, needs=WAITING[kind])
+        _shot(self.id, self.session, "challenge", WAITING[kind])
+        try:
+            if kind == "code":
+                reply = self.ctx.wait(self.id, "code", CHALLENGE_WAIT)
+                if reply == "cancel":
+                    raise _Cancelled
+                if not (reply or "").startswith("code:"):
+                    raise _TimedOut
+                self.session.enter_code(reply.removeprefix("code:"))
+                return
+            for _ in range(CHALLENGE_WAIT // POLL):
+                if self.ctx.wait(self.id, kind, POLL) == "cancel":
+                    raise _Cancelled
+                if not self.session.challenge():
+                    return
+            raise _TimedOut
+        finally:
+            store.update_application(self.id, waiting_for="", needs="")
+
+
+def run(app: dict, ctx: Context) -> None:
+    """Take a claimed application (status preparing or submitting) as far as it can go."""
+    work = _Run(app, ctx)
+    try:
+        work.start()
+        if app["status"] == "submitting":
+            work.submit_approved()
+        else:
+            work.prepare()
+    except _Ended:
+        pass
+    except _Cancelled:
+        store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
+        store.add_event(app["id"], "cancelled", "Cancelled.")
+    except _TimedOut:
+        store.update_application(app["id"], status="failed", error=TIMED_OUT, waiting_for="", needs="")
+        _shot(app["id"], work.session, "failed", TIMED_OUT)
+    except Exception as e:  # anything the page or the code throws: record it, never leave the run half-done
+        error = str(e) or type(e).__name__
+        store.update_application(app["id"], status="failed", error=error, waiting_for="", needs="")
+        _shot(app["id"], work.session, "failed", error)
+    finally:
+        if work.session is not None:
+            work.session.close()
+        store.update_application(app["id"], attended=False)

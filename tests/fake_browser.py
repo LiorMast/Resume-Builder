@@ -1,0 +1,63 @@
+"""Test utility: a scripted browser for the runner (no Playwright)."""
+from __future__ import annotations
+
+import copy
+
+
+class FakeSession:
+    def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on=""):
+        """challenges: what each challenge() call returns, in order ("" once the list runs out)."""
+        self._questions = questions
+        self.submit_result = submit_result
+        self.challenges = list(challenges)
+        self.outcome_result = outcome
+        self.fail_on = fail_on
+        self.recipe_key = ""
+        self.filled_with = None
+        self.files = None
+        self.submitted = False
+        self.closed = False
+        self.codes = []
+
+    def _maybe_fail(self, step):
+        if self.fail_on == step:
+            raise RuntimeError(f"the page broke during {step}")
+
+    def questions(self):
+        self._maybe_fail("questions")
+        return copy.deepcopy(self._questions)
+
+    def fill(self, questions, answers, files):
+        self._maybe_fail("fill")
+        self.filled_with, self.files = copy.deepcopy(answers), dict(files)
+
+    def screenshot(self):
+        return b"\x89PNG fake"
+
+    def submit(self):
+        self.submitted = True
+        return self.submit_result
+
+    def outcome(self):
+        return self.outcome_result
+
+    def challenge(self):
+        return self.challenges.pop(0) if self.challenges else ""
+
+    def enter_code(self, code):
+        self.codes.append(code)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeDriver:
+    def __init__(self, sessions):
+        self.sessions = list(sessions)
+        self.opened = []
+
+    def open(self, recipe_key, url, *, headed):
+        self.opened.append((recipe_key, url, headed))
+        session = self.sessions.pop(0)
+        session.recipe_key = recipe_key
+        return session
