@@ -10,6 +10,12 @@ def no_real_credentials(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_apply_worker(monkeypatch):
+    """Tests never start the auto-apply worker thread (it would open a real browser)."""
+    monkeypatch.setenv("APPLY_WORKER", "0")
+
+
 TEST_DATABASE_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_test"
 
 

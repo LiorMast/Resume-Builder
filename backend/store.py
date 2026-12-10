@@ -10,9 +10,11 @@ import threading
 from dataclasses import dataclass, field
 
 from sqlalchemy import bindparam, delete, func, insert, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend.db import (documents, engine, feed_postings, job_links, jobs, keyword_index, llm_cache, parts,
+from backend.apply.model import ACTIVE, SENT
+from backend.db import (application_events, applications, documents, engine, feed_postings, job_links, jobs, keyword_index, llm_cache, parts,
                         profile_versions, resume_versions)
 from tools.keywords import INDEX_COLUMNS, parse_keywords
 from tools.library import CSV_COLUMNS
@@ -245,7 +247,7 @@ def llm_cache_items() -> list[tuple[str, object]]:
 
 
 # ---------------------------------------------------------------- jobs and links
-JOB_FIELDS = ("title", "company", "location", "posting", "notes", "contacts", "options", "edits", "added",
+JOB_FIELDS = ("title", "company", "location", "posting", "notes", "apply_url", "contacts", "options", "edits", "added",
               "removed", "shorts", "base_version_id", "sent_version_id", "sent_at", "coverage")
 
 
@@ -268,12 +270,14 @@ def list_jobs() -> list[dict]:
                   .scalar_subquery().label("n_versions"))
     with engine().connect() as c:
         out = [_plain(r._mapping) for r in c.execute(
-            select(*(jobs.c[k] for k in ("id", "title", "company", "location", "sent_version_id", "sent_at",
-                                         "coverage", "created_at", "updated_at")), n_versions)
+            select(*(jobs.c[k] for k in ("id", "title", "company", "location", "apply_url", "sent_version_id",
+                                         "sent_at", "coverage", "created_at", "updated_at")), n_versions)
             .order_by(jobs.c.id.desc()))]
         links = _links(c, [j["id"] for j in out])
+        latest = _latest_applications(c, [j["id"] for j in out])
     for j in out:
         j["links"] = links.get(j["id"], [])
+        j["application"] = latest.get(j["id"])
     return out
 
 
@@ -284,6 +288,7 @@ def get_job(job_id: int) -> dict | None:
             return None
         job = _plain(row._mapping)
         job["links"] = _links(c, [job_id]).get(job_id, [])
+        job["application"] = _latest_applications(c, [job_id]).get(job_id)
     return job
 
 
@@ -403,6 +408,138 @@ def delete_version(version_id: int) -> None:
         c.execute(delete(resume_versions).where(resume_versions.c.id == version_id))
 
 
+# ---------------------------------------------------------------- applications (auto-apply)
+APP_FIELDS = tuple(c.name for c in applications.columns if c.name not in ("id", "job_id", "created_at"))
+_APP_LIST = tuple(c for c in applications.columns if c.name not in ("questions", "answers"))
+
+
+class ApplicationActive(Exception):
+    """The job already has an application in progress (or, for a real send, one that was sent)."""
+
+    def __init__(self, app_id: int | None, sent: bool = False):
+        super().__init__(f"the job already has application {app_id}")
+        self.app_id, self.sent = app_id, sent
+
+
+def _latest_applications(c, job_ids) -> dict[int, dict]:
+    """{job_id: {id, status}} of each job's newest application."""
+    newest = (select(func.max(applications.c.id)).where(applications.c.job_id.in_(job_ids))
+              .group_by(applications.c.job_id))
+    rows = c.execute(select(applications.c.job_id, applications.c.id, applications.c.status)
+                     .where(applications.c.id.in_(newest)))
+    return {r.job_id: {"id": r.id, "status": r.status} for r in rows}
+
+
+def _blocking(c, job_id: int, dry_run: bool):
+    """The application that stops a new one for this job: one in progress, or (for a real send) one already sent."""
+    statuses = ACTIVE if dry_run else (*ACTIVE, *SENT)
+    return c.execute(select(applications.c.id, applications.c.status)
+                     .where(applications.c.job_id == job_id, applications.c.status.in_(statuses))
+                     .order_by(applications.c.id.desc()).limit(1)).first()
+
+
+def create_application(job_id: int, version_id: int, *, mode: str, dry_run: bool, recipe: str = "") -> dict:
+    """Queue an application. Raises ApplicationActive when the job has one in progress, or (unless `dry_run`) one
+    that was sent."""
+    try:
+        with engine().begin() as c:
+            row = _blocking(c, job_id, dry_run)
+            if row is not None:
+                raise ApplicationActive(row.id, sent=row.status in SENT)
+            app_id = c.execute(insert(applications).values(job_id=job_id, version_id=version_id, mode=mode,
+                                                           dry_run=dry_run, recipe=recipe)
+                               .returning(applications.c.id)).scalar()
+    except IntegrityError:  # another Send got in first
+        with engine().connect() as c:
+            row = _blocking(c, job_id, True)
+        raise ApplicationActive(row.id if row else None) from None
+    return get_application(app_id)
+
+
+def _with_job(q):
+    return q.add_columns(jobs.c.title.label("job_title"), jobs.c.company).join(jobs, jobs.c.id == applications.c.job_id)
+
+
+def get_application(app_id: int) -> dict | None:
+    with engine().connect() as c:
+        row = c.execute(_with_job(select(applications)).where(applications.c.id == app_id)).first()
+    return _plain(row._mapping) if row else None
+
+
+def list_applications() -> list[dict]:
+    """Every application, newest first, without its questions and answers."""
+    with engine().connect() as c:
+        return [_plain(r._mapping) for r in c.execute(_with_job(select(*_APP_LIST)).order_by(applications.c.id.desc()))]
+
+
+def update_application(app_id: int, **fields) -> None:
+    """Change an application. Raises ApplicationActive when that would make a second one in progress for its job."""
+    unknown = set(fields) - set(APP_FIELDS)
+    if unknown:
+        raise ValueError(f"unknown application fields: {', '.join(sorted(unknown))}")
+    try:
+        with engine().begin() as c:
+            c.execute(update(applications).where(applications.c.id == app_id).values(**fields, updated_at=func.now()))
+    except IntegrityError:
+        raise ApplicationActive(None) from None
+
+
+def claim_application() -> dict | None:
+    """Take the next application for the worker: attended ones first, then approved ones, then the oldest queued.
+    queued → preparing, approved → submitting; the heartbeat starts. Safe against a second worker."""
+    with engine().begin() as c:
+        row = c.execute(select(applications.c.id, applications.c.status)
+                        .where(applications.c.status.in_(("queued", "approved")))
+                        .order_by(applications.c.attended.desc(), (applications.c.status == "approved").desc(),
+                                  applications.c.id)
+                        .limit(1).with_for_update(skip_locked=True)).first()
+        if row is None:
+            return None
+        c.execute(update(applications).where(applications.c.id == row.id).values(
+            status="preparing" if row.status == "queued" else "submitting", heartbeat_at=func.now(),
+            updated_at=func.now()))
+    return get_application(row.id)
+
+
+def heartbeat(app_id: int) -> None:
+    with engine().begin() as c:
+        c.execute(update(applications).where(applications.c.id == app_id).values(heartbeat_at=func.now()))
+
+
+def repair_stale(max_age: dt.timedelta) -> int:
+    """Runs whose worker stopped (no heartbeat for `max_age`): preparing goes back to the queue; submitting becomes
+    unsure, never sent again on its own. Returns how many were repaired."""
+    stale = applications.c.heartbeat_at < func.now() - max_age
+    with engine().begin() as c:
+        n = c.execute(update(applications).where(applications.c.status == "preparing", stale)
+                      .values(status="queued", waiting_for="", updated_at=func.now())).rowcount
+        n += c.execute(update(applications).where(applications.c.status == "submitting", stale)
+                       .values(status="unsure", waiting_for="", updated_at=func.now(),
+                               needs="The app stopped while sending. Check whether it was sent.")).rowcount
+    return n
+
+
+def add_event(app_id: int, kind: str, message: str, shot: bytes | None = None) -> int:
+    with engine().begin() as c:
+        return c.execute(insert(application_events).values(application_id=app_id, kind=kind, message=message,
+                                                           shot=shot).returning(application_events.c.id)).scalar()
+
+
+def list_events(app_id: int) -> list[dict]:
+    """An application's events, oldest first: {id, at, kind, message, has_shot} (no image bytes)."""
+    e = application_events.c
+    with engine().connect() as c:
+        return [_plain(r._mapping) for r in c.execute(
+            select(e.id, e.at, e.kind, e.message, e.shot.is_not(None).label("has_shot"))
+            .where(e.application_id == app_id).order_by(e.id))]
+
+
+def event_shot(app_id: int, event_id: int) -> bytes | None:
+    e = application_events.c
+    with engine().connect() as c:
+        return c.execute(select(e.shot).where(e.id == event_id, e.application_id == app_id)).scalar()
+
+
 # ---------------------------------------------------------------- job feed
 def load_feed() -> list[dict]:
     """Every posting in the feed's pool: {id, data (the job as a dict), tags, tag_key, status}."""
@@ -441,7 +578,7 @@ def set_feed_status(posting_id: str, status: str) -> bool:
     return result.rowcount > 0
 
 
-ALL_TABLES = (job_links, resume_versions, jobs, parts, keyword_index, documents, llm_cache, profile_versions,
+ALL_TABLES = (application_events, applications, job_links, resume_versions, jobs, parts, keyword_index, documents, llm_cache, profile_versions,
               feed_postings)
 
 

@@ -11,3 +11,4 @@ waitress
 httpx
 beautifulsoup4
 pytesseract
+playwright          # auto-apply; then: .venv/bin/playwright install chromium

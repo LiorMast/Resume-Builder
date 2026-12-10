@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import os
 
-from sqlalchemy import (Column, DateTime, ForeignKey, Integer, MetaData, Table, Text, UniqueConstraint,
-                        create_engine, func, text)
+from sqlalchemy import (Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, MetaData, Table, Text,
+                        UniqueConstraint, create_engine, func, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSON, JSONB
 from sqlalchemy.engine import Engine
+
+from backend.apply.model import ACTIVE
 
 DEFAULT_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder"
 
@@ -70,6 +72,7 @@ jobs = Table(
     Column("id", Integer, primary_key=True),
     *(Column(c, Text, nullable=False, server_default="") for c in (
         "title", "company", "location", "posting", "notes")),
+    Column("apply_url", Text, nullable=False, server_default=""),  # the application form's address, '' when unknown
     Column("contacts", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("options", JSONB),  # null: use the saved defaults
     Column("edits", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
@@ -118,6 +121,39 @@ feed_postings = Table(
     Column("tag_key", Text, nullable=False, server_default=""),
     Column("status", Text, nullable=False, server_default=""),
     Column("status_at", DateTime(timezone=True)))
+
+
+# Applications sent (or being sent) by the auto-apply worker: one row per attempt. `questions` and `answers` are the
+# form as read and what was (or will be) filled in; `needs` says what the user must do, `waiting_for` what a run is
+# waiting for right now ('', 'code', 'captcha', 'login'). See backend/apply/model.py for the shapes and statuses.
+applications = Table(
+    "applications", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("job_id", Integer, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("version_id", Integer, ForeignKey("resume_versions.id", ondelete="SET NULL")),
+    Column("status", Text, nullable=False, server_default="queued"),
+    Column("mode", Text, nullable=False, server_default="auto"),
+    *(Column(c, Text, nullable=False, server_default="") for c in (
+        "recipe", "apply_url", "needs", "waiting_for", "error")),
+    *(Column(c, Boolean, nullable=False, server_default=text("false")) for c in ("dry_run", "attended")),
+    *(Column(c, JSONB, nullable=False, server_default=text("'[]'::jsonb")) for c in ("questions", "answers")),
+    _now("created_at"),
+    _now("updated_at"),
+    Column("submitted_at", DateTime(timezone=True)),
+    Column("heartbeat_at", DateTime(timezone=True)))
+
+# At most one application in progress per job, even when Send is pressed twice at once.
+Index("ix_applications_one_active", applications.c.job_id, unique=True,
+      postgresql_where=applications.c.status.in_(ACTIVE))
+
+# What happened during an application, with a screenshot where one was taken.
+application_events = Table(
+    "application_events", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("application_id", Integer, ForeignKey("applications.id", ondelete="CASCADE"), nullable=False, index=True),
+    _now("at"),
+    *(Column(c, Text, nullable=False, server_default="") for c in ("kind", "message")),
+    Column("shot", LargeBinary))
 
 
 def database_url() -> str:
