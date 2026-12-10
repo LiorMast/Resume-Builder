@@ -76,6 +76,8 @@ export interface JobSummary {
   apply_url: string
   sent_version_id: number | null
   sent_at: string | null
+  /** The job's newest application, if one was ever sent or tried. */
+  application: { id: number; status: ApplicationStatus } | null
   coverage: { matched: number; wanted: number } | null
   created_at: string
   updated_at: string
@@ -385,4 +387,112 @@ export interface BoardSuggestion {
   key: string
   /** The fields to fill in or confirm. */
   check: ('company' | 'board')[]
+}
+
+// ---------------------------------------------------------------- auto-apply (backend/apply)
+export type ApplicationStatus = 'queued' | 'preparing' | 'review' | 'approved' | 'submitting' | 'submitted' | 'unsure'
+  | 'needs_you' | 'filled' | 'failed' | 'cancelled'
+/** Automatic: send unless something is new. Review: stop before every send. */
+export type ApplyMode = 'auto' | 'review'
+export type QuestionKind = 'text' | 'long_text' | 'number' | 'date' | 'choice' | 'multi_choice' | 'yes_no' | 'checkbox' | 'file'
+/** Where an answer came from. */
+export type Provenance = 'bank' | 'profile' | 'file' | 'guessed' | 'ai_mapped' | 'ai_option' | 'ai_drafted' | 'missing' | 'blank'
+
+/** A question as read from an application form. */
+export interface Question {
+  id: string
+  label: string
+  kind: QuestionKind
+  required: boolean
+  options: string[]
+  name: string
+  accept: string
+  locator: string
+}
+
+/** The answer to one question. `known`: approved before, so Automatic may send it; `save`: keep it in the field bank. */
+export interface Answer {
+  qid: string
+  value: string | string[]
+  field: string
+  source: Provenance
+  known: boolean
+  save: boolean
+}
+
+export interface ApplyEvent {
+  id: number
+  at: string
+  kind: string
+  message: string
+  has_shot: boolean
+}
+
+/** An application as the list shows it (without its questions and answers). */
+export interface ApplicationSummary {
+  id: number
+  job_id: number
+  job_title: string
+  company: string
+  version_id: number | null
+  status: ApplicationStatus
+  mode: ApplyMode
+  dry_run: boolean
+  attended: boolean
+  recipe: string
+  apply_url: string
+  /** What you need to do, in words. */
+  needs: string
+  waiting_for: '' | 'code' | 'captcha' | 'login'
+  error: string
+  created_at: string
+  updated_at: string
+  submitted_at: string | null
+  heartbeat_at: string | null
+}
+
+export interface Application extends ApplicationSummary {
+  questions: Question[]
+  answers: Answer[]
+  events: ApplyEvent[]
+}
+
+export interface ApplicationList {
+  applications: ApplicationSummary[]
+  /** How many wait for you (review, needs you, check if sent). */
+  needs_you: number
+}
+
+/** A field of the field bank, with the value it resolves to now. */
+export interface BankField {
+  key: string
+  label: string
+  aliases: string[]
+  kind: QuestionKind
+  value: string
+  /** 'own', or 'profile:<path>' for a value read from the profile. */
+  source: string
+  sensitive: boolean
+  confirmed: boolean
+  questions: { text: string; options: string[]; value: string | string[] }[]
+  resolved: string
+  missing: boolean
+}
+
+export interface ApplySettings {
+  mode: ApplyMode
+  show_browser: boolean
+}
+
+/** A built-in recipe or a recorded macro; `trusted` counts its approved submissions. */
+export interface RecipeInfo {
+  key: string
+  name: string
+  trusted: number
+  pattern?: string
+}
+
+export interface Recipes {
+  builtin: RecipeInfo[]
+  recorded: RecipeInfo[]
 }

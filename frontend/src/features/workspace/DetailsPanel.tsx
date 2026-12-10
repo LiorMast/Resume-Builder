@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import { useJobChange, useVersions } from '@/api/hooks'
 import type { Contact, JobView } from '@/api/types'
+import { InlineEdit } from '@/components/InlineEdit'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -53,6 +54,12 @@ export function DetailsPanel({ view }: { view: JobView }) {
             {versions.map((v) => <option key={v.id} value={v.id}>Version saved {dateTime(v.saved_at)}</option>)}
           </select>
         )}
+      </Section>
+
+      <Section title="Application form link">
+        <InlineEdit value={job.apply_url} placeholder="Where Send application fills in the form" className="text-[13px] break-all"
+          onSave={(apply_url) => patch({ apply_url })} />
+        <p className="text-muted-foreground text-xs">Found on its own for most postings. Set it when the form is somewhere else.</p>
       </Section>
 
       <Section title="Notes">

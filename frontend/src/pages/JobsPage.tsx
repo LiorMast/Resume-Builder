@@ -8,6 +8,7 @@ import { FacetSelect, FilterBar, SearchInput } from '@/components/FilterBar'
 import { MetricStrip } from '@/components/MetricStrip'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
+import { ApplicationChip } from '@/features/apply/ApplicationChip'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
 import { shortDate } from '@/lib/format'
 
@@ -69,6 +70,7 @@ export function JobsPage() {
           { header: 'Links', cell: (j) => <div className="text-muted-foreground text-[13px]">{j.links.map((l) => l.host).join(', ') || '—'}</div> },
           { header: 'Keywords covered', className: 'w-44', cell: (j) => j.coverage ? <CoverageBar {...j.coverage} compact /> : '—' },
           { header: 'Resume', cell: resumeState },
+          { header: 'Application', cell: (j) => (j.application ? <ApplicationChip application={j.application} /> : <span className="text-muted-foreground">—</span>) },
           { header: 'Edited', className: 'text-right', cell: (j) => <span className="text-muted-foreground">{shortDate(j.updated_at)}</span> },
         ]}
       />

@@ -11,6 +11,7 @@ import { KeywordChips } from '@/components/KeywordChips'
 import { ResumePaper } from '@/components/ResumePaper'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { SendButton } from '@/features/apply/SendButton'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
 import { PageMeter, useFit } from '@/features/jobs/PageMeter'
 import { DownloadButtons } from '@/features/resumes/DownloadButtons'
@@ -98,6 +99,7 @@ function Workspace({ view }: { view: JobView }) {
               <Save />Save version
             </Button>
             <DownloadButtons path={`/jobs/${job.id}/download`} query={qs({ short: fit.used })} beforeDownload={savePreview} />
+            <SendButton jobId={job.id} short={fit.used} application={job.application} beforeSend={savePreview} />
           </div>
         </div>
 

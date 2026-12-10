@@ -2,7 +2,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from './client'
-import type { Facets, FeedCompanies, FeedFetchStatus, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Settings, VersionSummary } from './types'
+import { isActive } from '@/lib/apply'
+import type { Application, ApplicationList, ApplySettings, BankField, Facets, FeedCompanies, FeedFetchStatus, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Recipes, Settings, VersionSummary } from './types'
 
 export const keys = {
   meta: ['meta'] as const,
@@ -15,10 +16,18 @@ export const keys = {
   feedCompanies: ['feed', 'companies'] as const,
   feedPresets: ['feed', 'presets'] as const,
   feedFetch: ['feedFetch'] as const,
+  applications: ['applications'] as const,
+  application: (id: number) => ['application', id] as const,
+  fieldBank: ['fieldBank'] as const,
+  applySettings: ['applySettings'] as const,
+  recipes: ['recipes'] as const,
 }
 
 export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: () => api<Meta>('/meta') })
-export const useJobs = () => useQuery({ queryKey: keys.jobs, queryFn: () => api<JobSummary[]>('/jobs') })
+/** The jobs; asked again every 3 s while one of their applications is in progress, so its chip keeps up. */
+export const useJobs = () =>
+  useQuery({ queryKey: keys.jobs, queryFn: () => api<JobSummary[]>('/jobs'),
+    refetchInterval: (q) => (q.state.data?.some((j) => j.application && isActive(j.application.status)) ? 3000 : false) })
 export const useJob = (id: number) => useQuery({ queryKey: keys.job(id), queryFn: () => api<JobView>(`/jobs/${id}`) })
 export const useVersions = (jobId?: number) =>
   useQuery({
@@ -37,6 +46,19 @@ export const useFeedCompanies = () => useQuery({ queryKey: keys.feedCompanies, q
 export const useFeedFetch = () =>
   useQuery({ queryKey: keys.feedFetch, queryFn: () => api<FeedFetchStatus>('/feed/fetch'), refetchInterval: (q) => (q.state.data?.running ? 1500 : false) })
 export const useFeedPresets = () => useQuery({ queryKey: keys.feedPresets, queryFn: () => api<Record<string, Facets>>('/feed/presets') })
+
+// ---------------------------------------------------------------- auto-apply
+/** Every application; asked again every 3 s while any is in progress. */
+export const useApplications = () =>
+  useQuery({ queryKey: keys.applications, queryFn: () => api<ApplicationList>('/applications'),
+    refetchInterval: (q) => (q.state.data?.applications.some((a) => isActive(a.status)) ? 3000 : false) })
+/** One application with its answers and log; asked again every 2 s while in progress. */
+export const useApplication = (id: number | null) =>
+  useQuery({ queryKey: keys.application(id ?? 0), queryFn: () => api<Application>(`/applications/${id}`), enabled: id !== null,
+    refetchInterval: (q) => (q.state.data && isActive(q.state.data.status) ? 2000 : false) })
+export const useFieldBank = () => useQuery({ queryKey: keys.fieldBank, queryFn: () => api<{ fields: BankField[] }>('/field-bank') })
+export const useApplySettings = () => useQuery({ queryKey: keys.applySettings, queryFn: () => api<ApplySettings>('/apply/settings') })
+export const useRecipes = () => useQuery({ queryKey: keys.recipes, queryFn: () => api<Recipes>('/recipes') })
 
 /** Show an error from any mutation as a toast. */
 export const toastError = (e: Error) => toast.error(e.message)
