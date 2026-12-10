@@ -1,4 +1,4 @@
-import { useApplications } from '@/api/hooks'
+import { useApplications, useRecipes } from '@/api/hooks'
 import type { ApplicationSummary } from '@/api/types'
 import { DataTable } from '@/components/DataTable'
 import { EmptyState } from '@/components/EmptyState'
@@ -13,6 +13,7 @@ const GROUPS = [
 /** Every application, grouped by what it asks of you. */
 export function QueueTab({ selected, onOpen }: { selected: number | null; onOpen: (id: number) => void }) {
   const { data, isLoading } = useApplications()
+  const { data: recipes } = useRecipes()
   if (isLoading) return null
   if (!data?.applications.length) {
     return <EmptyState title="No applications yet">Open a job and press Send application: it shows up here while it's filled and sent.</EmptyState>
@@ -32,7 +33,7 @@ export function QueueTab({ selected, onOpen }: { selected: number | null; onOpen
               columns={[
                 { header: 'Job', cell: (a) => (
                   <div dir="auto"><div className="font-medium">{a.job_title}</div><div className="text-muted-foreground text-[13px]">{a.company}</div></div>) },
-                { header: 'Site', cell: (a) => <span className="text-[13px]">{siteLabel(a.recipe)}{a.dry_run && ' · dry run'}</span> },
+                { header: 'Site', cell: (a) => <span className="text-[13px]">{siteLabel(a.recipe, recipes)}{a.dry_run && ' · dry run'}</span> },
                 { header: 'Status', cell: (a) => <ApplicationChip application={a} /> },
                 { header: 'What it needs', className: 'max-w-80', cell: (a) => (
                   <span className="text-muted-foreground line-clamp-2 text-[13px]">{a.needs || a.error || '—'}</span>) },

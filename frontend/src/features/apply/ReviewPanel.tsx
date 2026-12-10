@@ -3,7 +3,7 @@ import { Check, ExternalLink, Play, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import { keys, toastError, useApplication } from '@/api/hooks'
+import { keys, toastError, useApplication, useRecipes } from '@/api/hooks'
 import type { Application } from '@/api/types'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DetailDrawer } from '@/components/DetailDrawer'
@@ -23,6 +23,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  * the newest screenshot and its log. */
 export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }) {
   const { data: app } = useApplication(id)
+  const { data: recipes } = useRecipes()
   const qc = useQueryClient()
   const [edits, setEdits] = useState<AnswerEdits>({})
   const [code, setCode] = useState('')
@@ -47,7 +48,7 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
     <DetailDrawer open onClose={onClose} wide title={app ? app.job_title : 'Application'}
       description={app && (
         <span className="flex flex-wrap items-center gap-2">
-          {app.company} · {siteLabel(app.recipe)}{app.dry_run && ' · dry run'}
+          {app.company} · {siteLabel(app.recipe, recipes)}{app.dry_run && ' · dry run'}
           <Pill tone={statusTone(app.status)}>{STATUS_LABEL[app.status]}</Pill>
         </span>
       )}>

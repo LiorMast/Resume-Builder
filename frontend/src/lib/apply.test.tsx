@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { Answer, ApplicationStatus, BankField, Question } from '@/api/types'
+import type { Answer, ApplicationStatus, BankField, MacroStep, Question } from '@/api/types'
 import { ApplicationChip } from '@/features/apply/ApplicationChip'
-import { ACTIVE_STATUSES, addField, approvalPayload, bucket, canApprove, canDelete, fieldKey, isNew, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
+import { ACTIVE_STATUSES, addField, approvalPayload, bucket, canApprove, canDelete, defaultPattern, fieldKey, isNew, lastClick,
+  targetText, valueParts, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
 
 const ALL: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'submitted', 'unsure',
   'needs_you', 'filled', 'failed', 'cancelled']
@@ -27,7 +28,12 @@ describe('application statuses', () => {
       .toEqual(['ok', 'warn', 'bad', 'muted'])
   })
   it('names the site by its recipe', () => {
-    expect(['greenhouse', 'generic', 'recorded:alljobs', ''].map(siteLabel)).toEqual(['Greenhouse', 'Any other page', 'alljobs', '—'])
+    expect(['greenhouse', 'generic', 'recorded:alljobs', ''].map((r) => siteLabel(r))).toEqual(['Greenhouse', 'Any other page', 'alljobs', '—'])
+  })
+  it('names a recorded macro by the name you gave it', () => {
+    const recipes = { builtin: [], recorded: [{ key: 'recorded:alljobs', name: 'AllJobs – send CV', trusted: false, pattern: '',
+      steps: [], submit_step: 0, created_at: '' }] }
+    expect(siteLabel('recorded:alljobs', recipes)).toBe('AllJobs – send CV')
   })
   it('knows the statuses still in progress, as the server does', () => {
     expect(ACTIVE_STATUSES).toEqual(['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you'])
@@ -136,5 +142,32 @@ describe('field bank', () => {
     expect(canDelete(field({ key: 'email', source: 'profile:basics.email' }))).toBe(false)
     expect(canDelete(field({ key: 'resume', kind: 'file' }))).toBe(false)
     expect(canDelete(field({ key: 'cover_letter', kind: 'long_text' }))).toBe(false)
+  })
+})
+
+describe('site macros', () => {
+  const step = (s: Partial<MacroStep>): MacroStep => ({ action: 'click', page: 'page', frames: [], target: [], value: '', ...s })
+
+  it('suggests the recorded host as the pattern', () => {
+    expect(defaultPattern('https://www.alljobs.co.il/SearchResultsGuest.aspx?page=1&position=1234')).toBe('www.alljobs.co.il/*')
+    expect(defaultPattern('not a url')).toBe('')
+  })
+
+  it('finds the last click, or -1', () => {
+    expect(lastClick([step({ action: 'goto' }), step({}), step({ action: 'fill' }), step({}), step({ action: 'wait' })])).toBe(3)
+    expect(lastClick([step({ action: 'goto' })])).toBe(-1)
+  })
+
+  it('names a target the way a person would find it', () => {
+    expect(targetText(step({ target: [{ by: 'role', value: 'button', name: 'שלח קורות חיים' }] }))).toBe('button “שלח קורות חיים”')
+    expect(targetText(step({ frames: ['#apply-frame'], target: [{ by: 'label', value: 'City' }] }))).toBe('“City” in frame #apply-frame')
+    expect(targetText(step({ target: [{ by: 'css', value: 'div', has_text_re: '^Notice$' }, { by: 'role', value: 'textbox', nth: 1 }] })))
+      .toBe('div with “^Notice$” › textbox #2')
+  })
+
+  it('splits a value into text and field placeholders', () => {
+    expect(valueParts('Hi {{first_name}}, {{email}}!')).toEqual([
+      { text: 'Hi ' }, { field: 'first_name' }, { text: ', ' }, { field: 'email' }, { text: '!' }])
+    expect(valueParts('')).toEqual([])
   })
 })

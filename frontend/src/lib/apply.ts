@@ -1,6 +1,6 @@
 // Words and groups for applications (values from backend/apply/model.py).
 import type { Tone } from '@/components/Pill'
-import type { Answer, ApplicationStatus, ApplyMode, BankField, Provenance, Question, QuestionKind, SaveChoice } from '@/api/types'
+import type { Answer, ApplicationStatus, ApplyMode, BankField, MacroStep, Provenance, Question, QuestionKind, Recipes, SaveChoice, TargetPart } from '@/api/types'
 
 /** Statuses of an application still under way: a job has at most one. */
 export const ACTIVE_STATUSES: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you']
@@ -76,8 +76,11 @@ export function canApprove(questions: Question[], answers: Answer[], edits: Answ
 const SITE_LABEL: Record<string, string> = {
   greenhouse: 'Greenhouse', comeet: 'Comeet', ashby: 'Ashby', lever: 'Lever', generic: 'Any other page',
 }
-/** The site an application runs on, named by its recipe (a recorded macro by its name). */
-export const siteLabel = (recipe: string) => SITE_LABEL[recipe] ?? (recipe.replace(/^recorded:/, '') || '—')
+/** The site an application runs on, named by its recipe; a recorded macro by the name you gave it (from GET /recipes). */
+export function siteLabel(recipe: string, recipes?: Recipes): string {
+  const recorded = recipes?.recorded.find((r) => r.key === recipe)
+  return recorded?.name ?? SITE_LABEL[recipe] ?? (recipe.replace(/^recorded:/, '') || '—')
+}
 
 /** The two ways to send, in the words the whole app uses. */
 export const MODE_LABEL: Record<ApplyMode, string> = {
@@ -114,4 +117,44 @@ export function addField(fields: BankField[], label: string, kind: QuestionKind)
 
 /** Fields with a value of their own can go; profile-linked ones and the resume and cover letter stay. */
 export const canDelete = (f: BankField) => f.source === 'own' && !SPECIAL_FIELDS.includes(f.key)
+
+/** What a macro step does, in plain words. */
+export const STEP_LABEL: Record<MacroStep['action'], string> = {
+  goto: 'Go to', click: 'Click', dblclick: 'Double-click', fill: 'Type', press: 'Press', check: 'Tick', uncheck: 'Untick',
+  select: 'Choose', upload: 'Upload', wait: 'Wait for', popup: 'The next click opens a new tab',
+}
+
+/** A macro's URL pattern from the page it was recorded on: every page of that site. */
+export function defaultPattern(url: string): string {
+  try {
+    return `${new URL(url).host}/*`
+  } catch {
+    return ''
+  }
+}
+
+/** The index of the last click (the usual send step), or -1. */
+export const lastClick = (steps: MacroStep[]) => steps.map((s) => s.action).lastIndexOf('click')
+
+function partText(p: TargetPart): string {
+  let text = p.by === 'role' ? (p.name ? `${p.value} “${p.name}”` : p.value) : p.by === 'css' ? p.value : `“${p.value}”`
+  const filter = p.has_text ?? p.has_text_re
+  if (filter) text += ` with “${filter}”`
+  if (p.nth !== undefined) text += p.nth < 0 ? ' (last)' : ` #${p.nth + 1}`
+  return text
+}
+
+/** The element a step acts on, as a person would look for it. */
+export function targetText(step: MacroStep): string {
+  const text = step.target.map(partText).join(' › ')
+  return step.frames.length ? `${text} in frame ${step.frames.join(' › ')}` : text
+}
+
+/** A step's value as plain text and {{field}} placeholders, in order. */
+export type ValuePart = { text: string } | { field: string }
+
+export function valueParts(value: string): ValuePart[] {
+  return value.split(/\{\{([\p{L}\p{N}_]+)\}\}/u)
+    .flatMap<ValuePart>((piece, i) => (i % 2 ? [{ field: piece }] : piece ? [{ text: piece }] : []))
+}
 
