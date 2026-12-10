@@ -11,6 +11,7 @@ import { FeedPage } from '@/pages/FeedPage'
 import { FeedSetupPage } from '@/pages/FeedSetupPage'
 import { JobPage } from '@/pages/JobPage'
 import { JobsPage } from '@/pages/JobsPage'
+import { ApplicationsPage } from '@/pages/ApplicationsPage'
 import { KeywordsPage } from '@/pages/KeywordsPage'
 import { PartsPage } from '@/pages/PartsPage'
 import { ProfilePage } from '@/pages/ProfilePage'
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
       { index: true, element: <AddJobPage /> },
       { path: 'jobs', element: <JobsPage /> },
       { path: 'jobs/:id', element: <JobPage /> },
+      { path: 'applications', element: <ApplicationsPage /> },
       { path: 'feed', element: <FeedPage /> },
       { path: 'feed/setup', element: <FeedSetupPage /> },
       { path: 'resumes', element: <ResumesPage /> },

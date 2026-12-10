@@ -1,0 +1,150 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check, ExternalLink, Play, RotateCcw, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { api } from '@/api/client'
+import { keys, toastError, useApplication } from '@/api/hooks'
+import type { Application } from '@/api/types'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { DetailDrawer } from '@/components/DetailDrawer'
+import { Pill } from '@/components/Pill'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { AnswerRow } from '@/features/apply/AnswerRow'
+import { type AnswerEdits, approvalPayload, canApprove, isActive, siteLabel, STATUS_LABEL, statusTone } from '@/lib/apply'
+import { dateTime } from '@/lib/format'
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="space-y-2"><h3 className="text-[13px] font-medium">{title}</h3>{children}</section>
+}
+
+/** One application: what it needs from you, its answers (editable while it waits for review), the resume it sends,
+ * the newest screenshot and its log. */
+export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }) {
+  const { data: app } = useApplication(id)
+  const qc = useQueryClient()
+  const [edits, setEdits] = useState<AnswerEdits>({})
+  const [code, setCode] = useState('')
+  useEffect(() => { setEdits({}); setCode('') }, [id])
+
+  const act = useMutation({
+    mutationFn: ({ path, json }: { path: string; json?: object; done: string }) =>
+      api<Application>(`/applications/${id}/${path}`, { json: json ?? {} }),
+    onSuccess: (_, { done }) => {
+      for (const key of [keys.application(id), keys.applications, keys.jobs]) qc.invalidateQueries({ queryKey: key })
+      toast.success(done)
+    },
+    onError: toastError,
+  })
+  const run = (path: string, done: string, json?: object) => act.mutate({ path, done, json })
+
+  const shot = app && [...app.events].reverse().find((e) => e.has_shot)
+  const answers = new Map(app?.answers.map((a) => [a.qid, a]))
+  const reviewing = app?.status === 'review'
+
+  return (
+    <DetailDrawer open onClose={onClose} wide title={app ? app.job_title : 'Application'}
+      description={app && (
+        <span className="flex flex-wrap items-center gap-2">
+          {app.company} · {siteLabel(app.recipe)}{app.dry_run && ' · dry run'}
+          <Pill tone={statusTone(app.status)}>{STATUS_LABEL[app.status]}</Pill>
+        </span>
+      )}>
+      {app && (
+        <div className="space-y-6">
+          {(app.needs || app.error) && (
+            <Alert variant={app.status === 'failed' ? 'destructive' : 'default'}>
+              <AlertDescription>{app.needs || app.error}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            {reviewing && (
+              <Button size="sm" disabled={act.isPending || !canApprove(app.questions, app.answers, edits)}
+                onClick={() => run('approve', 'Approved: sending it now', approvalPayload(app.questions, app.answers, edits))}>
+                <Check />Approve & send
+              </Button>
+            )}
+            {app.status === 'needs_you' && (
+              <Button size="sm" disabled={act.isPending} onClick={() => run('here', 'Running it now: watch the browser')}>
+                <Play />I'm here: run it now
+              </Button>
+            )}
+            {(app.status === 'failed' || app.status === 'cancelled') && (
+              <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => run('retry', 'Back in the queue')}>
+                <RotateCcw />Retry
+              </Button>
+            )}
+            {app.status === 'unsure' && (
+              <>
+                <ConfirmDialog trigger={<Button size="sm">Mark as sent</Button>} title="Mark it as sent?" confirm="Mark as sent"
+                  description="Do this once you've checked that the company got it (a confirmation email, or the site's own page)."
+                  onConfirm={() => run('mark-sent', 'Marked as sent')} />
+                <ConfirmDialog trigger={<Button size="sm" variant="outline">Submit again</Button>} title="Submit it again?"
+                  confirm="Submit again" destructive
+                  description="Only when you're sure it wasn't sent: the form is filled and sent once more, with the browser shown."
+                  onConfirm={() => run('submit-again', 'Submitting again')} />
+              </>
+            )}
+            {isActive(app.status) && app.status !== 'submitting' && (
+              <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => run('cancel', 'Cancelled')}><X />Cancel</Button>
+            )}
+          </div>
+
+          {app.waiting_for === 'code' && (
+            <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); run('input', 'Code sent', { code: code.trim() }) }}>
+              <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="The code from the email" dir="ltr" className="h-8 w-56" />
+              <Button size="sm" type="submit" disabled={!code.trim() || act.isPending}>Send code</Button>
+            </form>
+          )}
+
+          <Section title="Answers">
+            {app.questions.length ? (
+              <div>
+                {app.questions.map((q) => {
+                  const answer = answers.get(q.id)
+                  return answer && (
+                    <AnswerRow key={q.id} question={q} answer={answer} edit={edits[q.id]} editable={reviewing}
+                      onChange={(edit) => setEdits((all) => ({ ...all, [q.id]: edit }))} />
+                  )
+                })}
+              </div>
+            ) : <p className="text-muted-foreground text-[13px]">The form hasn't been read yet.</p>}
+          </Section>
+
+          <Section title="Resume">
+            {app.version_id ? (
+              <a href={`/api/versions/${app.version_id}/download?format=pdf`} className="text-primary inline-flex items-center gap-1.5 text-[13px] hover:underline">
+                <ExternalLink className="size-3.5" />The version this application sends (.pdf)
+              </a>
+            ) : <p className="text-muted-foreground text-[13px]">The saved version was deleted.</p>}
+          </Section>
+
+          {shot && (
+            <Section title="Screenshot">
+              <div className="max-h-[32rem] overflow-y-auto rounded-md border">
+                <img src={`/api/applications/${id}/events/${shot.id}/shot`} alt={shot.message} className="w-full" />
+              </div>
+              <a href={`/api/applications/${id}/events/${shot.id}/shot`} target="_blank" rel="noreferrer"
+                className="text-primary inline-flex items-center gap-1.5 text-xs hover:underline">
+                <ExternalLink className="size-3" />Open full size
+              </a>
+            </Section>
+          )}
+
+          <Section title="Log">
+            <ol className="space-y-1 text-[13px]">
+              {app.events.map((e) => (
+                <li key={e.id} className="flex gap-3">
+                  <span className="text-muted-foreground w-32 shrink-0">{dateTime(e.at)}</span>
+                  <span dir="auto">{e.message}</span>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        </div>
+      )}
+    </DetailDrawer>
+  )
+}

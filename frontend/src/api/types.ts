@@ -410,14 +410,17 @@ export interface Question {
   locator: string
 }
 
-/** The answer to one question. `known`: approved before, so Automatic may send it; `save`: keep it in the field bank. */
+/** Where an approved answer is kept: the field bank (filled on its own next time), this job only, or nowhere yet. */
+export type SaveChoice = '' | 'bank' | 'job'
+
+/** The answer to one question. `known`: approved before, so Automatic may send it. */
 export interface Answer {
   qid: string
   value: string | string[]
   field: string
   source: Provenance
   known: boolean
-  save: boolean
+  save: SaveChoice
 }
 
 export interface ApplyEvent {

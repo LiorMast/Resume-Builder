@@ -1,14 +1,14 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { Answer, ApplicationStatus } from '@/api/types'
+import type { Answer, ApplicationStatus, Question } from '@/api/types'
 import { ApplicationChip } from '@/features/apply/ApplicationChip'
-import { ACTIVE_STATUSES, bucket, isNew, PROVENANCE_LABEL, STATUS_LABEL, statusTone } from './apply'
+import { ACTIVE_STATUSES, approvalPayload, bucket, canApprove, isNew, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
 
 const ALL: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'submitted', 'unsure',
   'needs_you', 'filled', 'failed', 'cancelled']
 
-const answer = (a: Partial<Answer>): Answer => ({ qid: 'q', value: 'x', field: '', source: 'bank', known: true, save: true, ...a })
+const answer = (a: Partial<Answer>): Answer => ({ qid: 'q', value: 'x', field: '', source: 'bank', known: true, save: '', ...a })
 
 describe('application statuses', () => {
   it('puts every status in its group on the Applications page', () => {
@@ -25,6 +25,9 @@ describe('application statuses', () => {
   it('colours them by what they ask of you', () => {
     expect(['submitted', 'needs_you', 'failed', 'queued'].map((s) => statusTone(s as ApplicationStatus)))
       .toEqual(['ok', 'warn', 'bad', 'muted'])
+  })
+  it('names the site by its recipe', () => {
+    expect(['greenhouse', 'generic', 'recorded:alljobs', ''].map(siteLabel)).toEqual(['Greenhouse', 'Any other page', 'alljobs', '—'])
   })
   it('knows the statuses still in progress, as the server does', () => {
     expect(ACTIVE_STATUSES).toEqual(['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you'])
@@ -47,9 +50,55 @@ describe('isNew', () => {
   })
 })
 
+describe('provenanceTone', () => {
+  it('is green only for answers filled without asking', () => {
+    expect(provenanceTone(answer({ source: 'bank', known: true }))).toBe('ok')
+    expect(provenanceTone(answer({ source: 'file', known: true }))).toBe('ok')
+  })
+
+  it('is amber for anything still to check, an unconfirmed bank default included', () => {
+    expect(provenanceTone(answer({ source: 'bank', known: false }))).toBe('warn')
+    expect(provenanceTone(answer({ source: 'ai_drafted', known: false }))).toBe('warn')
+  })
+
+  it('is red when a required answer is missing and grey when left blank', () => {
+    expect(provenanceTone(answer({ source: 'missing', known: false, value: '' }))).toBe('bad')
+    expect(provenanceTone(answer({ source: 'blank', known: false, value: '' }))).toBe('muted')
+  })
+})
+
 describe('ApplicationChip', () => {
   it('shows the status and links to the application', () => {
     render(<MemoryRouter><ApplicationChip application={{ id: 7, status: 'needs_you' }} /></MemoryRouter>)
     expect(screen.getByRole('link', { name: 'Needs you' })).toHaveAttribute('href', '/applications?open=7')
+  })
+})
+
+const question = (id: string, kind: Question['kind'] = 'text', required = true): Question =>
+  ({ id, label: id, kind, required, options: [], name: id, accept: '', locator: `#${id}` })
+
+describe('approving answers', () => {
+  const questions = [question('name'), question('why', 'long_text'), question('notice'), question('extra', 'text', false)]
+  const answers = [
+    answer({ qid: 'name', value: 'Dana Levi', source: 'profile' }),
+    answer({ qid: 'why', value: 'Because', source: 'ai_drafted', known: false }),
+    answer({ qid: 'notice', value: '', source: 'missing', known: false }),
+    answer({ qid: 'extra', value: '', source: 'blank', known: false }),
+  ]
+  it('keeps new answers in the bank, long texts for this job only', () => {
+    expect(approvalPayload(questions, answers, {}).answers).toEqual([
+      { qid: 'name', value: 'Dana Levi', save: '' }, { qid: 'why', value: 'Because', save: 'job' },
+      { qid: 'notice', value: '', save: 'bank' }, { qid: 'extra', value: '', save: '' }])
+  })
+  it('takes your edits and where to keep them', () => {
+    const edits = { notice: { value: '30 days' }, why: { value: 'Edited', save: 'bank' as const }, extra: { value: 'Hi' } }
+    expect(approvalPayload(questions, answers, edits).answers).toEqual([
+      { qid: 'name', value: 'Dana Levi', save: '' }, { qid: 'why', value: 'Edited', save: 'bank' },
+      { qid: 'notice', value: '30 days', save: 'bank' }, { qid: 'extra', value: 'Hi', save: 'bank' }])
+  })
+  it('waits until every required question has an answer', () => {
+    expect(canApprove(questions, answers, {})).toBe(false)
+    expect(canApprove(questions, answers, { notice: { value: '  ' } })).toBe(false)
+    expect(canApprove(questions, answers, { notice: { value: '30 days' } })).toBe(true)
   })
 })
