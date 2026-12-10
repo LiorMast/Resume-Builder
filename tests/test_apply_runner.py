@@ -155,10 +155,11 @@ def test_no_confirmation_is_unsure_and_job_not_marked(tmp_path):
 
 def test_form_error_goes_back_to_review(tmp_path):
     app = new_app()
-    session = FakeSession(KNOWN, submit_result="error")
+    session = FakeSession(KNOWN, submit_result="error", errors=["Email is not valid", "Phone"])
     runner.run(app, ctx(tmp_path, session))
     got = store.get_application(app["id"])
     assert got["status"] == "review" and "The form shows an error after Submit" in got["needs"]
+    assert store.list_events(app["id"])[-1]["message"].endswith("The form says: Email is not valid; Phone")
     assert store.get_job(app["job_id"])["sent_version_id"] is None
 
 

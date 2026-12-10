@@ -39,6 +39,7 @@ WAITING = {
 
 class Session(Protocol):
     recipe_key: str
+    errors: list[str]                   # what the form said was wrong, after a Submit that wasn't confirmed
     def questions(self) -> list[dict]: ...
     def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None: ...
     def screenshot(self) -> bytes: ...
@@ -185,11 +186,12 @@ class _Run:
                 store.update_job(self.job["id"], sent_version_id=self.version["id"], sent_at=now)
                 sites.trust(self.recipe.key)
                 _end(self.id, self.session, "submitted", "submitted", "Sent.", submitted_at=now, needs="")
+            said = f" The form says: {'; '.join(self.session.errors)}" if self.session.errors else ""
             if result == "error":
-                _end(self.id, self.session, "review", "error", FORM_ERROR, needs=FORM_ERROR)
+                _end(self.id, self.session, "review", "error", FORM_ERROR + said, needs=FORM_ERROR)
             kind = self.session.challenge()
             if not kind:
-                _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION, needs=NO_CONFIRMATION)
+                _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
             self.clear(kind)
             result = self.session.outcome()
 
@@ -233,6 +235,8 @@ def run(app: dict, ctx: Context) -> None:
     except _Cancelled:
         store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
         store.add_event(app["id"], "cancelled", "Cancelled.")
+    except browser.BrowserBusy:  # the worker puts the application back and stops
+        raise
     except _TimedOut:
         store.update_application(app["id"], status="failed", error=TIMED_OUT, waiting_for="", needs="")
         _shot(app["id"], work.session, "failed", TIMED_OUT)

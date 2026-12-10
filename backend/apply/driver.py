@@ -1,0 +1,83 @@
+"""The runner's browser, for real: a tab in the app's Chromium driven by a recipe."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page
+
+from backend.apply import browser, sites
+from backend.apply.browser import Browser
+from backend.apply.sites import Recipe
+
+OUTCOME_WAIT = 20   # seconds to look for a confirmation after Submit
+
+
+class PlaywrightSession:
+    def __init__(self, recipe: Recipe, page: Page, url: str):
+        self.recipe, self.page, self.url = recipe, page, url
+        self.recipe_key = recipe.key
+        self.errors: list[str] = []
+        self._before = ""
+        self.frame = recipe.open(page, recipe.form_url(url))
+
+    def questions(self) -> list[dict]:
+        return self.recipe.questions(self.frame, self.url)
+
+    def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None:
+        self.recipe.fill(self.frame, questions, answers, files)
+
+    def screenshot(self) -> bytes:
+        return self.page.screenshot(full_page=True)
+
+    def submit(self) -> str:
+        self._before = browser.page_text(self.page)
+        self.recipe.submit(self.frame)
+        return self.outcome()
+
+    def outcome(self) -> str:
+        """Look for the confirmation for up to 20 s; stop early when a challenge shows."""
+        deadline = time.monotonic() + OUTCOME_WAIT
+        while True:
+            result = self.recipe.outcome(self.page, self._before)
+            if result == "confirmed" or time.monotonic() > deadline or browser.detect_challenge(self.page):
+                break
+            self.page.wait_for_timeout(1000)
+        self.errors = [] if result == "confirmed" else self._form_errors()
+        return result
+
+    def _form_errors(self) -> list[str]:
+        errors = []
+        for frame in self.page.frames:
+            try:
+                errors += [e for e in browser.form_errors(frame) if e not in errors]
+            except PlaywrightError:
+                continue
+        return errors
+
+    def challenge(self) -> str:
+        return browser.detect_challenge(self.page)
+
+    def enter_code(self, code: str) -> None:
+        self.recipe.enter_code(self.page, code)
+
+    def close(self) -> None:
+        try:
+            self.page.close()
+        except PlaywrightError:
+            pass
+
+
+class PlaywrightDriver:
+    def __init__(self, shared: Browser):
+        self.browser = shared
+
+    def open(self, recipe_key: str, url: str, *, headed: bool) -> PlaywrightSession:
+        recipe = sites.pick_recipe(url, sites.load()["recorded"], forced=recipe_key)
+        page = self.browser.page(headed=headed)
+        try:
+            return PlaywrightSession(recipe, page, url)
+        except Exception:
+            page.close()
+            raise

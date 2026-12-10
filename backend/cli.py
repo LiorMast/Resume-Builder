@@ -11,6 +11,7 @@ import csv
 import datetime as dt
 import json
 import re
+import tempfile
 from pathlib import Path
 
 import click
@@ -161,6 +162,39 @@ def export_files(out: Path, *, echo=print) -> None:
     export_feed(out / "jobs", echo=echo)
 
 
+def apply_dry_run(job_id: int, *, echo=print) -> None:
+    """Fill the job's application form with its current resume without sending it; print what was filled."""
+    from backend import resumes
+    from backend.api.versions import _save
+    from backend.apply import worker
+
+    job = store.get_job(job_id)
+    if job is None:
+        raise click.ClickException(f"There is no job {job_id}.")
+    try:
+        version = _save(job, resumes.job_resume(job))
+        app = store.create_application(job_id, version["id"], mode="review", dry_run=True)
+    except resumes.NoProfile:
+        raise click.ClickException("There is no profile yet: import your files first (flask import-files).") from None
+    except store.ApplicationActive as e:
+        raise click.ClickException(f"Application {e.app_id} for this job is still in progress.") from None
+    store.update_application(app["id"], status="preparing")
+    worker.run_in_foreground(app["id"])
+    got = store.get_application(app["id"])
+    echo(f"Application {got['id']}: {got['status']} with the {got['recipe']} recipe at {got['apply_url']}")
+    for q, a in zip(got["questions"], got["answers"]):
+        flags = ", required" if q.get("required") else ""
+        echo(f"  {q['label']} [{q['kind']}{flags}] = {a['value']!r} ({a['source']}{', known' if a['known'] else ''})")
+    for line in (got["needs"], got["error"] and f"Error: {got['error']}"):
+        if line:
+            echo(line)
+    shots = [e for e in store.list_events(got["id"]) if e["has_shot"]]
+    if shots:
+        path = Path(tempfile.gettempdir()) / f"resume-builder-apply-{got['id']}.png"
+        path.write_bytes(store.event_shot(got["id"], shots[-1]["id"]))
+        echo(f"Screenshot: {path}")
+
+
 def register(app) -> None:
     @app.cli.command("import-files")
     @click.option("--replace", is_flag=True, help="Delete what the database holds first.")
@@ -179,6 +213,12 @@ def register(app) -> None:
     def export_cmd(out: str) -> None:
         """Write the database out in the old file formats (backup, or to commit keywords.json)."""
         export_files(Path(out), echo=click.echo)
+
+    @app.cli.command("apply-dry-run")
+    @click.argument("job_id", type=int)
+    def apply_dry_run_cmd(job_id: int) -> None:
+        """Fill a job's application form without sending it, and show what was filled."""
+        apply_dry_run(job_id, echo=click.echo)
 
     @app.cli.command("fetch-jobs")
     def fetch_jobs_cmd() -> None:

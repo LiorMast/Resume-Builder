@@ -5,7 +5,8 @@ import copy
 
 
 class FakeSession:
-    def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on=""):
+    def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on="",
+                 errors=()):
         """challenges: what each challenge() call returns, in order ("" once the list runs out)."""
         self._questions = questions
         self.submit_result = submit_result
@@ -18,6 +19,7 @@ class FakeSession:
         self.submitted = False
         self.closed = False
         self.codes = []
+        self.errors = list(errors)
 
     def _maybe_fail(self, step):
         if self.fail_on == step:
