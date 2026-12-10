@@ -414,3 +414,75 @@ def test_ashby_reads_each_field_entry(page):
     assert [(q["id"], q["label"], q["kind"], q["required"], q["options"], q["locator"]) for q in group] == [
         ("9ed8d3f8", "Security Clearance Status", "multi_choice", True, ["None", "Secret", "Top Secret"],
          '[data-field-path="9ed8d3f8"]')]
+
+
+def test_lever_reads_its_question_blocks(page):
+    from backend.apply.sites import lever
+    page.route("**/*", lambda route: route.abort())
+    page.set_content((FORM.parent / "lever.html").read_text())
+    recipe = lever.Lever()
+    questions = recipe.questions(page.main_frame, "https://jobs.lever.co/cloudinary/0d67911a/apply")
+    assert [(q["id"], q["label"][:40], q["kind"], q["required"]) for q in questions] == [
+        ("resume", "Resume/CV", "file", False),
+        ("name", "Full name", "text", True),
+        ("pronouns", "Pronouns", "multi_choice", False),
+        ("email", "Email", "text", True),
+        ("phone", "Phone", "text", False),
+        ("location", "Current location", "text", True),
+        ("org", "Current company", "text", False),
+        ("urls[LinkedIn]", "LinkedIn URL", "text", True),
+        ("urls[GitHub]", "GitHub URL", "text", False),
+        ("urls[Portfolio]", "Portfolio URL", "text", False),
+        ("urls[Twitter]", "Twitter URL", "text", False),
+        ("urls[Other]", "Other website", "text", False),
+        ("consent[marketing]", "Yes, Cloudinary can contact me about fut", "checkbox", False),
+    ]
+    assert questions[2]["options"][:3] == ["He/him", "She/her", "They/them"]
+    assert recipe.submit_button(page.main_frame).count() == 1
+
+
+def test_lever_picks_the_location_from_its_suggestions(page, monkeypatch):
+    from backend.apply.sites import lever
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content(
+        '<li class=application-question><div class=application-label>Current location</div>'
+        '<input id=location-input name=location><input type=hidden name=selectedLocation>'
+        '<div class=dropdown-results></div></li><script>'
+        'document.getElementById("location-input").addEventListener("input", (e) => {'
+        ' const box = document.querySelector(".dropdown-results");'
+        ' box.innerHTML = e.target.value.length < 3 ? "" : ["Netanya, ISR", "Netanya Beach, ISR"].map('
+        '  (t, i) => `<div class=dropdown-location id=location-${i}>${t}</div>`).join("");'
+        ' box.querySelectorAll(".dropdown-location").forEach((o) => o.onclick = () => {'
+        '  document.querySelector("[name=selectedLocation]").value = JSON.stringify({name: o.textContent});'
+        '  e.target.value = o.textContent; box.innerHTML = ""; }); });</script>')
+    recipe = lever.Lever()
+    question = recipe.questions(page.main_frame, "")[0]
+    recipe.fill(page.main_frame, [question], [{"qid": question["id"], "value": "Netanya", "source": "profile"}], {})
+    assert page.input_value("[name=selectedLocation]") == '{"name":"Netanya, ISR"}'
+
+
+def test_lever_thanks_page_is_a_confirmation(page):
+    from backend.apply.sites import lever
+    page.route("https://jobs.lever.co/**", lambda route: route.fulfill(content_type="text/html", body="<p>Done</p>"))
+    page.goto("https://jobs.lever.co/cloudinary/0d67911a/thanks")
+    assert lever.Lever().outcome(page) == "confirmed"
+
+
+def test_lever_fills_after_it_has_read_the_resume(page, monkeypatch, tmp_path):
+    from backend.apply.sites import lever
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    resume = tmp_path / "Dana_Levi_CV.pdf"
+    resume.write_bytes(b"%PDF")
+    page.set_content(  # like Lever: reading the uploaded resume fills the company a moment later
+        '<li class=application-question><div class=application-label>Resume/CV</div><input type=file id=resume '
+        'name=resume><span class=resume-upload-success hidden>Success!</span></li>'
+        '<li class=application-question><div class=application-label>Current company</div><input name=org></li>'
+        '<script>resume.onchange = () => setTimeout(() => { document.querySelector("[name=org]").value = "Parsed Co";'
+        ' document.querySelector(".resume-upload-success").hidden = false; }, 300);</script>')
+    recipe = lever.Lever()
+    questions = recipe.questions(page.main_frame, "")
+    recipe.fill(page.main_frame, questions, [{"qid": "resume", "value": "{{resume}}", "source": "file"},
+                                             {"qid": "org", "value": "Acme", "source": "bank"}],
+                {"{{resume}}": resume})
+    page.wait_for_timeout(500)  # past the page's own fill
+    assert page.input_value("[name=org]") == "Acme"

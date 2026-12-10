@@ -110,3 +110,15 @@ def test_ashby_matches_and_goes_to_the_application_tab():
 def test_ashby_confirmation_text():
     from backend.apply.sites.generic import confirmed
     assert confirmed("Your application was successfully submitted. We'll contact you if there are next steps.")
+
+
+def test_lever_matches_and_goes_to_the_apply_form():
+    from backend.apply.sites import lever
+    recipe = lever.Lever()
+    posting = "https://jobs.lever.co/cloudinary/0d67911a-0182-4806-808f-6e4444cfee7f"
+    assert recipe.matches(posting) and recipe.matches("https://jobs.eu.lever.co/acme/1a2b")
+    assert not recipe.matches("https://www.lever.co/careers")
+    assert recipe.form_url(posting) == posting + "/apply"
+    assert recipe.form_url(posting + "/apply") == posting + "/apply"
+    assert recipe.form_url(posting + "?lever-source=x") == posting + "/apply?lever-source=x"
+    assert pick_recipe(posting + "/apply", []).key == "lever"

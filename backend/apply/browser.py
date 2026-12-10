@@ -238,6 +238,48 @@ def read_form(frame: Frame) -> list[dict]:
     return frame.evaluate(FORM_READER_JS)
 
 
+_BLOCKS_JS = "(sel) => {" + _JS_HELPERS + r"""
+return [...document.querySelectorAll(sel.block)].filter((b) => b.checkVisibility()).map((b) => {
+  const title = sel.title ? b.querySelector(sel.title) : null;
+  const group = sel.buttons ? b.querySelector(sel.buttons) : null;
+  return {key: sel.key ? b.getAttribute(sel.key) || "" : "",
+          label: title ? textOf(title).replace(/^[*✱\s]+|[*✱\s]+$/g, "") : "",
+          required: !!title && (title.matches(sel.required) || !!title.querySelector(sel.required)),
+          buttons: group ? [...group.querySelectorAll("button")].filter(visible).map((x) => clean(x.innerText)) : [],
+          ids: [...new Set([...b.querySelectorAll("[data-rb-q]")].map((c) => c.getAttribute("data-rb-q")))]};
+}); }"""
+
+
+def read_blocks(frame: Frame, *, block: str, title: str, required: str, key: str = "", buttons: str = "") -> list[dict]:
+    """The questions as the page groups them: each block (one question: its title and its controls) gives one question
+    titled by the block; a block's group of buttons (Yes / No) or of checkboxes is one question with those options;
+    controls outside every block (autofill helpers and the like) are left out. `key` names a block attribute holding
+    the field's name, a stable id; `required` matches the title, or a mark inside it, of a required question."""
+    found = {q["id"]: q for q in read_form(frame)}  # also tags each control with data-rb-q
+    out = []
+    sel = {"block": block, "title": title, "required": required, "key": key, "buttons": buttons}
+    for b in frame.evaluate(_BLOCKS_JS, sel):
+        inside = [found[i] for i in b["ids"] if i in found]
+        if not inside and not b["buttons"]:
+            continue
+        where = f'[{key}="{b["key"]}"]' if b["key"] else f'{block}:has({inside[0]["locator"]})'
+        qid = b["key"] or inside[0]["id"]
+        base = {"id": qid, "label": b["label"], "required": b["required"], "name": qid, "accept": ""}
+        if b["buttons"]:
+            yes_no = sorted(normalize(x) for x in b["buttons"]) == ["no", "yes"]
+            out.append({**base, "kind": "yes_no" if yes_no else "choice", "options": b["buttons"],
+                        "locator": f"{where} {buttons}"})
+        elif len(inside) > 1 and all(q["kind"] == "checkbox" for q in inside):  # tick the ones that apply
+            out.append({**base, "kind": "multi_choice", "options": [q["label"] for q in inside], "locator": where})
+        elif len(inside) == 1:
+            q = inside[0]
+            out.append({**q, "id": qid, "name": b["key"] or q["name"], "label": b["label"] or q["label"],
+                        "required": b["required"] or q["required"]})
+        else:
+            out += inside
+    return out
+
+
 def best_frame(page: Page) -> Frame:
     """The frame holding the form: the one with the most questions, the main document on ties."""
     best, most = page.main_frame, -1
@@ -297,7 +339,7 @@ def _visible_options(frame: Frame) -> list[str]:
     return frame.evaluate(_OPTIONS_JS)
 
 
-def _starting_with(value: str, options: list[str]) -> str | None:
+def starting_with(value: str, options: list[str]) -> str | None:
     """For a search box: the first option that starts with what was typed ("Israel" → "Israel +972")."""
     typed = normalize(value)
     return next((o for o in options if normalize(o) == typed or normalize(o).startswith(typed + " ")), None)
@@ -313,7 +355,7 @@ def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, lab
         control.press_sequentially(value, delay=random.uniform(20, 60))
         frame.page.wait_for_timeout(500)
         options = _visible_options(frame)
-        choice = match_option(value, options) or (_starting_with(value, options) if loose else None)
+        choice = match_option(value, options) or (starting_with(value, options) if loose else None)
     if choice is None:
         control.press("Escape")
         raise FillError(f"No option “{value}” for “{label}”")
