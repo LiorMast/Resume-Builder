@@ -26,8 +26,11 @@ export function entryTitle(e: Obj, fallback: string): string {
   return fallback
 }
 
-const TITLES: Record<string, string> = { basics: 'Basics', skillInventory: 'Skills', softSkills: 'Soft skills', targetTracks: 'Target tracks', meta: 'Meta' }
+const TITLES: Record<string, string> = { basics: 'About you', skillInventory: 'Skills', softSkills: 'Soft skills', targetTracks: 'Target tracks', meta: 'Notes & decisions' }
 export const sectionTitle = (k: string) => TITLES[k] ?? k.replace(/(?<!^)(?=[A-Z])/g, ' ').replace(/^./, (c) => c.toUpperCase())
+
+/** Whether a validation problem is about the entry with this id (or one of its facts). */
+export const mentionsEntry = (problem: string, id: string) => problem.includes(`'${id}'`) || problem.includes(`'${id}.`) || problem.includes(`in ${id}`)
 
 /** Which top-level sections a validation problem is about (by section name or an entry id in it). */
 export function problemSections(problems: string[], profile: Obj): Set<string> {
@@ -36,7 +39,7 @@ export function problemSections(problems: string[], profile: Obj): Set<string> {
     const ids = Array.isArray(profile[key]) ? (profile[key] as Json[]).filter(isObj).map((e) => e.id).filter((x): x is string => typeof x === 'string' && !!x) : []
     if (problems.some((p) => p.includes(`'${key}`) || p.includes(`${key}[`) || p.includes(`${key}.`) || p.includes(` ${key} `)
       || (key === 'skillInventory' && p.startsWith('Skill '))
-      || ids.some((id) => p.includes(`'${id}'`) || p.includes(`'${id}.`) || p.includes(`in ${id}`)))) out.add(key)
+      || ids.some((id) => mentionsEntry(p, id)))) out.add(key)
   }
   return out
 }

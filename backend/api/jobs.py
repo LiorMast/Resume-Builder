@@ -8,13 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import jsonify, request
 
 from backend import resumes, store
-from backend.api import ApiError, body, bp, found, text_field
+from backend.api import ApiError, body, bp, found, llm_call, text_field
 from backend.postings import PostingError, normalize_url
 from tools.generate import (BULLET_SECTIONS, ENTITY_KINDS, SUMMARY_SECTIONS, alternatives, bullet_text, by_source,
                             find_entity, resume_slots, slot_id)
 from tools.keywords import tag_keywords
 from tools.library import add_part, new_part, replace_part
-from tools.llm import SHORTEN_INSTRUCTION, LLMUnavailable, make_client, rewrite_part, write_summary
+from tools.llm import SHORTEN_INSTRUCTION, rewrite_part, write_summary
 from tools.matching import coverage_gaps, rank_parts
 from tools.repository import suggest
 
@@ -97,16 +97,6 @@ def _edit_record(job: dict, slot: str, item: dict, label: str, text: str, source
     """A job's edit of one slot; `orig` remembers what was generated there before the first edit."""
     return {"label": label, "text": text, "source": source, "status": status,
             "orig": job["edits"].get(slot, {}).get("orig") or item["source"]}
-
-
-def _llm(provider: str, call):
-    """Run `call(client)` with the chosen (or default) AI provider; failures become messages for the user."""
-    try:
-        return call(make_client(provider or store.get_doc("llm_provider", "gemini")))
-    except LLMUnavailable as e:
-        raise ApiError(400, f"The AI provider is not set up: {e}") from None
-    except Exception as e:  # network, quota, malformed reply
-        raise ApiError(502, f"The AI call failed: {e}") from None
 
 
 # ---------------------------------------------------------------- the jobs list and one job
@@ -365,7 +355,7 @@ def rewrite(job_id: int, slot: str):
     d = store.data()
     instruction = " ".join(x for x in (SHORTEN_INSTRUCTION if data.get("shorten") else "",
                                        text_field(data, "instruction")) if x)
-    variants, _usage = _llm(text_field(data, "provider"), lambda client: rewrite_part(
+    variants, _usage = llm_call(text_field(data, "provider"), lambda client: rewrite_part(
         client, d.profile, kind="summary" if is_summary else "bullet", entity_id=s["entity"], text=text,
         wanted=resume["wanted"], instruction=instruction, cache=store.PgCache()))
     wanted = set(resume["wanted"])
@@ -403,7 +393,7 @@ def shorten(job_id: int):
             raise errors[0]
         return done, len(errors)
 
-    done, failed = _llm(text_field(body(), "provider"), run)
+    done, failed = llm_call(text_field(body(), "provider"), run)
     kws = lambda text: sorted(wanted & set(tag_keywords(text, d.keywords)))  # noqa: E731
     items = [{"slot": s["slot"], "heading": s["heading"], "entry": s["entry"], "before": bullet_text(s["item"]),
               "after": after, "matched_before": kws(bullet_text(s["item"])), "matched_after": kws(after)}
@@ -415,7 +405,7 @@ def shorten(job_id: int):
 def write_new_summary(job_id: int):
     """A fresh summary from verified facts and the posting's keyword names (the posting itself is not sent)."""
     resume = job_resume(get_job(job_id))
-    text, _usage = _llm(text_field(body(), "provider"), lambda client: write_summary(client, store.data().profile, resume["wanted"],
+    text, _usage = llm_call(text_field(body(), "provider"), lambda client: write_summary(client, store.data().profile, resume["wanted"],
                                                      store.PgCache()))
     return jsonify({"label": "", "text": text, "source": "llm", "status": "llm"})
 

@@ -183,3 +183,64 @@ def test_rewrite_part_sends_entity_facts_only_and_caches(tmp_path):
     again = rewrite_part(client, profile, kind="bullet", entity_id="dell", text="Docs: documented things",
                          wanted=["Documentation"], instruction="shorter", cache=cache)
     assert again == (got, {}) and len(client.calls) == 1
+
+
+def _draft_profile():
+    from tests.profile_fixture import mini_profile
+    p = mini_profile()
+    p["basics"] = {"name": "Dana Levi", "email": "dana@example.com", "phone": "054-123-4567", "summary": "Private.",
+                   "profiles": [{"network": "LinkedIn", "username": "danalevi", "url": "https://linkedin.com/in/danalevi"}],
+                   "he": {"name": "דנה לוי"}}
+    p["meta"] = {"rejectedClaims": [{"entity": "dell", "text": "Led a team of 10 engineers.", "date": "2026-01-01"}]}
+    return p
+
+
+def _entry(section, title, organization="", **kw):
+    return {"section": section, "title": title, "organization": organization, "field": "", "startDate": "2024",
+            "endDate": "Present", "hebrewName": "", "hebrewTitle": "", "facts": [], **kw}
+
+
+DRAFT_REPLY = {
+    "facts": [{"entity": "dell", "text": "Wrote the onboarding guide."},
+              {"entity": "dell", "text": "documented  known issues."},       # already in the profile
+              {"entity": "dell", "text": "Led a team of 10 engineers."},     # a rejected claim
+              {"entity": "nope", "text": "Something about an unknown entry."}],
+    "entries": [_entry("work", "QA Engineer", "Acme", hebrewName="אקמי", facts=["Built a Playwright suite.", " "]),
+                _entry("education", "B.Sc.", "Open University", field="Computer Science"),
+                _entry("work", "", "No Title Inc"),                          # no title: dropped
+                _entry("hobbies", "Chess")],                                  # unknown section: dropped
+    "skills": [{"name": "Playwright", "category": "Testing"}, {"name": "linux", "category": "Systems"},
+               {"name": "Playwright", "category": "QA"}],
+}
+
+
+def test_draft_profile_additions_keeps_only_new_supported_items(tmp_path):
+    from tools.llm import draft_profile_additions
+    client = FakeClient([DRAFT_REPLY])
+    got, usage = draft_profile_additions(client, _draft_profile(), "Some resume text", cache=JsonlCache(tmp_path / "c"))
+    assert got["facts"] == [{"entity": "dell", "text": "Wrote the onboarding guide."}]
+    assert got["entries"] == [
+        {"section": "work", "fields": {"position": "QA Engineer", "name": "Acme", "startDate": "2024",
+                                       "endDate": "Present", "he": {"name": "אקמי"}},
+         "facts": ["Built a Playwright suite."]},
+        {"section": "education", "fields": {"studyType": "B.Sc.", "institution": "Open University",
+                                            "area": "Computer Science", "startDate": "2024", "endDate": "Present"},
+         "facts": []}]
+    assert got["skills"] == [{"name": "Playwright", "category": "Testing"}]
+    assert usage
+
+
+def test_draft_profile_additions_sends_no_contact_details_and_caches(tmp_path):
+    from tools.llm import draft_profile_additions
+    client = FakeClient([DRAFT_REPLY])
+    cache = JsonlCache(tmp_path / "c")
+    text = ("DANA LEVI | dana@example.com | 054 123 4567 | linkedin.com/in/danalevi | דנה לוי\n"
+            "QA Engineer at Acme since 2024.")
+    draft_profile_additions(client, _draft_profile(), text, cache=cache)
+    sent = client.calls[0]["system"] + client.calls[0]["messages"][0]["content"]
+    for private in ("Dana Levi", "DANA LEVI", "dana@example.com", "054 123 4567", "danalevi", "דנה לוי", "Private."):
+        assert private not in sent
+    assert "QA Engineer at Acme since 2024." in sent
+    assert "Documented known issues." in sent and "Led a team of 10 engineers." in sent  # outline and rejected claims
+    again, usage = draft_profile_additions(client, _draft_profile(), text, cache=cache)
+    assert usage == {} and again["skills"] == [{"name": "Playwright", "category": "Testing"}]

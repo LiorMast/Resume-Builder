@@ -219,10 +219,10 @@ def test_versions_sent_downloads_similar_and_base(client):
 
 
 def test_ai_rewrite_and_summary(client, monkeypatch):
-    from backend.api import jobs as jobs_api
+    import backend.api as api
     fake = FakeClient([{"variants": ["Automated Linux patching with Python.", "Patched Linux with Python."]},
                        {"summary": "Engineer who automates."}])
-    monkeypatch.setattr(jobs_api, "make_client", lambda provider: fake)
+    monkeypatch.setattr(api, "make_client", lambda provider: fake)
     jid = _job(client)["job"]["id"]
     first = _bullets(client.get(f"/api/jobs/{jid}").json)[0]
     r = client.post(f"/api/jobs/{jid}/slots/{first['slot']}/rewrite", json={"text": first["text"], "provider": "groq"})
@@ -231,8 +231,8 @@ def test_ai_rewrite_and_summary(client, monkeypatch):
     assert client.post(f"/api/jobs/{jid}/summary/write", json={}).json["text"] == "Engineer who automates."
     assert POSTING not in json.dumps(fake.calls)  # the posting itself is never sent
 
-    monkeypatch.setattr(jobs_api, "make_client", lambda provider: (_ for _ in ()).throw(
-        jobs_api.LLMUnavailable("set GEMINI_API_KEY")))
+    monkeypatch.setattr(api, "make_client", lambda provider: (_ for _ in ()).throw(
+        api.LLMUnavailable("set GEMINI_API_KEY")))
     r = client.post(f"/api/jobs/{jid}/summary/write", json={})
     assert r.status_code == 400 and "GEMINI_API_KEY" in r.json["error"]
 
@@ -260,8 +260,25 @@ def test_profile_save_conflict_validation_and_restore(client):
 
     versions = client.get("/api/profile/versions").json
     assert [v["id"] for v in versions] == [saved.json["version_id"], got["version_id"]]
+    again = client.put("/api/profile", json={"data": data, "base_version_id": saved.json["version_id"]}).json
+    versions = client.get("/api/profile/versions").json  # quick saves share one version
+    assert [v["id"] for v in versions] == [again["version_id"], got["version_id"]]
     restored = client.post(f"/api/profile/versions/{got['version_id']}/restore").json
     assert restored["data"]["basics"]["label"] == "Support Engineer"
+
+
+def test_profile_draft_from_text(client, monkeypatch):
+    import backend.api as api
+    fake = FakeClient([{"facts": [{"entity": "dell", "text": "Wrote the onboarding guide."},
+                                  {"entity": "dell", "text": "Documented known issues."}],
+                        "entries": [], "skills": [{"name": "Linux", "category": "Systems"}]}])
+    monkeypatch.setattr(api, "make_client", lambda provider: fake)
+    r = client.post("/api/profile/draft", json={"text": "Test Person. Wrote the onboarding guide at Dell."})
+    assert r.status_code == 200, r.json
+    assert r.json == {"facts": [{"entity": "dell", "text": "Wrote the onboarding guide."}], "entries": [], "skills": []}
+    assert "Test Person" not in json.dumps(fake.calls)
+    assert client.post("/api/profile/draft", json={"text": " "}).status_code == 400
+    assert client.post("/api/profile/draft", json={"text": "x" * 20001}).status_code == 400
 
 
 def test_settings_documents_meta_and_rebuild(client, monkeypatch):
@@ -356,10 +373,10 @@ def test_page_goal_option(client):
 
 
 def test_shorten_everything_then_apply_the_chosen(client, monkeypatch):
-    from backend.api import jobs as jobs_api
+    import backend.api as api
     short = {"variants": ["Patched Linux."]}
     fake = FakeClient([short] * 20)
-    monkeypatch.setattr(jobs_api, "make_client", lambda provider: fake)
+    monkeypatch.setattr(api, "make_client", lambda provider: fake)
     view = _job(client)
     jid = view["job"]["id"]
     r = client.post(f"/api/jobs/{jid}/shorten", json={})

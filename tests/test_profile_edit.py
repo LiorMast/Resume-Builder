@@ -41,3 +41,25 @@ def test_prepare_stamps_and_refuses_invalid():
     p["basics"]["name"] = ""
     with pytest.raises(ValueError, match="basics.name"):
         prepare_profile(p)
+
+
+@pytest.mark.parametrize("break_it, message", [
+    (lambda p: p["work"][0].update(position=" "), "'dell' needs a Title (position)"),
+    (lambda p: p["work"][0].pop("name"), "'dell' needs a Company (name)"),
+    (lambda p: p["work"][0].pop("endDate"), "'dell' is missing the field 'endDate'"),
+    (lambda p: p["projects"].append({"id": "app", "name": "App", "facts": []}), "'app' is missing the field 'type'"),
+    (lambda p: p["certificates"].append({"id": "aws", "name": "", "issuer": "", "date": "", "type": "", "note": "",
+                                         "facts": []}), "'aws' needs a Name (name)"),
+    (lambda p: p["languages"].append({"language": "English"}), "languages[1] needs a Fluency (fluency)"),
+])
+def test_validate_reports_fields_the_generator_reads(break_it, message):
+    p = full_profile()
+    break_it(p)
+    errs = validate_profile(p)
+    assert any(message in e for e in errs), errs
+
+
+def test_validate_accepts_empty_optional_fields():
+    p = full_profile()
+    p["certificates"].append({"id": "aws", "name": "AWS", "issuer": "", "date": "", "type": "", "note": "", "facts": []})
+    assert validate_profile(p) == []

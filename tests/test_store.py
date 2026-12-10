@@ -46,6 +46,36 @@ def test_profile_versions_are_pruned(store, monkeypatch):
     assert len(store.profile_versions_list()) == 3 and store.get_profile()[0] == version
 
 
+def _age(store, version_id, minutes):
+    from sqlalchemy import update
+
+    from backend.db import profile_versions
+    with store.engine().begin() as c:
+        c.execute(update(profile_versions).where(profile_versions.c.id == version_id)
+                  .values(saved_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=minutes)))
+
+
+def test_quick_saves_keep_a_checkpoint_every_ten_minutes(store):
+    ten = dt.timedelta(minutes=10)
+    before = store.save_profile(full_profile(), None)
+    _age(store, before, 60)
+    first = store.save_profile(full_profile(), before, merge_within=ten)
+    second = store.save_profile(full_profile(), first, merge_within=ten)
+    third = store.save_profile(full_profile(), second, merge_within=ten)
+    assert [v["id"] for v in store.profile_versions_list()] == [third, first, before]
+    _age(store, first, 11)
+    fourth = store.save_profile(full_profile(), third, merge_within=ten)
+    fifth = store.save_profile(full_profile(), fourth, merge_within=ten)
+    assert [v["id"] for v in store.profile_versions_list()] == [fifth, third, first, before]
+
+
+def test_saves_without_merge_window_keep_every_version(store):
+    first = store.save_profile(full_profile(), None)
+    second = store.save_profile(full_profile(), first)
+    third = store.save_profile(full_profile(), second)
+    assert [v["id"] for v in store.profile_versions_list()] == [third, second, first]
+
+
 def test_documents_and_revision(store):
     assert store.get_doc("generate_defaults", {"x": 1}) == {"x": 1}
     rev = store.revision()

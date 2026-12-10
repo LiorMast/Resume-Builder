@@ -109,13 +109,22 @@ def get_profile() -> tuple[int | None, dict | None]:
 
 
 def save_profile(profile: dict, base_version_id: int | None = None, *, check_base: bool = True,
-                 today: dt.date | None = None) -> int:
-    """Validate (ValueError), stamp and store a new version; returns its id. Keeps the newest versions only."""
+                 today: dt.date | None = None, merge_within: dt.timedelta | None = None) -> int:
+    """Validate (ValueError), stamp and store a new version; returns its id. Keeps the newest versions only.
+
+    With `merge_within`, quick saves share history: the base version is dropped when both it and the version before
+    it were saved within that time, so a run of saves keeps one checkpoint per window, plus the newest."""
     prepare_profile(profile, today)
     with engine().begin() as c:
         current = c.execute(select(func.max(profile_versions.c.id))).scalar()
         if check_base and current != base_version_id:
             raise StaleProfile(f"profile version {current} is newer than {base_version_id}")
+        if merge_within is not None and base_version_id is not None:
+            recent = profile_versions.c.saved_at > func.now() - merge_within
+            last_two = c.execute(select(profile_versions.c.id, recent).where(profile_versions.c.id <= base_version_id)
+                                 .order_by(profile_versions.c.id.desc()).limit(2)).all()
+            if len(last_two) == 2 and last_two[0][0] == base_version_id and all(r[1] for r in last_two):
+                c.execute(delete(profile_versions).where(profile_versions.c.id == base_version_id))
         new_id = c.execute(insert(profile_versions).values(data=profile).returning(profile_versions.c.id)).scalar()
         keep = select(profile_versions.c.id).order_by(profile_versions.c.id.desc()).limit(KEEP_PROFILE_VERSIONS)
         c.execute(delete(profile_versions).where(profile_versions.c.id.not_in(keep)))

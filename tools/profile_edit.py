@@ -10,6 +10,37 @@ ENTITY_SECTIONS = ("work", "military", "education", "certificates", "projects")
 FACT_STATUSES = ("verified", "unconfirmed")
 SKILL_TIERS = ("evidenced", "listed", "rare", "rejected")
 
+# Fields the generator and the LLM fact sheets read with [] (tools/generate.py, tools/llm.py factsheet and
+# verified_facts_sheet). REQUIRED ones are printed as an entry's headline, so they can't be empty; KEYS must exist.
+REQUIRED_FIELDS = {
+    "work": {"position": "Title", "name": "Company"},
+    "military": {"unit": "Unit", "position": "Role"},
+    "education": {"institution": "Institution", "studyType": "Degree", "area": "Field of study"},
+    "certificates": {"name": "Name"},
+    "projects": {"name": "Name"},
+    "languages": {"language": "Language", "fluency": "Fluency"},
+}
+REQUIRED_KEYS = {
+    "work": ("startDate", "endDate"),
+    "military": ("startDate", "endDate"),
+    "education": ("specialization", "score", "honors", "coursesDetailed", "startDate", "endDate"),
+    "certificates": ("issuer", "date", "type", "note"),
+    "projects": ("type",),
+}
+
+
+def _field_problems(profile: dict) -> list[str]:
+    errs = []
+    for sec, required in REQUIRED_FIELDS.items():
+        entries = profile.get(sec)
+        for i, e in enumerate(entries if isinstance(entries, list) else []):
+            if not isinstance(e, dict):
+                continue
+            where = f"'{e['id']}'" if str(e.get("id", "")).strip() else f"{sec}[{i}]"
+            errs += [f"{where} needs a {label} ({k})." for k, label in required.items() if not str(e.get(k, "")).strip()]
+            errs += [f"{where} is missing the field '{k}'." for k in REQUIRED_KEYS.get(sec, ()) if k not in e]
+    return errs
+
 
 def validate_profile(profile) -> list[str]:
     """Problems that would break the generator or the build. An empty list means the profile can be saved."""
@@ -62,7 +93,7 @@ def validate_profile(profile) -> list[str]:
         names.add(name)
         if s.get("tier") not in SKILL_TIERS:
             errs.append(f"Skill '{name}' tier must be one of {', '.join(SKILL_TIERS)}.")
-    return errs
+    return errs + _field_problems(profile)
 
 
 def dump_profile(profile: dict) -> str:

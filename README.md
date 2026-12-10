@@ -116,8 +116,15 @@ backs. Use those as a list of what to learn or add to the profile.
   postings are saved, so after a change to the keyword dictionary the scores catch up at the next fetch.
 - **Resumes**: every saved version with the job and posting link it was made for.
 - **Parts / Keywords**: the library, filterable, with fact-check statuses and keyword evidence.
-- **Profile**: the facts every resume is built from, as forms (facts with a verified/unconfirmed switch, skills as a
-  table) or raw JSON; each save is kept in the history and can be restored.
+- **Profile**: the facts every resume is built from. Every job, service, degree, certificate and project is listed
+  with its title, place, years and how many of its facts are still unconfirmed; pick one to read and edit its facts
+  (click a fact's mark to switch it between verified and unconfirmed), details and, under More details, its Hebrew
+  names and rarely used fields. `+` adds an entry with a short form (ids are made for you); the box under the facts
+  adds one per line; the skills search adds a skill it doesn't find. **Add from text** takes a pasted resume,
+  LinkedIn section or notes and has the AI suggest new facts, entries and skills to tick through (your name, email,
+  phone and profile links are removed first, claims you rejected are skipped, and suggested facts start unconfirmed).
+  Changes save on their own, deletions can be undone, and the history keeps a version at least every ten minutes of
+  editing; any of them can be restored. The whole profile can also be edited as JSON.
 - **Settings**: resume defaults, the AI provider, rebuild, and the keyword dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)

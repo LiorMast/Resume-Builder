@@ -618,6 +618,152 @@ def entity_facts_sheet(profile: dict, entity_id: str) -> str:
 SHORTEN_INSTRUCTION = ("Make it clearly shorter: about a third fewer words. Keep its facts and the target keywords "
                        "it already has.")
 
+# ------------------------------------------------------------------ drafting profile additions from pasted text
+
+DRAFT_SECTIONS = ("work", "military", "education", "certificates", "projects")
+_DRAFT_HEADLINE = {"work": ("position", "name"), "military": ("position", "unit"),
+                   "education": ("studyType", "area", "institution"), "certificates": ("name", "issuer"),
+                   "projects": ("name",)}
+# The reply's generic fields, and its Hebrew names, as each section's own keys.
+_DRAFT_FIELDS = {"work": {"title": "position", "organization": "name"},
+                 "military": {"title": "position", "organization": "unit"},
+                 "education": {"title": "studyType", "organization": "institution", "field": "area"},
+                 "certificates": {"title": "name", "organization": "issuer"},
+                 "projects": {"title": "name"}}
+_DRAFT_HE = {"work": {"hebrewName": "name", "hebrewTitle": "position"},
+             "military": {"hebrewName": "unit", "hebrewTitle": "position"},
+             "education": {"hebrewName": "institution"}, "projects": {"hebrewName": "name"}}
+
+_DRAFT_SYSTEM = """You turn text about a candidate (a resume, a LinkedIn section, a transcript, notes) into proposed
+additions to their profile.
+- Propose only what the TEXT states. Each fact is one self-contained claim in one sentence. Never add metrics, tools,
+  seniority, team sizes or results the text does not state.
+- Write facts in English (translate Hebrew text), past tense for past roles.
+- A fact about a job, military service, degree, certificate or project already in the PROFILE goes under that entry's
+  id (match by its name or the names it is also written as). Otherwise propose a new entry: its section, title (job
+  title, role, degree, certificate or project name), organization (company, unit, institution or issuer), field (field
+  of study, for a degree), years as written ("2024"; "Present" for an ongoing one; "" when not stated), its Hebrew name
+  and title when the text gives them, and its facts.
+- Skip anything the PROFILE already says and anything matching a REJECTED CLAIM.
+- Skills: tools, programming languages, technologies and methods the text names that the profile does not list; give
+  each the closest existing category, or a short new one."""
+
+_STR = {"type": "string"}
+_DRAFT_ENTRY_KEYS = ("section", "title", "organization", "field", "startDate", "endDate", "hebrewName", "hebrewTitle")
+_DRAFT_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["facts", "entries", "skills"],
+    "properties": {
+        "facts": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                             "required": ["entity", "text"],
+                                             "properties": {"entity": _STR, "text": _STR}}},
+        "entries": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False, "required": [*_DRAFT_ENTRY_KEYS, "facts"],
+            "properties": {**{k: _STR for k in _DRAFT_ENTRY_KEYS},
+                           "section": {"type": "string", "enum": list(DRAFT_SECTIONS)},
+                           "facts": {"type": "array", "items": _STR}}}},
+        "skills": {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                                              "required": ["name", "category"],
+                                              "properties": {"name": _STR, "category": _STR}}},
+    },
+}
+
+
+def strip_contacts(profile: dict, text: str) -> str:
+    """`text` without the profile's own name, email, phone and profile links (any letter case or spacing)."""
+    basics = profile.get("basics") or {}
+    values = [basics.get("name"), basics.get("email"), (basics.get("he") or {}).get("name")]
+    for p in basics.get("profiles") or []:
+        values += [p.get("username"), re.sub(r"^https?://(www\.)?", "", str(p.get("url") or ""))]
+    patterns = [re.escape(v.strip()).replace(r"\ ", r"\s+") for v in values if isinstance(v, str) and v.strip()]
+    digits = re.sub(r"\D", "", str(basics.get("phone") or ""))
+    if len(digits) >= 7:
+        patterns.append(r"[\s\-.()]*".join(digits))
+    for pattern in sorted(patterns, key=len, reverse=True):
+        text = re.sub(pattern, "", text, flags=re.IGNORECASE)
+    return text
+
+
+def _draft_outline(profile: dict) -> str:
+    """Every entry (id, headline, years, other names, facts) and skill, for matching and skipping what exists."""
+    lines = []
+    for sec in DRAFT_SECTIONS:
+        for e in profile.get(sec, []):
+            head = " — ".join(str(e[k]) for k in _DRAFT_HEADLINE[sec] if e.get(k))
+            years = "–".join(str(e[k]) for k in ("startDate", "endDate", "date") if e.get(k))
+            also = [*e.get("aliases", []), *e.get("positionVariants", [])]
+            lines.append(f"[{sec} id={e.get('id')}] {head}" + (f" ({years})" if years else "")
+                         + (f"; also written: {', '.join(also)}" if also else ""))
+            lines.extend(f"  - {f.get('text', '')}" for f in e.get("facts", []) if isinstance(f, dict))
+    by_category: dict[str, list[str]] = {}
+    for s in profile.get("skillInventory", []):
+        by_category.setdefault(str(s.get("category", "")), []).append(str(s.get("name", "")))
+    lines += [f"[skills] {cat}: {', '.join(names)}" for cat, names in by_category.items()]
+    return "\n".join(lines)
+
+
+def _same(text) -> str:
+    return " ".join(str(text).split()).casefold()
+
+
+def _clean_draft(profile: dict, reply: dict) -> dict:
+    """The reply without what the profile already has, rejected claims, unknown entries and incomplete new ones."""
+    from tools.profile_edit import REQUIRED_FIELDS
+    ids = {e.get("id") for sec in DRAFT_SECTIONS for e in profile.get(sec, [])}
+    taken = {_same(f.get("text", "")) for sec in DRAFT_SECTIONS for e in profile.get(sec, [])
+             for f in e.get("facts", []) if isinstance(f, dict)}
+    taken |= {_same(c.get("text", "")) for c in (profile.get("meta") or {}).get("rejectedClaims", [])}
+
+    def new_fact(text) -> bool:
+        key = _same(text)
+        if not key or key in taken:
+            return False
+        taken.add(key)
+        return True
+
+    facts = [{"entity": f["entity"], "text": f["text"].strip()} for f in reply.get("facts", [])
+             if f.get("entity") in ids and new_fact(f.get("text", ""))]
+    entries = []
+    for e in reply.get("entries", []):
+        sec = e.get("section")
+        if sec not in _DRAFT_FIELDS:
+            continue
+        fields = {key: str(e.get(generic, "")).strip() for generic, key in _DRAFT_FIELDS[sec].items()}
+        dates = {"date": str(e.get("endDate") or e.get("startDate") or "").strip()} if sec == "certificates" else \
+            {k: str(e.get(k, "")).strip() for k in ("startDate", "endDate")}
+        he = {key: str(e.get(generic, "")).strip() for generic, key in _DRAFT_HE.get(sec, {}).items()
+              if str(e.get(generic, "")).strip()}
+        if any(not fields.get(k) for k in REQUIRED_FIELDS[sec]):
+            continue
+        entries.append({"section": sec, "fields": {**fields, **dates, **({"he": he} if he else {})},
+                        "facts": [t.strip() for t in e.get("facts", []) if new_fact(t)]})
+    have = {_same(s.get("name", "")) for s in profile.get("skillInventory", [])}
+    skills = []
+    for s in reply.get("skills", []):
+        name = str(s.get("name", "")).strip()
+        if name and _same(name) not in have:
+            have.add(_same(name))
+            skills.append({"name": name, "category": str(s.get("category", "")).strip() or "Other"})
+    return {"facts": facts, "entries": entries, "skills": skills}
+
+
+def draft_profile_additions(client, profile: dict, text: str, cache=None) -> tuple[dict, dict]:
+    """Proposed facts, entries and skills found in pasted `text`. Returns (draft, usage); usage is {} on a cache hit.
+
+    Sends the text without the profile's contact details, an outline of the entries, their facts and skills, and the
+    rejected claims. Never the rest of `basics`."""
+    outline = _draft_outline(profile)
+    rejected = "\n".join(f"- {c.get('text', '')}" for c in (profile.get("meta") or {}).get("rejectedClaims", []))
+    user = (f"PROFILE:\n{outline}\n\nREJECTED CLAIMS:\n{rejected or '(none)'}\n\n"
+            f"TEXT:\n{strip_contacts(profile, text).strip()}")
+    key = cache_key("draft_profile_additions", client_model(client), PROMPT_VERSION, user)
+    record = cache.get(key) if cache is not None else None
+    if record is not None:
+        return _clean_draft(profile, record["reply"]), {}
+    reply, usage = call_json(client, system=_DRAFT_SYSTEM, user=user, schema=_DRAFT_SCHEMA, max_tokens=8000)
+    if cache is not None:
+        cache.put(key, {"reply": reply, "usage": usage})
+    return _clean_draft(profile, reply), usage
+
 
 def rewrite_part(client, profile: dict, *, kind: str, entity_id: str, text: str, wanted: list[str],
                  instruction: str = "", n: int = 3, cache=None) -> tuple[list[str], dict]:
