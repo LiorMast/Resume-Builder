@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/PageHeader'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { FieldBankTab } from '@/features/apply/FieldBankTab'
 import { QueueTab } from '@/features/apply/QueueTab'
 import { ReviewPanel } from '@/features/apply/ReviewPanel'
 
@@ -19,8 +20,12 @@ export function ApplicationsPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Applications" description="Send application on a job puts it here: filled and sent for you, stopping only where you're needed." />
       <Tabs value={tab} onValueChange={(t) => change('tab', t === 'queue' ? null : t)}>
-        <TabsList><TabsTrigger value="queue">Queue</TabsTrigger></TabsList>
+        <TabsList>
+          <TabsTrigger value="queue">Queue</TabsTrigger>
+          <TabsTrigger value="bank">Field bank</TabsTrigger>
+        </TabsList>
         <TabsContent value="queue" className="pt-3"><QueueTab selected={open} onOpen={(id) => change('open', String(id))} /></TabsContent>
+        <TabsContent value="bank" className="pt-3"><FieldBankTab /></TabsContent>
       </Tabs>
       {open && <ReviewPanel id={open} onClose={() => change('open', null)} />}
     </div>

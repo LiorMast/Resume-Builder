@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import type { Answer, ApplicationStatus, Question } from '@/api/types'
+import type { Answer, ApplicationStatus, BankField, Question } from '@/api/types'
 import { ApplicationChip } from '@/features/apply/ApplicationChip'
-import { ACTIVE_STATUSES, approvalPayload, bucket, canApprove, isNew, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
+import { ACTIVE_STATUSES, addField, approvalPayload, bucket, canApprove, canDelete, fieldKey, isNew, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
 
 const ALL: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'submitted', 'unsure',
   'needs_you', 'filled', 'failed', 'cancelled']
@@ -100,5 +100,41 @@ describe('approving answers', () => {
     expect(canApprove(questions, answers, {})).toBe(false)
     expect(canApprove(questions, answers, { notice: { value: '  ' } })).toBe(false)
     expect(canApprove(questions, answers, { notice: { value: '30 days' } })).toBe(true)
+  })
+})
+
+describe('field bank', () => {
+  const field = (f: Partial<BankField>): BankField => ({
+    key: 'k', label: 'K', aliases: [], kind: 'text', value: '', source: 'own', sensitive: false, confirmed: false,
+    questions: [], resolved: '', missing: true, ...f,
+  })
+
+  it('makes a key from a label the way the server does, numbering taken ones', () => {
+    expect(fieldKey('Expected salary (ILS)', [])).toBe('expected_salary_ils')
+    expect(fieldKey('Expected salary (ILS)', ['expected_salary_ils'])).toBe('expected_salary_ils_2')
+    expect(fieldKey('Expected salary (ILS)', ['expected_salary_ils', 'expected_salary_ils_2'])).toBe('expected_salary_ils_3')
+  })
+
+  it('keeps Hebrew letters in a key', () => {
+    expect(fieldKey('ציפיות שכר', [])).toBe('ציפיות_שכר')
+  })
+
+  it('falls back to "field" for a label with no letters', () => {
+    expect(fieldKey('???', [])).toBe('field')
+  })
+
+  it('adds an empty, unconfirmed field of its own with a fresh key', () => {
+    const fields = [field({ key: 'notice_period' })]
+    const added = addField(fields, ' Notice period ', 'number')
+    expect(added).toHaveLength(2)
+    expect(added[1]).toMatchObject({ key: 'notice_period_2', label: 'Notice period', kind: 'number', value: '',
+      source: 'own', confirmed: false, missing: true })
+  })
+
+  it('lets only own fields be deleted, never the resume or cover letter', () => {
+    expect(canDelete(field({ key: 'salary' }))).toBe(true)
+    expect(canDelete(field({ key: 'email', source: 'profile:basics.email' }))).toBe(false)
+    expect(canDelete(field({ key: 'resume', kind: 'file' }))).toBe(false)
+    expect(canDelete(field({ key: 'cover_letter', kind: 'long_text' }))).toBe(false)
   })
 })

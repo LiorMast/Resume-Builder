@@ -3,14 +3,17 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
-import { keys, toastError, useMeta, useSettings } from '@/api/hooks'
-import type { Options } from '@/api/types'
+import { keys, toastError, useApplySettings, useMeta, useSettings } from '@/api/hooks'
+import type { ApplySettings, Options } from '@/api/types'
 import { JsonEditor } from '@/components/JsonEditor'
 import { PageHeader } from '@/components/PageHeader'
+import { Segmented } from '@/components/Segmented'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { MODE_LABEL } from '@/lib/apply'
 import { dateTime } from '@/lib/format'
 import { OPTION_NUMBERS, PROVIDER_LABELS, PROVIDERS, STATUSES } from '@/lib/labels'
 
@@ -68,6 +71,30 @@ function Provider({ value }: { value: string }) {
         </label>
       ))}
       <p className="text-muted-foreground pt-1 text-xs">API keys stay in the .env file; they are never stored in the database.</p>
+    </div>
+  )
+}
+
+function Applying() {
+  const qc = useQueryClient()
+  const { data } = useApplySettings()
+  const save = useMutation({
+    mutationFn: (patch: Partial<ApplySettings>) => api<ApplySettings>('/apply/settings', { method: 'PUT', json: patch }),
+    onSuccess: (r) => { qc.setQueryData(keys.applySettings, r); toast.success('Applying settings saved') },
+    onError: toastError,
+  })
+  if (!data) return null
+  return (
+    <div className="space-y-3 text-[13px]">
+      <div className="flex">
+        <Segmented label="How Send application works" value={MODE_LABEL[data.mode]} options={Object.values(MODE_LABEL)}
+          onChange={(label) => save.mutate({ mode: label === MODE_LABEL.auto ? 'auto' : 'review' })} />
+      </div>
+      <label className="flex items-center gap-2">
+        <Switch checked={data.show_browser} disabled={save.isPending} onCheckedChange={(show_browser) => save.mutate({ show_browser })} />
+        Show the browser while applying
+      </label>
+      <p className="text-muted-foreground text-xs">With the browser hidden, a captcha waits for you: “I'm here: run it now” opens it for that application.</p>
     </div>
   )
 }
@@ -141,6 +168,9 @@ export function SettingsPage() {
           <Provider value={settings.llm_provider} />
         </Section>
       </>}
+      <Section title="Applying" description="How Send application works. Each send can choose too, from the button's menu.">
+        <Applying />
+      </Section>
       <Section title="Parts" description="Re-read the resumes in reference material/ and rebuild the parts and keyword index.">
         <Data />
       </Section>

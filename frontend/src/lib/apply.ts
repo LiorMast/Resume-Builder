@@ -1,6 +1,6 @@
 // Words and groups for applications (values from backend/apply/model.py).
 import type { Tone } from '@/components/Pill'
-import type { Answer, ApplicationStatus, Provenance, Question, SaveChoice } from '@/api/types'
+import type { Answer, ApplicationStatus, ApplyMode, BankField, Provenance, Question, QuestionKind, SaveChoice } from '@/api/types'
 
 /** Statuses of an application still under way: a job has at most one. */
 export const ACTIVE_STATUSES: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you']
@@ -78,3 +78,40 @@ const SITE_LABEL: Record<string, string> = {
 }
 /** The site an application runs on, named by its recipe (a recorded macro by its name). */
 export const siteLabel = (recipe: string) => SITE_LABEL[recipe] ?? (recipe.replace(/^recorded:/, '') || '—')
+
+/** The two ways to send, in the words the whole app uses. */
+export const MODE_LABEL: Record<ApplyMode, string> = {
+  auto: 'Automatic: send unless something is new',
+  review: 'Review: stop before every send',
+}
+
+/** What a bank field holds, in plain words. */
+export const KIND_LABEL: Record<QuestionKind, string> = {
+  text: 'Text', long_text: 'Long text', number: 'Number', date: 'Date', choice: 'Choice', multi_choice: 'Choices',
+  yes_no: 'Yes / No', checkbox: 'Checkbox', file: 'File',
+}
+
+/** The bank's fields the form always needs; they can't be deleted. */
+const SPECIAL_FIELDS = ['resume', 'cover_letter']
+
+/** A field key from a label, as the server makes one: letters (any script) and digits joined by "_", then "_2", "_3"…
+ * when taken. */
+export function fieldKey(label: string, taken: string[]): string {
+  const base = (label.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join('_') || 'field'
+  let key = base
+  for (let n = 2; taken.includes(key); n++) key = `${base}_${n}`
+  return key
+}
+
+/** The bank with a new, empty field of its own at the end. */
+export function addField(fields: BankField[], label: string, kind: QuestionKind): BankField[] {
+  const clean = label.trim()
+  return [...fields, {
+    key: fieldKey(clean, fields.map((f) => f.key)), label: clean, aliases: [], kind, value: '', source: 'own',
+    sensitive: false, confirmed: false, questions: [], resolved: '', missing: true,
+  }]
+}
+
+/** Fields with a value of their own can go; profile-linked ones and the resume and cover letter stay. */
+export const canDelete = (f: BankField) => f.source === 'own' && !SPECIAL_FIELDS.includes(f.key)
+

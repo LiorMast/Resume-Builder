@@ -9,12 +9,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ApplicationChip } from '@/features/apply/ApplicationChip'
-import { isActive, isSent } from '@/lib/apply'
+import { isActive, isSent, MODE_LABEL } from '@/lib/apply'
 
-const MODES: { mode: ApplyMode; label: string; hint: string }[] = [
-  { mode: 'auto', label: 'Automatic', hint: 'sends unless something is new' },
-  { mode: 'review', label: 'Review first', hint: 'stops before sending' },
-]
 
 interface Options { mode?: ApplyMode; dry_run?: boolean }
 
@@ -64,10 +60,10 @@ export function SendButton({ jobId, short, application, beforeSend }: Props) {
               aria-label="More ways to send"><ChevronDown /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {MODES.map((m) => (
-              <DropdownMenuItem key={m.mode} onSelect={() => start({ mode: m.mode })}>
-                <span>{m.label}<span className="text-muted-foreground">: {m.hint}</span></span>
-                {settings?.mode === m.mode && <span className="text-muted-foreground ml-auto text-xs">default</span>}
+            {(Object.entries(MODE_LABEL) as [ApplyMode, string][]).map(([mode, label]) => (
+              <DropdownMenuItem key={mode} onSelect={() => start({ mode })}>
+                {label}
+                {settings?.mode === mode && <span className="text-muted-foreground ml-auto text-xs">default</span>}
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
