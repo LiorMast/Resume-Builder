@@ -209,8 +209,14 @@ For picture puzzles:
   of `--user-agent`; without it the user agent says HeadlessChrome, which is worse.
 - **The invisible screen** accepts any local program as a client (no X authorization cookie), as the user's own
   display does to their own programs. On a shared machine another user could look at it.
-- **Clicks over DevTools:** mouse events sent this way have no real screen offset, which Turnstile may notice. A box
-  that doesn't tick goes to you.
+- **Clicks over DevTools:** a box that doesn't tick goes to you. An earlier note here, from SeleniumBase, said these
+  mouse events have no real screen offset. Measured on Chrome 159 (2026-12-16), that isn't so:
+  - A click's `screenX - clientX` and `screenY - clientY` match the viewport's place on the screen: (0, 87) on Xvfb,
+    where 87 px is Chrome's toolbar, and (10, 97) headless, its window being at (10, 10).
+  - Movement per event, pointer type, size, pressure and `isTrusted` match what the X server's own pointer (XTEST)
+    produces on the same screen, and the page has focus either way.
+  - So real X input on the Xvfb screen was tried and not adopted: nothing a page can see would change. The real
+    Turnstile widget passed with DevTools clicks (`pytest -m network`).
 - **The DevTools connection** can be detected by the strictest checkers. See CloakBrowser above.
 - **Puzzle answers:**
   - Models get puzzles right only part of the time, and reCAPTCHA serves harder puzzles to browsers it already
