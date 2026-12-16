@@ -240,6 +240,17 @@ def test_a_puzzle_that_closes_itself_once_answered_is_solved(chromium, monkeypat
         page.close()
 
 
+def test_a_picture_that_goes_away_while_it_is_measured_is_looked_at_again(chromium, monkeypatch):
+    from playwright.sync_api import Locator
+    _models(monkeypatch, Gemini=Model(*[{"points": [{"x": 325, "y": 300}]}] * 9))
+    monkeypatch.setattr(Locator, "bounding_box", lambda self, **kwargs: None)  # as when it has just been hidden
+    page = _open(chromium, _host(CHALLENGE), {CHALLENGE.split("#")[0]: _picture_page("Click the red square")})
+    try:
+        assert puzzle.solve(page) == ""  # not a crash: each round counts as wrong, then it is left for you
+    finally:
+        page.close()
+
+
 def test_a_piece_is_dragged_where_the_model_says(chromium, monkeypatch):
     move = {"from": {"x": 325, "y": 300}, "to": {"x": 825, "y": 767}}  # the red square's middle onto the blue one's
     models = _models(monkeypatch, Gemini=Model({"moves": [move]}))

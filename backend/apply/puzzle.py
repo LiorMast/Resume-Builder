@@ -33,7 +33,7 @@ SETTLE_MS = 2500      # the verdict coming back after a press of the button
 REPLACE_WAIT_MS = 10_000  # a clicked square's new picture takes about 4-5 s to come
 SHOW_MS = 1000        # and a moment to show
 AI_TIMEOUT = 30       # seconds per answer: a puzzle expires after about two minutes
-CLICK_TIMEOUT_MS = 5000  # a square or button that doesn't show by then has gone with its puzzle
+GONE_MS = 5000        # a square, picture or button not shown by then has gone with its puzzle
 MAX_POINTS = 6
 
 SYSTEM = "You solve the picture puzzle a website shows, from a screenshot of it. Answer exactly as asked."
@@ -132,7 +132,7 @@ def _squares(page: Page, frame: Frame, ask: Ask, tiles: str = "td.rc-imageselect
         picks = [n - 1 for n in ask(_numbered(frame, squares, count), prompt, SQUARES).get("squares", [])
                  if isinstance(n, int) and 1 <= n <= count and n - 1 not in chosen]
         for i in dict.fromkeys(picks):
-            human.click(squares.nth(i), CLICK_TIMEOUT_MS)
+            human.click(squares.nth(i), GONE_MS)
         if not picks:
             break
         if replaced:
@@ -162,6 +162,9 @@ def _picture(page: Page, frame: Frame, ask: Ask) -> bool:
     if not picture.count() or not instruction:
         return False
     box = picture.bounding_box()
+    if not box:  # hidden since it was found: the puzzle is changing
+        raise PlaywrightError("The puzzle's picture went away.")
+    shot = picture.screenshot(timeout=GONE_MS)
 
     def at(point: dict) -> tuple[float, float]:  # 0-1000 across the picture → the page
         return (box["x"] + min(max(point["x"], 0), 1000) / 1000 * box["width"],
@@ -170,14 +173,14 @@ def _picture(page: Page, frame: Frame, ask: Ask) -> bool:
     if DRAG.search(instruction):
         prompt = (f'This picture puzzle says: "{instruction}". Give each drag it asks for (usually one): "from" is the '
                   f'middle of the piece to pick up, "to" is where its middle should end up, {ACROSS}.')
-        moves = [m for m in ask(picture.screenshot(), prompt, MOVES).get("moves", [])
+        moves = [m for m in ask(shot, prompt, MOVES).get("moves", [])
                  if isinstance(m, dict) and _point(m.get("from")) and _point(m.get("to"))]
         for move in moves[:MAX_POINTS]:
             human.drag(page, *at(move["from"]), *at(move["to"]))
         return True
     prompt = (f'This picture puzzle says: "{instruction}". Give the point to click on each thing it asks for '
               f"(usually one), {ACROSS}.")
-    for point in [p for p in ask(picture.screenshot(), prompt, POINTS).get("points", []) if _point(p)][:MAX_POINTS]:
+    for point in [p for p in ask(shot, prompt, POINTS).get("points", []) if _point(p)][:MAX_POINTS]:
         human.click_at(page, *at(point))
     return True
 
@@ -223,7 +226,7 @@ def solve(page: Page) -> str:
             if not play(page, frame, ask):
                 return ""
             pressed = _text(frame.locator(button)).lower()
-            human.click(frame.locator(button), CLICK_TIMEOUT_MS)
+            human.click(frame.locator(button), GONE_MS)
         except _NoAnswer:
             return ""
         except PlaywrightError:  # the puzzle went away under us (solved, it may be) or changed: look again

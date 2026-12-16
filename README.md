@@ -29,6 +29,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r tools/requirements.txt
 npm --prefix frontend install
 .venv/bin/playwright install chrome     # Google Chrome: the browser that fills and sends applications (asks for sudo)
+sudo apt install xvfb             # an invisible screen for the hidden browser (without it, it runs headless)
 cp .env.example .env              # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
 .venv/bin/flask --app backend import-files    # one time: components/ and profile/ into the database
@@ -57,8 +58,9 @@ Hiring sites check that a person is applying, often without showing anything (an
 browser at Submit). The app's browser is Google Chrome started as you would start it, without the switches automation
 tools add, with Playwright attached to it; the mouse travels to what it clicks and keys come at a person's pace.
 Without Google Chrome, Playwright's Chromium (`.venv/bin/playwright install chromium`) is used instead. To be trusted
-more, sign in to your Google account once with **Sign in to a site** (`https://accounts.google.com`). A shown browser
-passes more checks than a hidden one. The design is in `docs/superpowers/specs/2026-12-16-bot-checks-design.md`.
+more, sign in to your Google account once with **Sign in to a site** (`https://accounts.google.com`). Hidden, the
+browser runs as when shown, on an invisible screen (Xvfb), so checks see the same browser either way. Without Xvfb it
+runs headless, which checks spot more often. The design is in `docs/superpowers/specs/2026-12-16-bot-checks-design.md`.
 
 On the LAN, other devices open the link the script prints once (`http://<this machine's IP>:8000/?key=…`); the key is
 then kept in a cookie. The key is created in `.env` (`LAN_ACCESS_KEY`) the first time; delete that line to get a new

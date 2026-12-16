@@ -77,9 +77,9 @@ The app's browser said plainly that it was automated:
      would turn that off.
    - A 250 MB engine download from a one-maintainer beta project.
 
-   **Borrowed:** its rule that what the browser says about itself must agree. Hidden Chrome now says it is on a
-   screen its window fits on, and draws WebGL on the real graphics card (see Hidden runs below). Its hidden display
-   would suit Chrome too (a shown Chrome on Xvfb gives away nothing headless does), but Xvfb isn't installed here.
+   **Borrowed:** its rule that what the browser says about itself must agree, and its hidden display. A hidden Chrome
+   now runs as when shown, on an invisible screen of its own (Xvfb), so it has nothing headless to give away (see
+   Hidden runs below).
 
 For picture puzzles:
 
@@ -101,7 +101,20 @@ For picture puzzles:
     - `--disable-blink-features=AutomationControlled`.
     - `--no-sandbox` only for Playwright's Chromium: Ubuntu's AppArmor lets only Google Chrome create its sandbox.
   - **The worker's Chrome** adds `--remote-debugging-port=0`. Its port is read from `DevToolsActivePort` in the profile.
-  - **Hidden runs** use `--headless=new` and three fixes for what headless Chrome gives away:
+  - **Hidden runs** go on an invisible screen of their own when Xvfb is installed (`sudo apt install xvfb`):
+    - **The screen:** `Xvfb -displayfd <pipe> -screen 0 1366x768x24 -nolisten tcp -terminate`. `-displayfd` makes
+      Xvfb pick a free display and write its number to a pipe, then a newline. The pipe is read up to that newline:
+      closing it before the newline (a separate write) is fatal to Xvfb. `-terminate` ends Xvfb by itself once
+      Chrome, its only client, lets go of it. Stopping Chrome also waits for its Xvfb to end, so a display number is
+      free before the next one takes it.
+    - **Chrome on it** runs as when shown (no `--headless`, `--user-agent` or `--screen-info`), with
+      `DISPLAY=:N`, `--ozone-platform=x11`, a 1366×768 window at 0,0, and `--use-angle=vulkan`: Chrome leaves WebGL
+      off on Xvfb, and Vulkan draws it on the real graphics card.
+    - **Why:** a hidden Chrome is then the same browser as a shown one: its user agent, client hints (the full version
+      list included), screen and window are real, and none of headless Chrome's own code paths run.
+    - **Failure:** when Xvfb won't start or doesn't give a display, that run is headless (below). When Chrome fails
+      to start, its Xvfb is stopped too.
+  - **Without Xvfb, hidden runs are headless** (`--headless=new`), with three fixes for what headless gives away:
     - A `--user-agent` built from Chrome's own version minus "Headless" (SeleniumBase's fix).
     - A 1366×768 window on a screen of the same size (`--screen-info`). Headless Chrome's own screen is 800×600,
       smaller than its window.
@@ -169,7 +182,7 @@ For picture puzzles:
     presses in all) the puzzle is left for you. Solved means the puzzle has closed and no box is left unticked.
   - **A puzzle that changes under the solver** (it closed itself once answered, or a square or the button went away)
     is looked at again rather than given up on: closed with the box ticked is solved, still open is a wrong round.
-    Squares and the button get 5 s to show.
+    Squares, the picture and the button get 5 s to show.
   - **What is sent:** the puzzle's picture and its instruction, nothing else.
 - **`tools/llm.py`:**
   - `call_json(..., images=...)` sends PNG pictures after the text: `inline_data` parts for Gemini, `image_url` data
@@ -191,10 +204,11 @@ For picture puzzles:
 
 ## Known limits
 
-- **Hidden runs:** bot.sannysoft.com finds nothing (13 problems with the old launch). The client hints name Google
-  Chrome, but their full version list (`getHighEntropyValues`) is empty, a side effect of `--user-agent`. Without it
-  the user agent says HeadlessChrome, which is worse. A shown browser still passes more checks, and the Settings hint
-  says so.
+- **Hidden runs:** on Xvfb, bot.sannysoft.com finds nothing (13 problems with the old launch) and nothing headless is
+  left. Headless (without Xvfb), the client hints' full version list (`getHighEntropyValues`) is empty, a side effect
+  of `--user-agent`; without it the user agent says HeadlessChrome, which is worse.
+- **The invisible screen** accepts any local program as a client (no X authorization cookie), as the user's own
+  display does to their own programs. On a shared machine another user could look at it.
 - **Clicks over DevTools:** mouse events sent this way have no real screen offset, which Turnstile may notice. A box
   that doesn't tick goes to you.
 - **The DevTools connection** can be detected by the strictest checkers. See CloakBrowser above.
@@ -220,13 +234,17 @@ For picture puzzles:
     puzzle closed itself mid-answer, which the solver now counts as solved.
   - With the hidden-run fixes (screen, WebGL): reCAPTCHA 2 of 2 in 10 and 19 s, one round each. Earlier runs took
     20–175 s; too few tries to credit the fixes.
+  - Hidden on Xvfb: reCAPTCHA 2 of 2, one ticking at once with no puzzle (a first for a hidden run). hCaptcha 4 of 6
+    (21–58 s). One of the misses was a crash when the picture went away while it was measured, now looked at again.
 
 ## Testing
 
 - `test_apply_chrome.py`:
-  - The command lines.
+  - The command lines: shown, hidden on an invisible screen, and headless.
   - On a real Chrome: `navigator.webdriver` is false, there is no "Headless" in the user agent, `window.chrome` is
     present, the window fits on the screen, and Chrome stops on close.
+  - With Xvfb installed: a hidden Chrome runs on its own screen, with a full client-hints version list, and its Xvfb
+    ends with it.
 - `test_apply_human.py`: the mouse travels, the click lands inside the element, out-of-view elements are scrolled to,
   typing gives the exact text, and a drag presses at the start, carries with the button held and lets go at the end.
 - `test_apply_captcha.py`:
@@ -241,7 +259,8 @@ For picture puzzles:
   - After 4 wrong rounds the puzzle is left for you.
   - Points go to Gemini first, then Claude, before Nemotron.
   - hCaptcha's tiles are numbered and clicked, and a piece is dragged from where the model says to where it says.
-  - A puzzle that closes itself once answered counts as solved.
+  - A puzzle that closes itself once answered counts as solved, and a picture that goes away while it is measured
+    is looked at again.
 - Client tests (`test_gemini.py`, `test_nvidia.py`, `test_claude_code.py`): pictures are sent after the text.
   `claude -p` is run with no tools, settings or saved session, and its errors, failed starts and timeouts fail the
   request. A Gemini model that keeps

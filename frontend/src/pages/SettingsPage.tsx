@@ -94,7 +94,7 @@ function Applying() {
         <Switch checked={data.show_browser} disabled={save.isPending} onCheckedChange={(show_browser) => save.mutate({ show_browser })} />
         Show the browser while applying
       </label>
-      <p className="text-muted-foreground text-xs">With the browser hidden, sites' bot checks stop applications more often, and a captcha puzzle waits for you: “I'm here: run it now” opens it for that application.</p>
+      <p className="text-muted-foreground text-xs">Hidden, the browser runs on an invisible screen, and sites' bot checks see it as they would a shown one (without Xvfb installed it runs headless, and they stop applications more often). A captcha puzzle the app can't solve waits for you: “I'm here: run it now” opens it for that application.</p>
     </div>
   )
 }

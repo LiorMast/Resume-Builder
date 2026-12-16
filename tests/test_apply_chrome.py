@@ -1,7 +1,9 @@
 """The app's Chrome: started without automation switches, Playwright attached over its DevTools port."""
 import http.server
 import os
+import shutil
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,7 +26,19 @@ def test_a_shown_chrome_has_no_automation_switches(google_chrome):
     assert not [a for a in argv if a.startswith(("--enable-automation", "--headless", "--no-sandbox", "--user-agent"))]
 
 
-def test_a_hidden_chrome_says_it_is_chrome(google_chrome):
+def test_a_hidden_chrome_on_a_screen_of_its_own_is_chrome_as_shown(google_chrome):
+    argv = chrome.command(Path("/p"), headed=False, debug=True, display=":7")
+    assert not [a for a in argv if a.startswith(("--headless", "--user-agent", "--screen-info"))]
+    assert {"--ozone-platform=x11", "--window-position=0,0", "--window-size=1366,768"} <= set(argv)
+    assert "--use-angle=vulkan" in argv  # WebGL on the graphics card: Chrome leaves it off on Xvfb
+
+
+def test_without_xvfb_there_is_no_screen_of_its_own(monkeypatch):
+    monkeypatch.setattr(chrome.shutil, "which", lambda name: None)
+    assert chrome._screen() is None
+
+
+def test_a_headless_chrome_says_it_is_chrome(google_chrome):
     argv = chrome.command(Path("/p"), headed=False, debug=False)
     assert "--headless=new" in argv and "--user-agent=Mozilla/5.0 Chrome/150.0.0.0" in argv
     assert "--window-size=1366,768" in argv and "--screen-info={1366x768}" in argv  # a screen the window fits on
@@ -98,3 +112,31 @@ def test_a_chrome_you_closed_is_started_again(tmp_path, monkeypatch, site):
         assert shared._chrome is not first and page.inner_text("p") == "hello"
     finally:
         shared.close()
+
+
+@pytest.mark.browser
+def test_a_hidden_chrome_runs_on_an_invisible_screen_that_ends_with_it(tmp_path, monkeypatch, site):
+    if not shutil.which("Xvfb"):
+        pytest.skip("Xvfb is not installed")
+    try:
+        chrome.executable()
+    except chrome.StartFailed as e:
+        pytest.skip(f"No Chrome or Chromium on this machine: {e}")
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "profile"))
+    shared = browser.Browser()
+    try:
+        page = shared.page(headed=False)
+        page.goto(site)
+        seen = page.evaluate("""async () => ({ua: navigator.userAgent, fits: screen.width >= outerWidth,
+            full: (await navigator.userAgentData.getHighEntropyValues(["fullVersionList"])).fullVersionList.length})""")
+        environ = Path(f"/proc/{shared._chrome.pid}/environ").read_bytes().split(b"\0")
+        display = next(v for v in environ if v.startswith(b"DISPLAY=")).decode().split("=", 1)[1]
+    finally:
+        shared.close()
+    assert "Headless" not in seen["ua"] and seen["full"] > 0 and seen["fits"]  # nothing headless to cover up
+    socket = Path(f"/tmp/.X11-unix/X{display.lstrip(':')}")
+    for _ in range(50):  # Xvfb ends by itself once Chrome lets go of it
+        if not socket.exists():
+            break
+        time.sleep(0.1)
+    assert not socket.exists()
