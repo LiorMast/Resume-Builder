@@ -1,4 +1,4 @@
-"""The app's own Chromium: one persistent profile, a form reader, human-paced fillers and challenge detection.
+"""The app's own Chrome: one persistent profile, a form reader, human-paced fillers and challenge detection.
 
 Everything here uses Playwright's sync API, so it belongs to the one thread that created the Browser (the worker).
 """
@@ -12,6 +12,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page, sync_playwright
 
+from backend.apply import captcha, chrome, human
 from backend.apply.answers import YES, match_option
 from backend.apply.model import normalize
 
@@ -53,44 +54,51 @@ def has_display() -> bool:
 
 
 class Browser:
-    """A lazily started persistent Chromium context, relaunched when the visible/hidden choice changes."""
+    """The app's Chrome with Playwright attached, started lazily and restarted when the visible/hidden choice
+    changes. Chrome's own first tab stays open, so closing an application's tab never quits Chrome."""
 
     def __init__(self):
         self._playwright = None
+        self._chrome = None    # the Chrome process
+        self._browser = None   # Playwright's connection to it
         self._context = None
         self._headed = None
         self._lock = None
 
     def page(self, *, headed: bool) -> Page:
-        if self._context is not None and self._headed != headed:
-            self.close()
+        if self._context is not None and (self._headed != headed or self._chrome.poll() is not None):
+            self.close()  # the other choice was asked for, or Chrome is gone (you closed its window)
         if self._context is None:
             folder = profile_dir()
             self._lock = lock_profile(folder)
             try:
+                self._chrome, endpoint = chrome.launch(folder, headed=headed)
                 if self._playwright is None:
                     self._playwright = sync_playwright().start()
-                self._context = self._playwright.chromium.launch_persistent_context(
-                    str(folder), headless=not headed, accept_downloads=False)
-            except PlaywrightError as e:
+                self._browser = self._playwright.chromium.connect_over_cdp(endpoint)
+                self._browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "deny"})
+                self._context = self._browser.contexts[0]
+            except (chrome.StartFailed, PlaywrightError) as e:
                 self.close()
-                if "ProcessSingleton" in str(e) or "already in use" in str(e):
+                if chrome.IN_USE in str(e):
                     raise BrowserBusy(BUSY) from e
                 raise
             self._headed = headed
         return self._context.new_page()
 
     def close(self) -> None:
-        if self._context is not None:
+        if self._browser is not None:
             try:
-                self._context.close()
+                self._browser.close()  # attached, not launched: this only lets go of Chrome
             except PlaywrightError:
                 pass
+        if self._chrome is not None:
+            chrome.stop(self._chrome)
         if self._playwright is not None:
             self._playwright.stop()
         if self._lock is not None:
             os.close(self._lock)  # closing the file releases the lock
-        self._context = self._playwright = self._headed = self._lock = None
+        self._playwright = self._chrome = self._browser = self._context = self._headed = self._lock = None
 
 
 # Shared by the scripts below: visibility, text, and a control's label as a person reads it.
@@ -191,11 +199,8 @@ return questions;
 }"""
 
 _CHALLENGE_JS = "() => {" + _JS_HELPERS + r"""
-const CAPTCHA = [/recaptcha\/(api2|enterprise)\/bframe/, /hcaptcha\.com\/.*frame=challenge/, /challenges\.cloudflare\.com/];
-for (const f of document.querySelectorAll("iframe")) {
-  if (visible(f) && CAPTCHA.some((re) => re.test(f.getAttribute("src") || ""))) return "captcha";
-}
-if ([...document.querySelectorAll(".cf-turnstile")].some(visible)) return "captcha";
+const unanswered = (el) => !(el.querySelector("[name=cf-turnstile-response]") || {}).value;
+if ([...document.querySelectorAll(".cf-turnstile")].some((el) => visible(el) && unanswered(el))) return "captcha";
 if (codeBox()) return "code";
 if ([...document.querySelectorAll("input[type=password]")].some(visible)) return "login";
 return "";
@@ -318,15 +323,19 @@ def form_shot(page: Page, frame: Frame) -> bytes:
 def _tick(control: Locator) -> None:
     """Check a checkbox or radio; a styled one hidden behind its label is clicked through the label."""
     if control.is_visible():
-        control.check()
+        if not control.is_checked():
+            human.click(control)
+        if not control.is_checked():  # a page that took the click elsewhere: Playwright's check makes sure
+            control.check()
     else:
         control.evaluate("(e) => ((e.labels && e.labels[0]) || e.closest('label') || e).click()")
 
 
 def type_text(control: Locator, value: str) -> None:
+    human.click(control)
     control.fill("")
     if len(value) <= TYPE_LIMIT:
-        control.press_sequentially(value, delay=random.uniform(20, 60))
+        human.type_keys(control, value)
     else:
         control.fill(value)
 
@@ -348,25 +357,25 @@ def starting_with(value: str, options: list[str]) -> str | None:
 def _pick_option(frame: Frame, control: Locator, editable: bool, value: str, label: str, loose: bool) -> None:
     """Open the combobox and click the option for `value`; a search box (`editable`) is typed into first when the
     option isn't listed. `loose` (the question's options weren't known ahead) also takes an option starting with it."""
-    control.click()
+    human.click(control)
     options = _visible_options(frame)
     choice = match_option(value, options)
     if choice is None and editable:
-        control.press_sequentially(value, delay=random.uniform(20, 60))
+        human.type_keys(control, value)
         frame.page.wait_for_timeout(500)
         options = _visible_options(frame)
         choice = match_option(value, options) or (starting_with(value, options) if loose else None)
     if choice is None:
         control.press("Escape")
         raise FillError(f"No option “{value}” for “{label}”")
-    frame.locator(f'[data-rb-opt="{options.index(choice)}"]').click()
+    human.click(frame.locator(f'[data-rb-opt="{options.index(choice)}"]'))
 
 
 def _choose_in(group: Locator, values: list[str], label: str) -> None:
     """Pick options inside a group: the buttons whose text matches (Yes / No buttons), else the boxes whose label does."""
     options = group.get_by_role("button").filter(visible=True)
     if options.count():
-        texts, pick = [t.strip() for t in options.all_inner_texts()], Locator.click
+        texts, pick = [t.strip() for t in options.all_inner_texts()], human.click
     else:
         options = group.locator("input[type=checkbox], input[type=radio]")
         texts, pick = options.evaluate_all(_RADIO_LABELS_JS), _tick
@@ -417,7 +426,10 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
 
 
 def detect_challenge(page: Page) -> str:
-    """"captcha", "code" (an emailed code is asked for), "login" (a password is asked for), or "" when none shows."""
+    """"captcha" (a picture puzzle, or a captcha box not ticked yet), "code" (an emailed code is asked for), "login"
+    (a password is asked for), or "" when none shows."""
+    if captcha.pending(page) or captcha.puzzle(page):  # found by their frames, also inside closed shadow roots
+        return "captcha"
     found = set()
     for frame in page.frames:
         try:

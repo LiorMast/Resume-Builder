@@ -194,9 +194,8 @@ def test_missing_combobox_option_raises_fill_error(form):
 
 
 def test_detect_challenge_code_and_login(page):
+    """Captcha boxes and puzzles are found by their frames: see test_apply_captcha."""
     page.route("**/*", lambda route: route.abort())
-    recaptcha = 'src="https://www.google.com/recaptcha/api2/bframe?k=x" srcdoc="x"'
-    hcaptcha = 'src="https://newassets.hcaptcha.com/captcha/v1/a/static/hcaptcha.html#frame=challenge" srcdoc="x"'
     cases = [
         ("<label for=c>Verification code</label><input id=c>", "code"),
         ('<input placeholder="הזינו קוד אימות">', "code"),
@@ -204,9 +203,8 @@ def test_detect_challenge_code_and_login(page):
         ('<input type=password style="display:none"><p>Thanks for applying</p>', ""),
         ('<label for=p>Promo code</label><input id=p>', ""),
         ('<div class="cf-turnstile" style="width:300px;height:65px"></div>', "captcha"),
-        (f'<iframe {recaptcha} style="width:400px;height:580px"></iframe>', "captcha"),
-        (f'<div style="visibility:hidden"><iframe {recaptcha}></iframe></div>', ""),
-        (f'<iframe {hcaptcha} style="width:400px;height:580px"></iframe>', "captcha"),
+        ('<div class="cf-turnstile" style="width:300px;height:65px">'
+         '<input type=hidden name=cf-turnstile-response value=token></div>', ""),  # answered
     ]
     for html, want in cases:
         page.set_content(html)

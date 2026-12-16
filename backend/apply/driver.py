@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
-from backend.apply import browser, sites
+from backend.apply import browser, captcha, puzzle, sites
 from backend.apply.browser import Browser
 from backend.apply.sites import Recipe
 
@@ -58,6 +58,12 @@ class PlaywrightSession:
 
     def challenge(self) -> str:
         return browser.detect_challenge(self.page)
+
+    def solve_captcha(self) -> str:
+        """What cleared the captcha, for the log ("" when nothing did): a click on its box, or its puzzle solved."""
+        if captcha.click_boxes(self.page):
+            return captcha.CLICKED
+        return puzzle.solve(self.page)
 
     def enter_code(self, code: str) -> None:
         self.recipe.enter_code(self.page, code)

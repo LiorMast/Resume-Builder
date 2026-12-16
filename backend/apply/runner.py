@@ -47,6 +47,7 @@ class Session(Protocol):
     def submit(self) -> str: ...        # "confirmed" | "error" | "" (no confirmation seen)
     def outcome(self) -> str: ...       # the same, looked at again (after a code or a captcha)
     def challenge(self) -> str: ...     # WAITING value
+    def solve_captcha(self) -> str: ...  # clear the captcha (its box, its puzzle): what did it, or ""
     def enter_code(self, code: str) -> None: ...
     def close(self) -> None: ...
 
@@ -236,7 +237,11 @@ class _Run:
             result = self.session.outcome()
 
     def clear(self, kind: str) -> None:
-        """Have a person clear a challenge: unattended runs stop for them; attended ones wait up to 10 minutes."""
+        """Clear a challenge: a captcha is cleared by the app first (its box clicked, its picture puzzle solved); if
+        that isn't enough, a person clears it (unattended runs stop for them; attended ones wait up to 10 minutes)."""
+        if kind == "captcha" and (cleared := self.session.solve_captcha()) and not self.session.challenge():
+            store.add_event(self.id, "challenge", cleared)
+            return
         if not self.app["attended"]:
             _end(self.id, self.session, "needs_you", "challenge", NEEDS_YOU[kind], waiting_for=kind,
                  needs=NEEDS_YOU[kind])

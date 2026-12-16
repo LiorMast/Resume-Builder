@@ -6,9 +6,10 @@ import copy
 
 class FakeSession:
     def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on="",
-                 errors=(), on_questions=None):
+                 errors=(), on_questions=None, solves=""):
         """challenges: what each challenge() call returns, in order ("" once the list runs out); on_questions runs
-        when the form is read (to change the world mid-run, as a click in the app would)."""
+        when the form is read (to change the world mid-run, as a click in the app would); solves: what clears a
+        captcha ("" when nothing does)."""
         self.on_questions = on_questions
         self._questions = questions
         self.submit_result = submit_result
@@ -22,6 +23,8 @@ class FakeSession:
         self.closed = False
         self.codes = []
         self.errors = list(errors)
+        self.solves = solves
+        self.captcha_tries = 0
 
     def _maybe_fail(self, step):
         if self.fail_on == step:
@@ -50,6 +53,10 @@ class FakeSession:
 
     def challenge(self):
         return self.challenges.pop(0) if self.challenges else ""
+
+    def solve_captcha(self):
+        self.captcha_tries += 1
+        return self.solves
 
     def enter_code(self, code):
         self.codes.append(code)

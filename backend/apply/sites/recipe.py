@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser
+from backend.apply import browser, human
 from backend.apply.browser import FillError
 
 
@@ -42,7 +42,7 @@ class Recipe:
         button = self.submit_button(frame)
         if not button.count():
             raise FillError("No submit button was found on the form.")
-        button.click()
+        human.click(button)
 
     def outcome(self, page: Page, before: str = "") -> str:
         """"confirmed", "error" or "" (nothing seen yet); `before` is the page text from just before Submit."""

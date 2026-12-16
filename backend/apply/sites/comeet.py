@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser
+from backend.apply import browser, human
 from backend.apply.sites.generic import APPLY_TEXTS, Generic
 
 HOSTS = {"comeet.com", "www.comeet.com"}
@@ -33,7 +33,7 @@ class Comeet(Generic):
             if frame := browser.frame_with(page, FIRST_FIELD):
                 return frame
             if not clicked and apply.count():
-                apply.first.click()
+                human.click(apply.first)
                 clicked = True
             page.wait_for_timeout(500)
         return super().open(page, url)  # no form where expected (a closed job, a new layout): look like any page

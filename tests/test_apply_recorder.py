@@ -167,6 +167,20 @@ def test_recording_reads_the_file_and_deletes_it(monkeypatch, tmp_path):
     assert not folders[0].exists()
 
 
+@pytest.mark.parametrize("channel", ["chrome", ""])
+def test_the_windows_use_the_apps_browser(monkeypatch, tmp_path, channel):
+    """Sign in opens the app's Chrome as a person would (no automation switches); the recorder runs on that browser."""
+    monkeypatch.setattr(recorder.browser, "profile_dir", lambda: tmp_path)
+    monkeypatch.setattr(recorder.chrome, "executable", lambda: ("/opt/google/chrome/chrome", channel))
+    sign_in = recorder._command("open", "https://accounts.google.com", None)
+    assert sign_in[0] == "/opt/google/chrome/chrome" and sign_in[-1] == "https://accounts.google.com"
+    assert f"--user-data-dir={tmp_path}" in sign_in and "--remote-debugging-port=0" not in sign_in
+    assert not [a for a in sign_in if a.startswith(("--enable-automation", "--headless"))]
+    record = recorder._command("codegen", "https://jobs.example", tmp_path / "out.py")
+    assert record[1:4] == ["-m", "playwright", "codegen"]
+    assert (["--channel", "chrome"] == record[record.index("--channel"):][:2]) if channel else "--channel" not in record
+
+
 # ---------------------------------------------------------------- replay (real Chromium)
 @pytest.fixture(scope="module")
 def chromium():

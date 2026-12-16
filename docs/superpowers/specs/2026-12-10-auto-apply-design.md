@@ -45,7 +45,9 @@ to or where it can't go on.
   - A job is submitted twice.
   - Contact details or ID numbers are sent to an AI provider.
   - Passwords are stored in recorded macros.
-  - Captchas are solved or bot checks are dodged by trickery. A person always handles those.
+  - (Changed on 2026-12-16, replacing "Captchas are solved or bot checks are dodged by trickery": the browser now
+    passes bot checks as a person's would, clicks captcha check boxes and solves picture puzzles with a vision model,
+    and a person handles what it can't; see 2026-12-16-bot-checks-design.md.)
 
 ## Approaches considered
 

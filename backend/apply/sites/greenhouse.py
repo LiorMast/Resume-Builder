@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser
+from backend.apply import browser, human
 from backend.apply.sites.generic import Generic
 from backend.feed.boards import http_get
 
@@ -85,7 +85,7 @@ class Greenhouse(Generic):
         if "cover_letter_text" in api and not any(q["id"] == "cover_letter_text" for q in found):
             typed_letter = frame.locator("[data-testid=cover_letter-text]")
             if typed_letter.count():
-                typed_letter.first.click()  # "Enter manually" shows the cover letter's text box
+                human.click(typed_letter.first)  # "Enter manually" shows the cover letter's text box
                 found = browser.read_form(frame)
         out = []
         for q in found:

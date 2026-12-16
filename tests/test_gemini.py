@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import urllib.error
@@ -170,3 +171,36 @@ def test_gemini_skips_a_retired_model_and_tries_the_next():
     c = GeminiClient(api_key="k", models=["model-a", "model-b"], opener=opener, sleep=lambda s: None)
     data, usage = call_json(c, system="S", user="U", schema={})
     assert data == {"ok": 1} and usage["model"] == "model-b"
+
+
+def test_gemini_sends_pictures_after_the_text():
+    c, opener = client([(200, ok_body({"ok": True}))])
+    call_json(c, system="S", user="Which squares?", schema={"type": "object"}, images=[b"\x89PNG one"])
+    parts = json.loads(opener.requests[0].data)["contents"][0]["parts"]
+    assert parts == [{"text": "Which squares?"},
+                     {"inline_data": {"mime_type": "image/png", "data": base64.b64encode(b"\x89PNG one").decode()}}]
+
+
+def test_a_model_that_keeps_timing_out_hands_over_to_the_next():
+    calls = []
+
+    def opener(req, timeout=None):
+        calls.append(req.full_url)
+        if "/slow:" in req.full_url:
+            raise TimeoutError("The read operation timed out")
+        return io.BytesIO(json.dumps(ok_body({"ok": True})).encode())
+
+    c = GeminiClient(api_key="k", models=["slow", "quick"], opener=opener, sleep=lambda s: None, max_retries=0)
+    data, usage = call_json(c, system="S", user="U", schema={"type": "object"})
+    assert data == {"ok": True} and usage["model"] == "quick" and len(calls) == 2
+    call_json(c, system="S", user="U", schema={"type": "object"})
+    assert len(calls) == 3  # the slow model is passed over from then on
+
+
+def test_the_last_model_timing_out_fails_only_that_request():
+    def opener(req, timeout=None):
+        raise TimeoutError("The read operation timed out")
+
+    c = GeminiClient(api_key="k", models=["slow"], opener=opener, sleep=lambda s: None, max_retries=1)
+    with pytest.raises(LLMRequestError):
+        call_json(c, system="S", user="U", schema={"type": "object"})

@@ -28,7 +28,7 @@ its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` mov
 python3 -m venv .venv
 .venv/bin/pip install -r tools/requirements.txt
 npm --prefix frontend install
-.venv/bin/playwright install chromium   # the browser that fills and sends applications
+.venv/bin/playwright install chrome     # Google Chrome: the browser that fills and sends applications (asks for sudo)
 cp .env.example .env              # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
 .venv/bin/flask --app backend import-files    # one time: components/ and profile/ into the database
@@ -52,6 +52,13 @@ scripts/serve-lan.sh   # also for your phone or laptop on the same network (or: 
 Start the app from your desktop session, not over SSH: the browser that sends applications, Sign in to a site and the
 macro recorder open windows there. Without a display the browser runs hidden, and an application that hits a captcha
 waits for you until you start the app from the desktop.
+
+Hiring sites check that a person is applying, often without showing anything (an invisible reCAPTCHA scores the
+browser at Submit). The app's browser is Google Chrome started as you would start it, without the switches automation
+tools add, with Playwright attached to it; the mouse travels to what it clicks and keys come at a person's pace.
+Without Google Chrome, Playwright's Chromium (`.venv/bin/playwright install chromium`) is used instead. To be trusted
+more, sign in to your Google account once with **Sign in to a site** (`https://accounts.google.com`). A shown browser
+passes more checks than a hidden one. The design is in `docs/superpowers/specs/2026-12-16-bot-checks-design.md`.
 
 On the LAN, other devices open the link the script prints once (`http://<this machine's IP>:8000/?key=…`); the key is
 then kept in a cookie. The key is created in `.env` (`LAN_ACCESS_KEY`) the first time; delete that line to get a new
@@ -116,8 +123,10 @@ screenshot of the filled form):
   site with no approved submission yet. In **Review** mode (Settings, or per send from the button's menu) every one
   stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit
   any answer, choose **Save to bank** or **This job only** for each new one, and **Approve & send** (the form is filled
-  again and sent). A captcha, an emailed code or a sign-in prompt sets an application aside under **Needs you**
-  without holding up the rest; **I'm here: run it now** runs it again with the window shown, so you can solve it or
+  again and sent). A captcha's check box ("I'm not a robot", hCaptcha's, Cloudflare's) is clicked for you, and a
+  picture puzzle behind it is solved with a vision model: NVIDIA's Nemotron Omni (`NVIDIA_API_KEY`), Claude through
+  Claude Code (`claude -p`, signed in as you are there) or Gemini (`GEMINI_API_KEY`), which see only the puzzle. A puzzle they can't solve, an emailed code or a sign-in prompt sets
+  an application aside under **Needs you** without holding up the rest; **I'm here: run it now** runs it again with the window shown, so you can solve it or
   type the code in the app. A send with no confirmation becomes **Unsure**, and you choose **Mark as sent** or
   **Submit again**: nothing is sent twice on its own. **Dry run** fills a form without sending it.
   - **Field bank**: what forms are filled with: your profile's details plus fields such as notice period, salary
@@ -174,7 +183,7 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/extract.py` | .docx / .pdf / .txt → paragraphs → sections |
 | `tools/parts.py` | sections → typed, deduplicated parts with stable ids |
 | `tools/keywords.py` | keyword dictionary loading and matching, keyword index |
-| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Bedrock), verdict cache, classification, rewrites |
+| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Bedrock, Claude Code), verdict cache, classification, rewrites |
 | `tools/status.py` | final status from verdict, profile, guards and overrides |
 | `tools/build_components.py` | the parts build (`run_build`) and its command line |
 | `tools/generate.py` | resume generator, hand changes (`apply_changes`), Markdown and .docx output |

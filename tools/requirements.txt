@@ -11,4 +11,5 @@ waitress
 httpx
 beautifulsoup4
 pytesseract
-playwright          # auto-apply; then: .venv/bin/playwright install chromium
+playwright          # auto-apply; then: .venv/bin/playwright install chrome
+pillow              # drawing numbers on captcha puzzles' squares (also reads screenshots with pytesseract)

@@ -1,10 +1,12 @@
 """LLM clients (Gemini, Groq, NVIDIA, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -51,8 +53,12 @@ class _DailyQuota(LLMStop):
     """One model's (daily) free-tier quota is used up; the client may rotate to its next model."""
 
 
+class _NoReply(LLMRequestError):
+    """One model kept timing out; the client may rotate to its next model (on the last one, only the request fails)."""
+
+
 GEMINI_FREE_MODELS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash",
-                      "gemini-3-flash-preview", "gemini-flash-latest", "gemini-2.5-flash"]
+                      "gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.5-flash-lite"]
 
 
 class GeminiClient:
@@ -105,14 +111,18 @@ class GeminiClient:
                     raise LLMRequestError(f"Gemini HTTP {e.code} after retries: {detail}") from None
             except (urllib.error.URLError, TimeoutError) as e:
                 if attempt == self.max_retries:
+                    if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                        raise _NoReply(f"{model}: no reply in {self.timeout} s") from None
                     raise LLMRequestError(f"Gemini connection failed: {e}") from None
             self.sleep(min(60, 2 ** (attempt + 1)))
         raise LLMRequestError("unreachable")
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
+                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
+        pictures = [{"inline_data": {"mime_type": "image/png", "data": _b64(i)}} for i in images]
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "contents": [{"role": "user", "parts": [{"text": user}, *pictures]}],
             "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
                                  "maxOutputTokens": max(max_tokens, 32768)},
         }
@@ -121,7 +131,7 @@ class GeminiClient:
             try:
                 data = self._post(body, model)
                 break
-            except _DailyQuota:
+            except (_DailyQuota, _NoReply):  # used up, or overloaded (503s, timeouts): the next model, if any
                 with self._rotate_lock:
                     if self.model == model:
                         if self._model_index + 1 >= len(self.models):
@@ -176,6 +186,18 @@ def _error_reason(full: str) -> str:
         if msg:
             full = str(msg)
     return re.sub(r"\s+", " ", full)[:300]
+
+
+def _b64(picture: bytes) -> str:
+    return base64.b64encode(picture).decode("ascii")
+
+
+def _content(user: str, images: tuple[bytes, ...]):
+    """An OpenAI-style user message: the text alone, or the text followed by the pictures (PNG)."""
+    if not images:
+        return user
+    return [{"type": "text", "text": user},
+            *({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_b64(i)}"}} for i in images)]
 
 
 class GroqClient:
@@ -251,9 +273,9 @@ class GroqClient:
             attempts += 1
             self.sleep(min(60, 2 ** attempts))
 
-    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
+    def _body(self, model: str, system: str, user: str, schema: dict, images: tuple[bytes, ...] = ()) -> dict:
         body = {"model": model,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": _content(user, images)}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "reply", "schema": schema, "strict": True}},
                 "max_completion_tokens": self.max_completion_tokens}
@@ -264,10 +286,11 @@ class GroqClient:
     def _reply_text(self, message: dict) -> str:
         return message.get("content") or ""
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
+                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
         while True:
             model = self._pick()
-            body = self._body(model, system, user, schema)
+            body = self._body(model, system, user, schema, images)
             try:
                 data = self._post(body)
                 break
@@ -311,11 +334,11 @@ class NvidiaClient(GroqClient):
         super().__init__(api_key, models, max_completion_tokens=max_completion_tokens, **kw)
         self.thinking, self.seed = thinking, seed
 
-    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
+    def _body(self, model: str, system: str, user: str, schema: dict, images: tuple[bytes, ...] = ()) -> dict:
         system = (f"{system}\n\nReply with one JSON object only (no prose, no code fences) that matches this JSON "
                   f"schema:\n{json.dumps(schema, ensure_ascii=False)}")
         body = {"model": model,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": _content(user, images)}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "reply", "schema": schema, "strict": True}},
                 "temperature": 1, "top_p": 0.95, "max_tokens": self.max_completion_tokens, "stream": False,
@@ -359,6 +382,45 @@ def groq_models() -> list[str]:
 
 def nvidia_models() -> list[str]:
     return [m.strip() for m in os.environ.get("NVIDIA_MODELS", "").split(",") if m.strip()] or list(NVIDIA_MODELS)
+
+
+class ClaudeCodeClient:
+    """Claude through the Claude Code command line (`claude -p`), signed in as you are there. It only answers: no
+    tools, MCP servers, settings files (so no hooks), commands or saved session."""
+
+    def __init__(self, command: str = "claude", timeout: int = 600, run=subprocess.run):
+        self.command, self.timeout, self.run = command, timeout, run
+
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
+                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
+        pictures = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _b64(i)}}
+                    for i in images]
+        message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": user}, *pictures]}}
+        command = [self.command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                   "--json-schema", json.dumps(schema), "--system-prompt", system, "--tools", "",
+                   "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"]
+        try:
+            done = self.run(command, input=json.dumps(message) + "\n", capture_output=True, text=True,
+                            timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            raise LLMRequestError(f"claude -p: no reply in {self.timeout} s") from None
+        result = next((e for e in map(_json_or_none, reversed(done.stdout.splitlines()))
+                       if isinstance(e, dict) and e.get("type") == "result"), None)
+        if result is None:
+            raise LLMRequestError(f"claude -p failed (exit {done.returncode}): {done.stderr.strip()[-300:]}")
+        reply = result.get("structured_output")
+        if result.get("is_error") or not isinstance(reply, dict):
+            raise LLMRequestError(f"claude -p: {str(result.get('result') or result.get('subtype'))[:300]}")
+        usage = result.get("usage") or {}
+        return reply, {k: int(usage.get(k, 0) or 0) for k in
+                       ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+
+
+def _json_or_none(line: str):
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
 
 
 def make_client(provider: str = "bedrock"):
@@ -420,9 +482,14 @@ def cache_key(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000) -> tuple[dict, dict]:
+def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000,
+              images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
+    """A structured reply; `images` (PNG bytes) go with the text to the Gemini, Groq, NVIDIA and Claude Code clients."""
     if hasattr(client, "complete_json"):
-        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
+        pictures = {"images": tuple(images)} if images else {}  # text-only clients needn't take the argument
+        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens, **pictures)
+    if images:
+        raise LLMUnavailable("Pictures need the Gemini, Groq, NVIDIA or Claude Code client.")
     resp = client.beta.messages.create(
         model=client_model(client),
         max_tokens=max_tokens,

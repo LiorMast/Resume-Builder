@@ -213,6 +213,23 @@ def test_unattended_challenge_needs_you_and_closes(tmp_path):
     assert got["needs"].startswith("A captcha appeared") and session.closed and session.filled_with is None
 
 
+def test_a_captcha_the_app_clears_lets_the_run_go_on(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, challenges=["captcha", ""], solves="Solved the picture puzzle with Nemotron.")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "submitted" and session.captcha_tries == 1 and session.challenges == []
+    assert "Solved the picture puzzle with Nemotron." in [e["message"] for e in store.list_events(app["id"])]
+
+
+def test_a_captcha_the_app_cannot_clear_still_needs_you(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, challenges=["captcha"])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"], session.captcha_tries) == ("needs_you", "captcha", 1)
+
+
 def test_attended_code_is_entered_then_confirmed(tmp_path):
     app = new_app(attended=True)
     session = FakeSession(KNOWN, submit_result="", challenges=["", "code"], outcome="confirmed")

@@ -2,14 +2,13 @@
 question. The location is chosen from Lever's own suggestions: choosing one is what fills its hidden selectedLocation."""
 from __future__ import annotations
 
-import random
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser
+from backend.apply import browser, human
 from backend.apply.browser import FillError
 from backend.apply.sites.generic import Generic
 
@@ -74,8 +73,9 @@ class Lever(Generic):
 def _choose_place(frame: Frame, question: dict, value: str) -> None:
     """Type the place and click Lever's suggestion that starts with it ("Netanya" → "Netanya, ISR")."""
     box = frame.locator(question["locator"]).first
+    human.click(box)
     box.fill("")
-    box.press_sequentially(value, delay=random.uniform(20, 60))
+    human.type_keys(box, value)
     suggestions = frame.locator(SUGGESTION).filter(visible=True)
     try:
         suggestions.first.wait_for(state="visible", timeout=SUGGESTION_WAIT_MS)
@@ -85,4 +85,4 @@ def _choose_place(frame: Frame, question: dict, value: str) -> None:
     choice = browser.starting_with(value, texts)
     if choice is None:
         raise FillError(f"No place “{value}” for “{question['label']}”")
-    suggestions.nth(texts.index(choice)).click()
+    human.click(suggestions.nth(texts.index(choice)))

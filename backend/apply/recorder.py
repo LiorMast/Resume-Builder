@@ -20,7 +20,7 @@ from pathlib import Path
 from playwright.sync_api import Page
 
 from backend import store
-from backend.apply import bank, browser
+from backend.apply import bank, browser, chrome, human
 from backend.apply.browser import BrowserBusy, FillError
 
 __all__ = ["PASSWORD_WARNING", "FillError", "RecorderUnavailable", "bind_values", "clean_steps", "parse_codegen",
@@ -427,7 +427,9 @@ def _act(page: Page, step: dict, values: dict, files: dict[str, Path]) -> None:
     target = _target(page, step)
     if action == "wait":
         target.wait_for(state="visible", timeout=WAIT_MS)
-    elif action in ("click", "dblclick", "check", "uncheck"):
+    elif action == "click":
+        human.click(target, timeout=WAIT_MS)
+    elif action in ("dblclick", "check", "uncheck"):
         getattr(target, action)(timeout=WAIT_MS)
     elif action == "fill":
         target.wait_for(state="visible", timeout=WAIT_MS)
@@ -472,11 +474,14 @@ _window = threading.Lock()  # one recorder or sign-in window at a time
 
 
 def _command(kind: str, url: str, out: Path | None) -> list[str]:
-    playwright = [sys.executable, "-m", "playwright"]
-    profile = str(browser.profile_dir())
+    """The recorder is Playwright's (on the app's browser, so the profile never changes hands between versions);
+    the sign-in window is the app's Chrome as a person would open it, so sites (Google too) let you sign in."""
+    profile = browser.profile_dir()
     if kind == "codegen":
-        return [*playwright, "codegen", "--target", "python", "--user-data-dir", profile, "-o", str(out), url]
-    return [*playwright, "open", "--user-data-dir", profile, url]
+        channel = chrome.executable()[1]
+        return [sys.executable, "-m", "playwright", "codegen", "--target", "python",
+                *(["--channel", channel] if channel else []), "--user-data-dir", str(profile), "-o", str(out), url]
+    return chrome.command(profile, headed=True, debug=False, url=url)
 
 
 def bank_and_profile() -> tuple[list[dict], dict]:

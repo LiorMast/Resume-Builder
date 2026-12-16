@@ -6,7 +6,7 @@ import re
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser
+from backend.apply import browser, human
 from backend.apply.sites.recipe import Recipe
 
 APPLY_TEXTS = r"^\s*(apply( now| for this (job|position|role))?|הגש(ת)? מועמדות|הגישו מועמדות|שלח(ו)? (קורות חיים|קו\"ח)|להגשת מועמדות)\s*$"
@@ -56,7 +56,7 @@ class Generic(Recipe):
             apply = page.get_by_role("button", name=label).or_(page.get_by_role("link", name=label)).filter(visible=True)
             if apply.count():
                 apply.first.evaluate("(e) => e.removeAttribute('target')")  # stay in this tab
-                apply.first.click()
+                human.click(apply.first)
                 settle(page)
         return browser.best_frame(page)
 
