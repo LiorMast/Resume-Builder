@@ -298,7 +298,7 @@ def test_settings_documents_meta_and_rebuild(client, monkeypatch):
     assert client.get("/api/settings/json/nope").status_code == 404
 
     meta = client.get("/api/meta").json
-    assert meta["parts"] == len(PARTS) and meta["profile"] and set(meta["providers"]) >= {"gemini", "groq"}
+    assert meta["parts"] == len(PARTS) and meta["profile"] and set(meta["providers"]) == {"gemini", "groq", "nvidia", "claude"}
     assert meta["rebuild_needed"] is False  # never built: nothing to compare against
 
     seen = {}
@@ -440,3 +440,11 @@ def test_pdf_download_without_libreoffice(client, monkeypatch):
     jid = _job(client)["job"]["id"]
     r = client.get(f"/api/jobs/{jid}/download?format=pdf")
     assert r.status_code == 503 and "LibreOffice is not installed" in r.json["error"]
+
+
+def test_claude_is_ready_when_claude_code_is_installed(monkeypatch):
+    from backend.api import settings
+    monkeypatch.setattr(settings.shutil, "which", lambda name: "/usr/bin/claude")
+    assert settings.provider_ready("claude")
+    monkeypatch.setattr(settings.shutil, "which", lambda name: None)
+    assert not settings.provider_ready("claude")

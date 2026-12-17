@@ -181,7 +181,7 @@ screenshot of the filled form):
   browser shows while applying), rebuild, and the keyword dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
-documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude on Bedrock).
+documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)).
 
 ## Layout
 
@@ -190,7 +190,7 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/extract.py` | .docx / .pdf / .txt → paragraphs → sections |
 | `tools/parts.py` | sections → typed, deduplicated parts with stable ids |
 | `tools/keywords.py` | keyword dictionary loading and matching, keyword index |
-| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Bedrock, Claude Code), verdict cache, classification, rewrites |
+| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)), verdict cache, classification, rewrites |
 | `tools/status.py` | final status from verdict, profile, guards and overrides |
 | `tools/build_components.py` | the parts build (`run_build`) and its command line |
 | `tools/generate.py` | resume generator, hand changes (`apply_changes`), Markdown and .docx output |

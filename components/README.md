@@ -39,7 +39,7 @@ into macros, so it stays in the database.
 | `--provider gemini` (default) | Google Gemini REST API; needs `GEMINI_API_KEY` |
 | `--provider groq` | Groq (OpenAI-compatible) API; needs `GROQ_API_KEY`. Free tier: 8K tokens/min and a daily token cap per model, so use `--batch-size 6` |
 | `--provider nvidia` | NVIDIA API catalog (build.nvidia.com, OpenAI-compatible); needs `NVIDIA_API_KEY`. Default model `nvidia/nemotron-3.5-bolt-e4b` with reasoning on; trial credits are rate-limited, so keep `--concurrency` low |
-| `--provider bedrock` | Claude on Amazon Bedrock; needs `AWS_BEARER_TOKEN_BEDROCK` (short-term key, ≤12 h) and `AWS_REGION` |
+| `--provider claude` | Claude through Claude Code (`claude -p`, Opus 5.5, medium effort); needs `claude` on the PATH, signed in. It runs on your Claude plan, so `--estimate` shows $0 |
 | `--batch-size N` | Parts per request (default 40). On the Gemini free tier use ~120: quota is counted per request |
 | `--concurrency N` | Parallel requests (default 4; use 1–2 on the free tier) |
 | `GEMINI_MODELS` | Comma-separated models to try in order. When one hits its daily quota or stays overloaded (HTTP 503), the run moves to the next. Default: `GEMINI_MODEL` (gemini-3.5-flash), then the other free Flash models |
@@ -122,7 +122,7 @@ How a status is decided, in order:
   `highlights`), then rebuild. This is free: verdicts are cached independently of fact status.
 - **Confirm a skill:** set its `skillInventory` tier to `"evidenced"` and add a reason to `evidence`. Also free.
 - **Add, remove or reword a fact, or change dates:** the fact sheet sent to the LLM changes, so every part is
-  re-checked on the next `--llm` run (free on the Gemini free tier but slow — about 25 requests; about $8–10 on Bedrock). Run `--estimate` first.
+  re-checked on the next `--llm` run (free on the Gemini free tier but slow — about 25 requests; with Claude Code it counts against your Claude plan's usage). Run `--estimate` first.
 - **Correct a single verdict:** add `"<part_id>": {"status": "...", "note": "..."}` under `overrides`.
 
 ## `keywords.json`

@@ -23,9 +23,9 @@ export function statusTone(s: string): 'ok' | 'warn' | 'bad' | 'edit' {
 
 export const statusLabel = (s: string) => (s === 'llm' ? 'AI-written' : s)
 
-export const PROVIDERS = ['gemini', 'groq', 'nvidia', 'bedrock'] as const
+export const PROVIDERS = ['gemini', 'groq', 'nvidia', 'claude'] as const
 export const PROVIDER_LABELS: Record<string, string> = {
-  gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA', bedrock: 'Claude on Bedrock',
+  gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA', claude: 'Claude (Claude Code)',
 }
 
 /** The numeric resume options, as the Options popover and the Settings defaults both show them. */

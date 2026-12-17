@@ -67,7 +67,9 @@ function Provider({ value }: { value: string }) {
         <label key={p} className="bg-card flex items-center gap-3 rounded-md border px-3 py-2">
           <input type="radio" name="provider" checked={value === p} onChange={() => save.mutate(p)} className="accent-[var(--primary)]" />
           <span className="flex-1 font-medium">{PROVIDER_LABELS[p]}</span>
-          {meta && (meta.providers[p] ? <span className="text-ok text-xs">key set</span> : <span className="text-muted-foreground text-xs">no key in .env</span>)}
+          {meta && (meta.providers[p]
+            ? <span className="text-ok text-xs">{p === 'claude' ? 'installed' : 'key set'}</span>
+            : <span className="text-muted-foreground text-xs">{p === 'claude' ? 'claude not found' : 'no key in .env'}</span>)}
         </label>
       ))}
       <p className="text-muted-foreground pt-1 text-xs">API keys stay in the .env file; they are never stored in the database.</p>

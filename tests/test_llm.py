@@ -152,13 +152,14 @@ def test_malformed_reply_is_split_then_unreviewed(tmp_path):
 def test_load_env_file_fills_missing_without_overriding(tmp_path, monkeypatch):
     from tools.llm import load_env_file
     env = tmp_path / ".env"
-    env.write_text('# comment\nexport AWS_REGION="eu-north-1"\nAWS_BEARER_TOKEN_BEDROCK=abc=def\n\nBAD LINE\n', encoding="utf-8")
-    monkeypatch.delenv("AWS_REGION", raising=False)
-    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "already-set")
-    assert load_env_file(env) == ["AWS_REGION"]
+    env.write_text('# comment\nexport RB_TEST_REGION="eu-north-1"\nRB_TEST_TOKEN=abc=def\n\nBAD LINE\n', encoding="utf-8")
+    monkeypatch.delenv("RB_TEST_REGION", raising=False)
+    monkeypatch.setenv("RB_TEST_TOKEN", "already-set")
+    assert load_env_file(env) == ["RB_TEST_REGION"]
     import os
-    assert os.environ["AWS_REGION"] == "eu-north-1"
-    assert os.environ["AWS_BEARER_TOKEN_BEDROCK"] == "already-set"
+    assert os.environ["RB_TEST_REGION"] == "eu-north-1"
+    monkeypatch.delenv("RB_TEST_REGION")  # set by load_env_file: removed again after the test
+    assert os.environ["RB_TEST_TOKEN"] == "already-set"
     assert load_env_file(tmp_path / "missing.env") == []
 
 

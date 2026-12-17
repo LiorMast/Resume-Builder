@@ -6,7 +6,7 @@ source resumes are read from --root.
 
 Usage:
   .venv/bin/python tools/build_components.py [--root "reference material"] [--llm] [--estimate]
-      [--provider gemini|groq|nvidia|bedrock] [--batch-size 40] [--concurrency 4] [--reverse]
+      [--provider gemini|groq|nvidia|claude] [--batch-size 40] [--concurrency 4] [--reverse]
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _parse_args(argv):
     ap.add_argument("--estimate", action="store_true", help="print the projected LLM cost and stop")
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=40, help="parts per LLM request")
-    ap.add_argument("--provider", choices=("gemini", "groq", "nvidia", "bedrock"), default="gemini",
+    ap.add_argument("--provider", choices=("gemini", "groq", "nvidia", "claude"), default="gemini",
                     help="LLM backend for --llm")
     ap.add_argument("--reverse", action="store_true",
                     help="send batches from the end of the queue (run a second provider alongside without overlap)")

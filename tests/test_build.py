@@ -1,5 +1,7 @@
 import csv
 
+import pytest
+
 from tests.docx_fixture import make_docx
 from tests.profile_fixture import mini_profile
 from tools.build_components import run_build
@@ -105,12 +107,19 @@ def test_estimate_makes_no_calls(tmp_path):
     assert not (tmp_path / "c.jsonl").exists()
 
 
+def test_the_provider_option_offers_claude_not_bedrock(capsys):
+    from tools.build_components import _parse_args
+    assert _parse_args(["--provider", "claude"]).provider == "claude"
+    with pytest.raises(SystemExit):
+        _parse_args(["--provider", "bedrock"])
+
+
 def test_llm_without_credentials_exits_2(tmp_path):
     root = _status_tree(tmp_path)
     result = _build(tmp_path, root, llm=True, **_status_kwargs())
     assert result.exit_code == 2 and result.rows is None and "GEMINI_API_KEY" in result.report
-    result = _build(tmp_path, root, llm=True, provider="bedrock", **_status_kwargs())
-    assert result.exit_code == 2 and "AWS_BEARER_TOKEN_BEDROCK" in result.report
+    result = _build(tmp_path, root, llm=True, provider="claude", **_status_kwargs())
+    assert result.exit_code == 2 and "claude" in result.report
     result = _build(tmp_path, root, llm=True, provider="groq", reverse=True, **_status_kwargs())
     assert result.exit_code == 2 and "GROQ_API_KEY" in result.report
     result = _build(tmp_path, root, llm=True, provider="nvidia", **_status_kwargs())

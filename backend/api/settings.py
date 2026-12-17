@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,13 +14,21 @@ from flask import jsonify
 from backend import postings, resumes, store
 from backend.api import ApiError, body, bp
 from backend.db import engine
+from tools import llm
 from tools.keywords import CATEGORIES, parse_keywords
 from tools.status import SEVERITY
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDERS = {"gemini": ("GEMINI_API_KEY",), "groq": ("GROQ_API_KEY",), "nvidia": ("NVIDIA_API_KEY",),
-             "bedrock": ("AWS_BEARER_TOKEN_BEDROCK", "AWS_REGION")}
+             "claude": ()}  # AI provider: the keys it needs in .env (Claude runs through Claude Code instead)
 REBUILD_INPUTS = ("keywords", "status_overrides")  # documents whose changes need a rebuild
+
+
+def provider_ready(name: str) -> bool:
+    """Every key the provider needs is set, and for Claude, Claude Code (`claude`) is on the PATH."""
+    if name == "claude" and not shutil.which(llm.CLAUDE_COMMAND):
+        return False
+    return all(os.environ.get(k) for k in PROVIDERS[name])
 
 
 def _when(iso: str | None) -> dt.datetime:
@@ -41,7 +50,7 @@ def meta():
     d = store.data()
     return jsonify({"parts": len(d.rows), "keywords": len(d.keywords), "jobs": len(store.list_jobs()),
                     "profile": d.profile is not None,
-                    "providers": {p: all(os.environ.get(k) for k in keys) for p, keys in PROVIDERS.items()},
+                    "providers": {p: provider_ready(p) for p in PROVIDERS},
                     "rebuild_needed": rebuild_needed(), "ocr_langs": postings.ocr_languages(),
                     "built_at": store.get_doc("built_at")})
 
