@@ -1,5 +1,4 @@
 """The Claude Code client: Claude through `claude -p`, signed in as you are there."""
-import base64
 import json
 import subprocess
 
@@ -29,12 +28,11 @@ def result(**fields):
             "usage": {"input_tokens": 2, "output_tokens": 110, "cache_creation_input_tokens": 1137}, **fields}
 
 
-def ask(run, images=(b"PNG1",)):
-    return call_json(ClaudeCodeClient(run=run, timeout=30), system="Solve it.", user="Where?", schema=SCHEMA,
-                     images=images)
+def ask(run):
+    return call_json(ClaudeCodeClient(run=run, timeout=30), system="Solve it.", user="Where?", schema=SCHEMA)
 
 
-def test_claude_gets_the_text_and_pictures_and_answers_in_the_schema():
+def test_claude_gets_the_text_and_answers_in_the_schema():
     run = Run({"type": "system", "subtype": "init"}, result(structured_output={"points": [{"x": 1, "y": 2}]}))
     reply, usage = ask(run)
     assert reply == {"points": [{"x": 1, "y": 2}]}
@@ -47,10 +45,7 @@ def test_claude_gets_the_text_and_pictures_and_answers_in_the_schema():
     assert cmd[cmd.index("--tools") + 1] == "" and cmd[cmd.index("--setting-sources") + 1] == ""
     assert {"--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"} <= set(cmd)
     message = json.loads(kwargs["input"])
-    assert message["message"]["content"] == [
-        {"type": "text", "text": "Where?"},
-        {"type": "image", "source": {"type": "base64", "media_type": "image/png",
-                                     "data": base64.b64encode(b"PNG1").decode()}}]
+    assert message["message"]["content"] == [{"type": "text", "text": "Where?"}]
 
 
 @pytest.mark.parametrize("run, says", [

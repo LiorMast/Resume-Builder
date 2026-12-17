@@ -1,7 +1,6 @@
 """LLM clients (Gemini, Groq, NVIDIA, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
@@ -117,12 +116,10 @@ class GeminiClient:
             self.sleep(min(60, 2 ** (attempt + 1)))
         raise LLMRequestError("unreachable")
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
-                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
-        pictures = [{"inline_data": {"mime_type": "image/png", "data": _b64(i)}} for i in images]
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": user}, *pictures]}],
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
                                  "maxOutputTokens": max(max_tokens, 32768)},
         }
@@ -186,18 +183,6 @@ def _error_reason(full: str) -> str:
         if msg:
             full = str(msg)
     return re.sub(r"\s+", " ", full)[:300]
-
-
-def _b64(picture: bytes) -> str:
-    return base64.b64encode(picture).decode("ascii")
-
-
-def _content(user: str, images: tuple[bytes, ...]):
-    """An OpenAI-style user message: the text alone, or the text followed by the pictures (PNG)."""
-    if not images:
-        return user
-    return [{"type": "text", "text": user},
-            *({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{_b64(i)}"}} for i in images)]
 
 
 class GroqClient:
@@ -273,9 +258,9 @@ class GroqClient:
             attempts += 1
             self.sleep(min(60, 2 ** attempts))
 
-    def _body(self, model: str, system: str, user: str, schema: dict, images: tuple[bytes, ...] = ()) -> dict:
+    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
         body = {"model": model,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": _content(user, images)}],
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "reply", "schema": schema, "strict": True}},
                 "max_completion_tokens": self.max_completion_tokens}
@@ -286,11 +271,10 @@ class GroqClient:
     def _reply_text(self, message: dict) -> str:
         return message.get("content") or ""
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
-                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
         while True:
             model = self._pick()
-            body = self._body(model, system, user, schema, images)
+            body = self._body(model, system, user, schema)
             try:
                 data = self._post(body)
                 break
@@ -334,11 +318,11 @@ class NvidiaClient(GroqClient):
         super().__init__(api_key, models, max_completion_tokens=max_completion_tokens, **kw)
         self.thinking, self.seed = thinking, seed
 
-    def _body(self, model: str, system: str, user: str, schema: dict, images: tuple[bytes, ...] = ()) -> dict:
+    def _body(self, model: str, system: str, user: str, schema: dict) -> dict:
         system = (f"{system}\n\nReply with one JSON object only (no prose, no code fences) that matches this JSON "
                   f"schema:\n{json.dumps(schema, ensure_ascii=False)}")
         body = {"model": model,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": _content(user, images)}],
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "reply", "schema": schema, "strict": True}},
                 "temperature": 1, "top_p": 0.95, "max_tokens": self.max_completion_tokens, "stream": False,
@@ -391,11 +375,8 @@ class ClaudeCodeClient:
     def __init__(self, command: str = "claude", timeout: int = 600, run=subprocess.run):
         self.command, self.timeout, self.run = command, timeout, run
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
-                      images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
-        pictures = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _b64(i)}}
-                    for i in images]
-        message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": user}, *pictures]}}
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
+        message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": user}]}}
         command = [self.command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                    "--json-schema", json.dumps(schema), "--system-prompt", system, "--tools", "",
                    "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"]
@@ -486,14 +467,10 @@ def cache_key(*parts) -> str:
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000,
-              images: tuple[bytes, ...] = ()) -> tuple[dict, dict]:
-    """A structured reply; `images` (PNG bytes) go with the text to the Gemini, Groq, NVIDIA and Claude Code clients."""
+def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000) -> tuple[dict, dict]:
+    """A structured reply, from any of the clients."""
     if hasattr(client, "complete_json"):
-        pictures = {"images": tuple(images)} if images else {}  # text-only clients needn't take the argument
-        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens, **pictures)
-    if images:
-        raise LLMUnavailable("Pictures need the Gemini, Groq, NVIDIA or Claude Code client.")
+        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
     resp = client.beta.messages.create(
         model=client_model(client),
         max_tokens=max_tokens,

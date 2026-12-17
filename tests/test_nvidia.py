@@ -1,4 +1,3 @@
-import base64
 import json
 
 import pytest
@@ -84,15 +83,6 @@ def test_make_client_nvidia(monkeypatch):
 def test_nvidia_models_are_priced_as_free():
     assert prices_for("nvidia/nemotron-3.5-bolt-e4b")["input"] == 0
     assert spend_usd({"input_tokens": 10**6, "output_tokens": 10**6}, "nvidia/nemotron-3.5-bolt-e4b") == 0
-
-
-def test_nvidia_sends_pictures_after_the_text():
-    c, opener, _ = client([(200, ok_body({"squares": [1, 5]}))], models=("nvidia/omni",))
-    data, _ = call_json(c, system="S", user="Which squares?", schema={"type": "object"}, images=[b"\x89PNG one"])
-    content = json.loads(opener.requests[0].data)["messages"][1]["content"]
-    assert data == {"squares": [1, 5]} and content == [
-        {"type": "text", "text": "Which squares?"},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b"\x89PNG one").decode()}}]
 
 
 def test_text_only_requests_are_unchanged():

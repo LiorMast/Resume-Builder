@@ -1,4 +1,3 @@
-import base64
 import io
 import json
 import urllib.error
@@ -171,14 +170,6 @@ def test_gemini_skips_a_retired_model_and_tries_the_next():
     c = GeminiClient(api_key="k", models=["model-a", "model-b"], opener=opener, sleep=lambda s: None)
     data, usage = call_json(c, system="S", user="U", schema={})
     assert data == {"ok": 1} and usage["model"] == "model-b"
-
-
-def test_gemini_sends_pictures_after_the_text():
-    c, opener = client([(200, ok_body({"ok": True}))])
-    call_json(c, system="S", user="Which squares?", schema={"type": "object"}, images=[b"\x89PNG one"])
-    parts = json.loads(opener.requests[0].data)["contents"][0]["parts"]
-    assert parts == [{"text": "Which squares?"},
-                     {"inline_data": {"mime_type": "image/png", "data": base64.b64encode(b"\x89PNG one").decode()}}]
 
 
 def test_a_model_that_keeps_timing_out_hands_over_to_the_next():
