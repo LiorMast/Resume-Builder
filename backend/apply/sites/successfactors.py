@@ -13,9 +13,10 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.browser import FillError
 from backend.apply.sites.generic import Generic, settle
+from humanbrowser import human
 
 HOST = re.compile(r"(^|\.)(sapsf\.com|successfactors\.(com|eu))$")
 JOB_PATH = re.compile(r"^/job/[^/]+/\d+/?$")

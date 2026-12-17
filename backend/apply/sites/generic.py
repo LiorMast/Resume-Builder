@@ -6,8 +6,9 @@ import re
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.sites.recipe import Recipe
+from humanbrowser import human
 
 # a button's name: its words, with spaces and icon-font glyphs (CSS adds them: IBI's arrow is U+E907) around them
 EDGE = r"[\s\ue000-\uf8ff]*"

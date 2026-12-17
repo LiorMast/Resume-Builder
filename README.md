@@ -26,7 +26,7 @@ its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` mov
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r tools/requirements.txt
+.venv/bin/pip install -r tools/requirements.txt   # needs the humanbrowser library cloned beside this folder (../humanbrowser)
 npm --prefix frontend install
 .venv/bin/playwright install chrome     # Google Chrome: the browser that fills and sends applications (asks for sudo)
 sudo apt install xvfb             # an invisible screen for the hidden browser (without it, it runs headless)
@@ -60,7 +60,9 @@ tools add, with Playwright attached to it; the mouse travels to what it clicks a
 Without Google Chrome, Playwright's Chromium (`.venv/bin/playwright install chromium`) is used instead. To be trusted
 more, sign in to your Google account once with **Sign in to a site** (`https://accounts.google.com`). Hidden, the
 browser runs as when shown, on an invisible screen (Xvfb), so checks see the same browser either way. Without Xvfb it
-runs headless, which checks spot more often. The design is in `docs/superpowers/specs/2026-12-16-bot-checks-design.md`.
+runs headless, which checks spot more often. This bot-check code (the clean Chrome, the human-paced mouse and keys,
+the captcha boxes and picture puzzles) lives in the humanbrowser library (`../humanbrowser`), with its design in that
+library's `docs/design.md`.
 
 On the LAN, other devices open the link the script prints once (`http://<this machine's IP>:8000/?key=…`); the key is
 then kept in a cookie. The key is created in `.env` (`LAN_ACCESS_KEY`) the first time; delete that line to get a new

@@ -7,8 +7,9 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.sites.generic import APPLY_TEXTS, Generic
+from humanbrowser import human
 
 HOSTS = {"comeet.com", "www.comeet.com"}
 FIRST_FIELD = "#inputFirstName"

@@ -8,7 +8,7 @@ def no_real_credentials(monkeypatch):
                  "NVIDIA_API_KEY", "NVIDIA_MODELS", "NVIDIA_THINKING",
                  "AWS_BEARER_TOKEN_BEDROCK", "AWS_REGION"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr("backend.apply.puzzle.CLAUDE_CODE", "claude-is-not-called-in-tests")  # it needs no key
+    monkeypatch.setattr("humanbrowser.vision.CLAUDE_COMMAND", "claude-is-not-called-in-tests")  # it needs no key
 
 
 @pytest.fixture(autouse=True)

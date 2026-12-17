@@ -9,6 +9,7 @@ import pytest
 from backend import store
 from backend.apply import recorder
 from backend.apply.recorder import PASSWORD_WARNING, bind_values, parse_codegen
+from humanbrowser.chrome import Found
 from tests.test_api import _job, client  # noqa: F401  (the app with a profile, parts and keywords)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "apply"
@@ -171,7 +172,7 @@ def test_recording_reads_the_file_and_deletes_it(monkeypatch, tmp_path):
 def test_the_windows_use_the_apps_browser(monkeypatch, tmp_path, channel):
     """Sign in opens the app's Chrome as a person would (no automation switches); the recorder runs on that browser."""
     monkeypatch.setattr(recorder.browser, "profile_dir", lambda: tmp_path)
-    monkeypatch.setattr(recorder.chrome, "executable", lambda: ("/opt/google/chrome/chrome", channel))
+    monkeypatch.setattr(recorder.chrome, "find", lambda *a, **k: Found("/opt/google/chrome/chrome", channel))
     sign_in = recorder._command("open", "https://accounts.google.com", None)
     assert sign_in[0] == "/opt/google/chrome/chrome" and sign_in[-1] == "https://accounts.google.com"
     assert f"--user-data-dir={tmp_path}" in sign_in and "--remote-debugging-port=0" not in sign_in

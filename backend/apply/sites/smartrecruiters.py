@@ -11,9 +11,10 @@ from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.browser import FillError
 from backend.apply.sites.generic import Generic
+from humanbrowser import human
 
 HOST = "jobs.smartrecruiters.com"
 FORM_PATH = "/oneclick-ui/"

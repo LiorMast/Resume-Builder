@@ -8,8 +8,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Frame
 
-from backend.apply import human
 from backend.apply.sites.generic import Generic
+from humanbrowser import human
 
 HOST = "jobs.jobvite.com"
 SELECT = "button[jv-add-attachment][attachment-label=Resume]"

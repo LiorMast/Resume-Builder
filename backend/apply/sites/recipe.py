@@ -5,8 +5,9 @@ from pathlib import Path
 
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.browser import FillError, NotSent
+from humanbrowser import human
 
 
 ENABLE_WAIT_MS = 3000

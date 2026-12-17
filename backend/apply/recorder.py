@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import ast
 import copy
-import os
 import random
 import re
 import shutil
@@ -20,8 +19,9 @@ from pathlib import Path
 from playwright.sync_api import Page
 
 from backend import store
-from backend.apply import bank, browser, chrome, human
+from backend.apply import bank, browser
 from backend.apply.browser import BrowserBusy, FillError
+from humanbrowser import chrome, human
 
 __all__ = ["PASSWORD_WARNING", "FillError", "RecorderUnavailable", "bind_values", "clean_steps", "parse_codegen",
            "recording", "run_steps", "start_recording", "start_sign_in"]
@@ -478,7 +478,7 @@ def _command(kind: str, url: str, out: Path | None) -> list[str]:
     the sign-in window is the app's Chrome as a person would open it, so sites (Google too) let you sign in."""
     profile = browser.profile_dir()
     if kind == "codegen":
-        channel = chrome.executable()[1]
+        channel = chrome.find().channel
         return [sys.executable, "-m", "playwright", "codegen", "--target", "python",
                 *(["--channel", channel] if channel else []), "--user-data-dir", str(profile), "-o", str(out), url]
     return chrome.command(profile, headed=True, debug=False, url=url)
@@ -509,7 +509,7 @@ def _open_window(kind: str, url: str, out: Path | None, on_exit) -> None:
                                 text=True)
     except BaseException:
         if lock is not None:
-            os.close(lock)
+            lock.release()
         worker.resume_browser()
         _window.release()
         raise
@@ -519,7 +519,7 @@ def _open_window(kind: str, url: str, out: Path | None, on_exit) -> None:
             _, err = proc.communicate()
             on_exit(err or "")
         finally:
-            os.close(lock)
+            lock.release()
             worker.resume_browser()
             _window.release()
 

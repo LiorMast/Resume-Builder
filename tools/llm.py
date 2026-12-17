@@ -423,6 +423,13 @@ def _json_or_none(line: str):
         return None
 
 
+def gemini_models() -> list[str]:
+    """The Gemini models to use, in turn: GEMINI_MODELS, else GEMINI_MODEL followed by the other free models."""
+    first = os.environ.get("GEMINI_MODEL", GEMINI_MODEL)
+    return [m.strip() for m in os.environ.get("GEMINI_MODELS", "").split(",") if m.strip()] or \
+        [first] + [m for m in GEMINI_FREE_MODELS if m != first]
+
+
 def make_client(provider: str = "bedrock"):
     if provider == "nvidia":
         if not os.environ.get("NVIDIA_API_KEY"):
@@ -436,10 +443,7 @@ def make_client(provider: str = "bedrock"):
     if provider == "gemini":
         if not os.environ.get("GEMINI_API_KEY"):
             raise LLMUnavailable("Gemini is not configured: set GEMINI_API_KEY (e.g. in the project's .env file).")
-        first = os.environ.get("GEMINI_MODEL", GEMINI_MODEL)
-        models = [m.strip() for m in os.environ.get("GEMINI_MODELS", "").split(",") if m.strip()] or \
-            [first] + [m for m in GEMINI_FREE_MODELS if m != first]
-        return GeminiClient(api_key=os.environ["GEMINI_API_KEY"], models=models,
+        return GeminiClient(api_key=os.environ["GEMINI_API_KEY"], models=gemini_models(),
                             min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "0") or 0))
     if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK") or not os.environ.get("AWS_REGION"):
         raise LLMUnavailable(

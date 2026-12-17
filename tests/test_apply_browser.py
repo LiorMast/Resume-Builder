@@ -1,4 +1,6 @@
 """The browser layer on real Chromium: the form reader, the fillers and challenge detection (skipped without Chromium)."""
+import http.server
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -6,7 +8,10 @@ import pytest
 
 pytest.importorskip("playwright.sync_api")
 
-from backend.apply import browser  # noqa: E402
+from backend.apply import browser, driver  # noqa: E402
+from humanbrowser import chrome  # noqa: E402
+from humanbrowser.captchas import Result  # noqa: E402
+from humanbrowser.errors import StartFailed  # noqa: E402
 
 pytestmark = pytest.mark.browser
 FORM = Path(__file__).parent / "fixtures" / "apply" / "generic_form.html"
@@ -1011,3 +1016,57 @@ def test_lever_fills_after_it_has_read_the_resume(page, monkeypatch, tmp_path):
                 {"{{resume}}": resume})
     page.wait_for_timeout(500)  # past the page's own fill
     assert page.input_value("[name=org]") == "Acme"
+
+
+# ---------------------------------------------------------------- captchas and the app's Chrome (humanbrowser)
+def test_detect_challenge_sees_an_unticked_captcha_box(page):
+    anchor = "https://www.google.com/recaptcha/api2/anchor?k=test&size=normal"
+    page.route("**/recaptcha/api2/anchor**", lambda r: r.fulfill(content_type="text/html", body=(
+        '<span id=recaptcha-anchor role=checkbox aria-checked=false style="display:block;width:28px;height:28px">'
+        "</span>")))
+    page.set_content(f'<iframe src="{anchor}" style="width:304px;height:78px;border:0"></iframe>')
+    page.wait_for_load_state("load")
+    assert browser.detect_challenge(page) == "captcha"
+
+
+def test_solve_captcha_says_what_cleared_it(monkeypatch):
+    monkeypatch.setattr(driver.captchas, "clear", lambda page, models: [Result("recaptcha", "puzzle", ("Nemotron",))])
+    monkeypatch.setattr(driver.vision, "from_env", lambda gemini_models: [])
+    assert driver.solve_captcha(None) == "Solved the picture puzzle with Nemotron."
+    monkeypatch.setattr(driver.captchas, "clear", lambda page, models: None)
+    assert driver.solve_captcha(None) == ""
+
+
+@pytest.fixture
+def site(tmp_path):
+    """A local page (127.0.0.1 counts as a secure origin, as a real site would be)."""
+    (tmp_path / "index.html").write_text("<p>hello</p>")
+    handler = lambda *a: http.server.SimpleHTTPRequestHandler(*a, directory=str(tmp_path))  # noqa: E731
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/"
+    server.shutdown()
+
+
+def test_a_chrome_you_closed_is_started_again(tmp_path, monkeypatch, site):
+    try:
+        chrome.find()
+    except StartFailed as e:
+        pytest.skip(f"No Chrome or Chromium on this machine: {e}")
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "profile"))
+    shared = browser.Browser()
+
+    def run():  # in a thread of its own, as in the worker (this module's Playwright holds the main thread)
+        try:
+            shared.page(headed=False)
+            first = shared._session.chrome.process
+            first.terminate()  # as closing its window would
+            first.wait(10)
+            page = shared.page(headed=False)
+            page.goto(site)
+            return shared._session.chrome.process is not first and page.inner_text("p") == "hello"
+        finally:
+            shared.close()
+
+    with ThreadPoolExecutor(1) as thread:
+        assert thread.submit(run).result(timeout=120)

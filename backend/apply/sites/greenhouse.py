@@ -7,9 +7,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Frame, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.sites.generic import Generic
 from backend.feed.boards import http_get
+from humanbrowser import human
 
 HOSTS = {"job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "boards.greenhouse.io",
          "boards.eu.greenhouse.io"}

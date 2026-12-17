@@ -21,11 +21,12 @@ from urllib.parse import urlsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 
-from backend.apply import browser, human
+from backend.apply import browser
 from backend.apply.answers import match_option
 from backend.apply.browser import FillError
 from backend.apply.model import normalize
 from backend.apply.sites.generic import Generic, confirmed, settle
+from humanbrowser import human
 
 HOST = re.compile(r"(^|\.)myworkday(jobs|site)\.com$")
 FLOW = "[data-automation-id=applyFlowPage]"

@@ -4,7 +4,6 @@ Everything here uses Playwright's sync API, so it belongs to the one thread that
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import random
 from pathlib import Path
@@ -12,13 +11,16 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page, sync_playwright
 
-from backend.apply import captcha, chrome, human
+import humanbrowser
 from backend.apply.answers import YES, match_option
 from backend.apply.model import normalize
+from humanbrowser import captchas, human
+from humanbrowser.platforms import Lock
 
 BUSY = "Another copy of the app is using the browser."
 TYPE_LIMIT = 200          # longer answers are pasted (fill), shorter ones typed
 OPTION_WAIT_MS = 3000     # how long a combobox may take to show its options
+LOCK_FILE = "resume-builder.lock"
 
 
 class BrowserBusy(Exception):
@@ -41,16 +43,13 @@ def profile_dir() -> Path:
     return folder
 
 
-def lock_profile(folder: Path) -> int:
-    """Hold the profile for this process. Headless Chromium doesn't lock its profile, so the app does (the lock goes
+def lock_profile(folder: Path) -> Lock:
+    """Hold the profile for this process. Headless Chrome doesn't lock its profile, so the app does (the lock goes
     away with the process, so it can't go stale)."""
-    fd = os.open(folder / "resume-builder.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
+        return humanbrowser.lock_profile(folder, LOCK_FILE)
+    except humanbrowser.ProfileBusy:
         raise BrowserBusy(BUSY) from None
-    return fd
 
 
 def has_display() -> bool:
@@ -62,47 +61,36 @@ class Browser:
     changes. Chrome's own first tab stays open, so closing an application's tab never quits Chrome."""
 
     def __init__(self):
-        self._playwright = None
-        self._chrome = None    # the Chrome process
-        self._browser = None   # Playwright's connection to it
-        self._context = None
+        self._playwright = None  # kept across launches
+        self._session = None     # humanbrowser's Chrome with Playwright attached, holding the profile
         self._headed = None
-        self._lock = None
 
     def page(self, *, headed: bool) -> Page:
-        if self._context is not None and (self._headed != headed or self._chrome.poll() is not None):
-            self.close()  # the other choice was asked for, or Chrome is gone (you closed its window)
-        if self._context is None:
-            folder = profile_dir()
-            self._lock = lock_profile(folder)
+        if self._session is not None and (self._headed != headed or not self._session.alive()):
+            self._session.close()  # the other choice was asked for, or Chrome is gone (you closed its window)
+            self._session = None
+        if self._session is None:
+            if self._playwright is None:
+                self._playwright = sync_playwright().start()
             try:
-                self._chrome, endpoint = chrome.launch(folder, headed=headed)
-                if self._playwright is None:
-                    self._playwright = sync_playwright().start()
-                self._browser = self._playwright.chromium.connect_over_cdp(endpoint)
-                self._browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "deny"})
-                self._context = self._browser.contexts[0]
-            except (chrome.StartFailed, PlaywrightError) as e:
-                self.close()
-                if chrome.IN_USE in str(e):
-                    raise BrowserBusy(BUSY) from e
+                session = humanbrowser.launch(profile_dir(), headed=headed, lock_file=LOCK_FILE,
+                                              playwright=self._playwright)
+            except humanbrowser.ProfileBusy as e:
+                raise BrowserBusy(BUSY) from e
+            try:
+                session.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "deny"})
+            except PlaywrightError:
+                session.close()
                 raise
-            self._headed = headed
-        return self._context.new_page()
+            self._session, self._headed = session, headed
+        return self._session.new_page()
 
     def close(self) -> None:
-        if self._browser is not None:
-            try:
-                self._browser.close()  # attached, not launched: this only lets go of Chrome
-            except PlaywrightError:
-                pass
-        if self._chrome is not None:
-            chrome.stop(self._chrome)
+        if self._session is not None:
+            self._session.close()
         if self._playwright is not None:
             self._playwright.stop()
-        if self._lock is not None:
-            os.close(self._lock)  # closing the file releases the lock
-        self._playwright = self._chrome = self._browser = self._context = self._headed = self._lock = None
+        self._playwright = self._session = self._headed = None
 
 
 # Shared by the scripts below: visibility, text, and a control's label as a person reads it.
@@ -483,7 +471,7 @@ def detect_challenge(page: Page) -> str:
             continue
     if "login" in found:
         return "login"
-    if "captcha" in found or captcha.pending(page) or captcha.puzzle(page):  # by their frames, also in shadow roots
+    if "captcha" in found or captchas.pending(page):  # boxes and puzzles by their frames, also in shadow roots
         return "captcha"
     return "code" if "code" in found else ""
 

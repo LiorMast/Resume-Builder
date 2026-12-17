@@ -7,11 +7,20 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
-from backend.apply import browser, captcha, puzzle, sites
+from backend.apply import browser, sites
 from backend.apply.browser import Browser
 from backend.apply.sites import Recipe
+from humanbrowser import captchas, vision
+from tools import llm
 
 OUTCOME_WAIT = 20   # seconds to look for a confirmation after Submit
+
+
+def solve_captcha(page: Page) -> str:
+    """What cleared the page's captchas, for the log ("" when they are left for you): a click on a box, or the
+    picture puzzle behind it solved with the vision models set up here."""
+    results = captchas.clear(page, models=vision.from_env(gemini_models=llm.gemini_models()))
+    return " ".join(r.describe() for r in results) if results else ""
 
 
 class PlaywrightSession:
@@ -63,10 +72,7 @@ class PlaywrightSession:
         return browser.detect_challenge(self.page)
 
     def solve_captcha(self) -> str:
-        """What cleared the captcha, for the log ("" when nothing did): a click on its box, or its puzzle solved."""
-        if captcha.click_boxes(self.page):
-            return captcha.CLICKED
-        return puzzle.solve(self.page)
+        return solve_captcha(self.page)
 
     def enter_code(self, code: str) -> None:
         self.recipe.enter_code(self.page, code)
