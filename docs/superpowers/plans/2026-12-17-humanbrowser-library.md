@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Move Resume Builder's bot-check code (clean Chrome launch, human-paced input, captcha boxes, picture puzzles) into a standalone library, `humanbrowser`, that can also attach to a browser it didn't start, has a platform seam for Windows, and takes new captcha kinds as plug-ins; then switch Resume Builder over to it.
+**Goal:** Move Resume Builder's bot-check code (clean Chrome launch, human-paced input, captcha boxes, picture puzzles) into a standalone library, `humanbrowser`, that can also attach to a browser it didn't start, has a platform seam for Windows, and takes new captcha kinds as plug-ins; switch Resume Builder over to it; and make `claude -p` Resume Builder's Claude provider in place of Bedrock.
 
 **Architecture:** Layers, each depending only on the ones before it: `platforms` (OS differences) → `chrome` (process, no Playwright) → `session` (launch/attach, Playwright over DevTools) → `human` (input) → `vision` (model clients) → `captchas` (a `Captcha` interface, a registry, and a shared `BoxCaptcha` for box-then-puzzle kinds). Almost all code is ported from `backend/apply/` with its tests; the defaults stay today's measured values.
 
@@ -20,6 +20,7 @@
 - A captcha that didn't clear is never reported as cleared.
 - No Resume Builder knowledge in the library: no `APPLY_BROWSER_DIR`, `resume-builder`, `GEMINI_MODEL`/`GEMINI_MODELS`, profile locations or app log wording beyond `Result.describe()`.
 - Resume Builder's profile lock file keeps the name `resume-builder.lock`.
+- Resume Builder's Claude provider is `"claude"` (`claude -p` with `--model claude-opus-5-5`, `--effort medium`, `--fallback-model claude-opus-4-8`), priced at $0; no `anthropic` SDK and no AWS variables remain.
 - Code style follows Resume Builder's: `from __future__ import annotations`, plain-words docstrings saying why, 120-column lines.
 - Tests: markers `browser` (needs Chromium; skipped without it) and `network` (real widgets; deselected by default with `-m "not network"`).
 - Resume Builder work happens on its branch `humanbrowser-library`; its unrelated uncommitted feed changes (`backend/feed/*`, `tests/test_feed_sites.py`) are never staged.
@@ -852,40 +853,221 @@ git commit -m "Auto-apply: bot-check code now comes from the humanbrowser librar
 
 ---
 
-### Task 9: Trim pictures and Claude Code out of `tools/llm.py`
+### Task 9: Trim picture support out of `tools/llm.py`
 
 **Files:**
-- Modify: `RB/tools/llm.py` (remove `ClaudeCodeClient`, `_json_or_none` if unused elsewhere, `_b64`, the `images` parameters of `GeminiClient.complete_json`, `GroqClient._body`/`complete_json`, `NvidiaClient._body`, `_content` and `call_json`)
-- Modify: `RB/tests/test_gemini.py` (drop `test_gemini_sends_pictures_after_the_text`), `RB/tests/test_nvidia.py` (drop `test_nvidia_sends_pictures_after_the_text`; keep `test_text_only_requests_are_unchanged`)
-- Delete: `RB/tests/test_claude_code.py`
+- Modify: `RB/tools/llm.py` (remove `_b64` and the `images` parameters of `GeminiClient.complete_json`, `GroqClient._body`/`complete_json`, `NvidiaClient._body`, `ClaudeCodeClient.complete_json`, `_content` and `call_json`; `ClaudeCodeClient` itself stays)
+- Modify: `RB/tests/test_gemini.py` (drop `test_gemini_sends_pictures_after_the_text`), `RB/tests/test_nvidia.py` (drop `test_nvidia_sends_pictures_after_the_text`; keep `test_text_only_requests_are_unchanged`), `RB/tests/test_claude_code.py` (`ask()` sends no pictures)
 
 **Interfaces:**
-- Produces: `call_json(client, *, system, user, schema, max_tokens=16000) -> tuple[dict, dict]` (no `images`).
+- Produces: `call_json(client, *, system, user, schema, max_tokens=16000) -> tuple[dict, dict]` and `complete_json(*, system, user, schema, max_tokens)` on every client, with no `images`.
 
-- [ ] **Step 1: Confirm nothing sends pictures any more**
+- [ ] **Step 1: Update the Claude Code test** so `ask(run)` passes no pictures and the message is text only:
 
-Run: `cd RB && grep -rnE "images=|ClaudeCodeClient" --include=*.py backend tools tests`
-Expected: matches only in `tools/llm.py` and the three tests listed above.
+```python
+    assert message["message"]["content"] == [{"type": "text", "text": "Where?"}]
+```
 
-- [ ] **Step 2: Remove the code and the tests listed above**
+This is a removal, so there is no failing test to write first: the updated test passes before and after, and Step 2's grep is what proves the pictures are gone.
 
-- [ ] **Step 3: Run the whole suite**
+- [ ] **Step 2: Confirm nothing else sends pictures**
+
+Run: `cd RB && grep -rnE "images=|images\b" --include=*.py backend tools tests`
+Expected: matches only in `tools/llm.py` and the two picture tests to drop.
+
+- [ ] **Step 3: Remove the picture code and the two picture tests**
+
+- [ ] **Step 4: Run the whole suite**
 
 Run: `cd RB && .venv/bin/python -m pytest -q`
 Expected: all pass.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
 cd RB && git add tools/llm.py tests/test_gemini.py tests/test_nvidia.py tests/test_claude_code.py
-git commit -m "LLM clients: pictures and Claude Code moved to humanbrowser"
+git commit -m "LLM clients: picture support moved to humanbrowser"
 ```
 
 ---
 
-### Task 10: Live check
+### Task 10: `claude -p` replaces Bedrock in the LLM layer
 
-**Files:** none changed; a throwaway script in the session's scratchpad.
+**Files:**
+- Modify: `RB/tools/llm.py` (constants, `LLMUnavailable` docstring, module docstring, `ClaudeCodeClient`, `make_client`, `call_json`, `PRICES`/`prices_for`, `_STOP_ERRORS`, `classify_parts`' error handling; `import anthropic` removed)
+- Modify: `RB/tools/requirements.txt` (drop `anthropic[bedrock]`)
+- Modify: `RB/tests/fake_llm.py`, `RB/tests/test_llm.py`, `RB/tests/test_claude_code.py`, `RB/tests/test_apply_ai.py:26`, `RB/tests/test_generate.py:74`, `RB/tests/conftest.py` (drop `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION`; set `tools.llm.CLAUDE_COMMAND` to `"claude-is-not-called-in-tests"` beside the library's patch, so no test reaches the real `claude`)
+
+**Interfaces:**
+- Produces:
+  - `MODEL = "claude-opus-5-5"`, `FALLBACK_MODEL = "claude-opus-4-8"`, `EFFORT = "medium"`, `CLAUDE_COMMAND = "claude"`.
+  - `ClaudeCodeClient(command: str = CLAUDE_COMMAND, timeout: int = 600, run=subprocess.run, model: str = MODEL, effort: str = EFFORT, fallback_model: str = FALLBACK_MODEL)`, with attribute `.model`; `complete_json(*, system, user, schema, max_tokens) -> tuple[dict, dict]`, whose usage dict includes `"model": self.model`.
+  - `make_client(provider: str = "claude")`: `"claude"` → `ClaudeCodeClient(shutil.which(CLAUDE_COMMAND))`, or `LLMUnavailable("Claude Code is not set up: `claude` was not found on the PATH. Install Claude Code and sign in.")`. Any other unknown provider raises `LLMUnavailable(f"Unknown AI provider: {provider}")`.
+  - `call_json(client, *, system, user, schema, max_tokens=16000)` always calls `client.complete_json(...)`.
+  - `prices_for(model)`: models starting with `claude-` → `PRICES["claude-subscription"]` (all zeros).
+  - `tests/fake_llm.FakeClient(replies)`: `complete_json(*, system, user, schema, max_tokens)`; records each call in `.calls` as `{"system", "user", "schema", "max_tokens"}`; replies as today (dict → returned with usage `{"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}`; exception → raised; callable → called with the recorded call; `(reply, "max_tokens")` → `LLMTruncated`; `(reply, "refusal")` → `LLMRefused`; `Raw` text → `LLMMalformed` when it isn't JSON).
+
+- [ ] **Step 1: Write the failing tests**
+
+In `tests/test_claude_code.py`:
+- drop the `"Not logged in"` case from `test_a_request_claude_cannot_answer_fails`;
+- in `test_claude_gets_the_text_and_pictures_and_answers_in_the_schema` (rename it `test_claude_gets_the_text_and_answers_in_the_schema`), add:
+
+```python
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5" and cmd[cmd.index("--effort") + 1] == "medium"
+    assert cmd[cmd.index("--fallback-model") + 1] == "claude-opus-4-8" and usage["model"] == "claude-opus-5-5"
+```
+
+and add:
+
+```python
+@pytest.mark.parametrize("says", ["Not logged in · Please run /login", "Claude AI usage limit reached|1766000000"])
+def test_signed_out_or_out_of_usage_stops_the_run(says):
+    with pytest.raises(LLMStop):
+        ask(Run(result(is_error=True, subtype="success", result=says)))
+```
+
+In `tests/test_llm.py`:
+- replace `test_make_client_without_env_raises` and `test_call_json_sends_model_effort_schema_and_cache_control` with the three tests below;
+- in `test_auth_error_midrun_keeps_finished_batches`, raise `LLMStop("Not logged in")` in place of the `anthropic.AuthenticationError`, and drop the `anthropic`/`httpx2` imports;
+- in `test_estimate_counts_uncached`, pass `model="gemini-3.5-flash"` for its `usd > 0` check and add `assert estimate(rows, mini_profile(), KWS, JsonlCache(tmp_path / "c.jsonl"), batch_size=2)["usd"] == 0`;
+- the helpers at lines 77 and 84 and the reads at lines 179 and 240 use `call["user"]` / `client.calls[0]["user"]` in place of `["messages"][0]["content"]`.
+
+```python
+def test_make_client_without_claude_code_raises(monkeypatch):
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    with pytest.raises(LLMUnavailable, match="claude"):
+        make_client("claude")
+
+def test_make_client_claude_runs_claude_code(monkeypatch):
+    monkeypatch.setattr(llm, "CLAUDE_COMMAND", "claude")
+    monkeypatch.setattr(llm.shutil, "which", lambda name: f"/usr/bin/{name}")
+    c = make_client("claude")
+    assert isinstance(c, ClaudeCodeClient) and c.command == "/usr/bin/claude" and c.model == "claude-opus-5-5"
+
+def test_call_json_asks_the_clients_complete_json():
+    client = FakeClient([{"ok": True}])
+    data, usage = call_json(client, system="SYS", user="USR", schema={"type": "object"})
+    assert data == {"ok": True} and usage["input_tokens"] == 100
+    assert client.calls == [{"system": "SYS", "user": "USR", "schema": {"type": "object"}, "max_tokens": 16000}]
+```
+
+`tests/test_apply_ai.py:26` and `tests/test_generate.py:74` read `c["user"]` in place of `c["messages"]`.
+
+Run: `cd RB && .venv/bin/python -m pytest tests/test_claude_code.py tests/test_llm.py -q`
+Expected: FAIL (no `--model` flag; `make_client("claude")` falls through to Bedrock).
+
+- [ ] **Step 2: Rewrite `tests/fake_llm.py`** to the `FakeClient` interface above (docstring: a fake client answering through `complete_json`, as every real client does).
+
+- [ ] **Step 3: Implement the changes in `tools/llm.py`**
+
+- `ClaudeCodeClient` adds `--model`, `--effort` and `--fallback-model` after `-p`'s existing flags.
+- An error result whose text matches `re.compile(r"not logged in|/login|usage limit|limit reached", re.I)` raises `LLMStop`; anything else stays `LLMRequestError`.
+- `make_client` loses the Bedrock branch, `call_json` loses its Bedrock branch, and `_STOP_ERRORS` and the `classify_parts` `except` drop the `anthropic` types.
+- `PRICES` drops `"anthropic.claude-opus-5-5"` and gains `"claude-subscription"`. `prices_for` falls back to Gemini's prices for models it doesn't know.
+- The module docstring names Claude Code in place of Bedrock.
+
+- [ ] **Step 4: Remove the SDK** and check nothing imports it
+
+Run: `cd RB && sed -i '/^anthropic\[bedrock\]$/d' tools/requirements.txt && .venv/bin/pip uninstall -y anthropic && grep -rnE "import anthropic|from anthropic" --include=*.py backend tools tests`
+Expected: `Successfully uninstalled anthropic-…`, then no grep output.
+
+- [ ] **Step 5: Run the whole suite**
+
+Run: `cd RB && .venv/bin/python -m pytest -q`
+Expected: all pass, except `tests/test_build.py::test_llm_without_credentials_exits_2`, which still asks for `"bedrock"` (fixed in Task 11).
+
+- [ ] **Step 6: Commit**
+
+```bash
+cd RB && git add tools/llm.py tools/requirements.txt tests/fake_llm.py tests/test_llm.py tests/test_claude_code.py \
+  tests/test_apply_ai.py tests/test_generate.py tests/conftest.py
+git commit -m "LLM: Claude through claude -p replaces Claude on Bedrock"
+```
+
+---
+
+### Task 11: The app around the Claude provider
+
+**Files:**
+- Modify: `RB/backend/api/settings.py:20-21,44-48` (provider list and readiness), `RB/frontend/src/lib/labels.ts:26-29`, `RB/frontend/src/pages/SettingsPage.tsx:70`, `RB/tools/build_components.py:9,42`, `RB/tests/test_build.py:112-113`, `RB/tests/test_api.py:301`, `RB/.env.example`, `RB/README.md:182,191`
+- Create: `RB/backend/migrations/versions/20261217_<new id>_claude_provider.py` (revises `a7c3e1f04b25`)
+- Test: `RB/tests/test_migrations.py`
+
+**Interfaces:**
+- Consumes: Task 10's `make_client("claude")`, `CLAUDE_COMMAND`.
+- Produces:
+  - `settings.PROVIDERS = {"gemini": ("GEMINI_API_KEY",), "groq": ("GROQ_API_KEY",), "nvidia": ("NVIDIA_API_KEY",), "claude": ()}`.
+  - `settings.provider_ready(name: str) -> bool`: every key set, and for `"claude"` `shutil.which(llm.CLAUDE_COMMAND)` found.
+  - `/api/meta`'s `providers` keeps the shape `{name: bool}`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+# tests/test_migrations.py
+def test_the_claude_migration_renames_a_saved_bedrock_choice(db):
+    module = importlib.import_module("backend.migrations.versions.20261217_<new id>_claude_provider")
+    for saved, after in (("bedrock", "claude"), ("gemini", "gemini")):
+        store.put_doc("llm_provider", saved)
+        with db.begin() as c, Operations.context(MigrationContext.configure(c)):
+            module.upgrade()
+        assert store.get_doc("llm_provider") == after
+```
+
+In `tests/test_build.py::test_llm_without_credentials_exits_2`, the Bedrock case becomes:
+
+```python
+    result = _build(tmp_path, root, llm=True, provider="claude", **_status_kwargs())
+    assert result.exit_code == 2 and "claude" in result.report
+```
+
+In `tests/test_api.py:301`, `set(meta["providers"]) == {"gemini", "groq", "nvidia", "claude"}`, plus:
+
+```python
+def test_claude_is_ready_when_claude_code_is_installed(monkeypatch):
+    monkeypatch.setattr(settings.shutil, "which", lambda name: "/usr/bin/claude")
+    assert settings.provider_ready("claude")
+    monkeypatch.setattr(settings.shutil, "which", lambda name: None)
+    assert not settings.provider_ready("claude")
+```
+
+Run: `cd RB && .venv/bin/python -m pytest tests/test_migrations.py tests/test_build.py tests/test_api.py -q`
+Expected: FAIL (no migration; `"claude"` is not a `--provider` choice; no `provider_ready`).
+
+- [ ] **Step 2: Implement**
+
+- **The migration's `upgrade()`:** `UPDATE documents SET value = '"claude"'::json WHERE key = 'llm_provider' AND value::text = '"bedrock"'`. The column is `JSON`, which has no `=`, hence the cast. `downgrade()` does the reverse.
+- **`settings.py`:** the `PROVIDERS` map and `provider_ready` as above, with `/meta` using `provider_ready`.
+- **`labels.ts`:** `PROVIDERS = ['gemini', 'groq', 'nvidia', 'claude']`, and the label `claude: 'Claude (Claude Code)'`.
+- **`SettingsPage.tsx:70`:** for `claude`, show "installed" or "claude not found" in place of "key set" or "no key in .env".
+- **`build_components.py`:** the `--provider` choices and the usage line name `claude`.
+- **`.env.example`:** drop the two AWS lines, and add `# Claude: install Claude Code and sign in (claude on PATH); no key needed`.
+- **`README.md`:** name "Claude (Claude Code, `claude -p`)" where it names Bedrock.
+
+- [ ] **Step 3: Run everything**
+
+Run: `cd RB && .venv/bin/alembic upgrade head && .venv/bin/python -m pytest -q && npm --prefix frontend run build && npm --prefix frontend test -- --run`
+Expected: the migration applies; all Python tests pass; the frontend builds and its tests pass.
+
+- [ ] **Step 4: Check no Bedrock is left**
+
+Run: `cd RB && grep -rniE "bedrock|AWS_BEARER|AWS_REGION" --include=*.py --include=*.ts --include=*.tsx --include=*.txt --include=*.example --include=README.md . | grep -v node_modules | grep -v migrations/versions | grep -v tests/test_migrations.py`
+Expected: no output.
+
+- [ ] **Step 5: Commit**
+
+```bash
+cd RB && git add backend/api/settings.py backend/migrations/versions frontend/src/lib/labels.ts \
+  frontend/src/pages/SettingsPage.tsx tools/build_components.py tests/test_build.py tests/test_api.py \
+  tests/test_migrations.py .env.example README.md
+git commit -m "Settings and tools: Claude (Claude Code) in place of Claude on Bedrock"
+```
+
+---
+
+### Task 12: Live check
+
+**Files:** none changed; throwaway scripts in the session's scratchpad.
 
 - [ ] **Step 1: Run the library's network tests**
 
@@ -901,4 +1083,9 @@ With Resume Builder's `.env` loaded (`set -a; . RB/.env; set +a`), a script on R
 
 Expected: reCAPTCHA solved in most tries and hCaptcha in some, in line with the measured results in the bot-checks design's Known limits. Every success has a non-empty description, and no unsolved try returns text.
 
-- [ ] **Step 3: Report the numbers** to the user, beside the bot-checks design's measured ones. Nothing is committed.
+- [ ] **Step 3: Ask Claude through the app's provider once**
+
+Run: `cd RB && .venv/bin/python -c "from tools.llm import make_client, call_json; print(call_json(make_client('claude'), system='Answer in JSON.', user='Name one primary color.', schema={'type': 'object', 'properties': {'color': {'type': 'string'}}, 'required': ['color'], 'additionalProperties': False}))"`
+Expected: a reply like `({'color': 'red'}, {..., 'model': 'claude-opus-5-5'})`.
+
+- [ ] **Step 4: Report the numbers** to the user, beside the bot-checks design's measured ones. Nothing is committed.

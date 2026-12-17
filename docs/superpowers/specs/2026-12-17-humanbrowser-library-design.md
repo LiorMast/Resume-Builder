@@ -65,7 +65,10 @@ Asked for besides the move:
 
 Calls made in writing this up (not discussed): the library's name and location; sync only; "captcha methods" read as
 both new captcha kinds and new ways of clearing them; Windows stopping Chrome ungracefully for now; the lock file
-keeping its old name in Resume Builder; `ClaudeCodeClient` and picture support leaving `tools/llm.py`.
+keeping its old name in Resume Builder; picture support leaving `tools/llm.py`.
+
+Added 2026-12-17, after the plan: `ClaudeCodeClient` stays in Resume Builder, and `claude -p` replaces Claude on
+Bedrock as the app's Claude provider (see the last section).
 
 ## The library
 
@@ -246,16 +249,17 @@ takes them.
   the captcha box, and it cleared." / "Solved the picture puzzle with Nemotron.").
 - The recorder builds the sign-in window with `humanbrowser.chrome.command(...)` and the codegen channel with
   `chrome.find().channel`.
-- `tools/llm.py` loses `ClaudeCodeClient` and the `images=` parameter: only `puzzle.py` used them. Their tests move to
-  the library.
+- `tools/llm.py` loses the `images=` parameter: only `puzzle.py` sent pictures. Its picture tests move to the library.
+  `ClaudeCodeClient` stays: it becomes the app's Claude provider (next section).
 - `tests/conftest.py` points its "never call Claude in tests" patch at the library.
 
 ## Testing
 
 - **The library** takes the existing tests with it, rewritten against the new API: `test_chrome.py`
   (`test_apply_chrome.py`), `test_human.py`, `test_captchas.py` (the stand-in widgets at the real addresses, the
-  network-marked real widgets), `test_pictures.py` (`test_apply_puzzle.py`), and the picture parts of
-  `test_gemini.py`, `test_nvidia.py`, `test_claude_code.py`. Same `browser` and `network` markers.
+  network-marked real widgets), `test_pictures.py` (`test_apply_puzzle.py`), and copies of the picture parts of
+  `test_gemini.py`, `test_nvidia.py`, `test_claude_code.py` (Resume Builder keeps `test_claude_code.py` for its own
+  client). Same `browser` and `network` markers.
 - **New:**
   - `attach()` to a Chrome started outside the library (by `chrome.start`, with its DevTools address) gives working
     pages, and `close()` leaves that Chrome running.
@@ -276,3 +280,33 @@ takes them.
 - The library's README, and how much of the bot-checks design moves into its `docs/design.md`.
 - Internal names and helper functions not named above.
 - Its git history starts fresh; its first commit names the Resume Builder commit it came from.
+
+## Resume Builder's Claude provider: `claude -p` replaces Bedrock
+
+Added and approved 2026-12-17. Separate from the library, on the same branch, after the library's tasks (both touch
+`tools/llm.py`).
+
+- **The provider is named `"claude"`** in place of `"bedrock"`: the settings API's provider list, the Settings page and
+  the AI provider pickers ("Claude (Claude Code)"), and `build_components --provider`. It counts as set up when
+  `claude` is on the PATH, not when AWS variables are set; the Settings page says "installed" or "claude not found"
+  for it, where the others say whether their key is set. A migration rewrites a saved `"bedrock"` choice to
+  `"claude"`.
+- **Bedrock's settings carry over as flags:** `ClaudeCodeClient` runs `claude -p` with `--model claude-opus-5-5`,
+  `--effort medium` and `--fallback-model claude-opus-4-8`, besides the flags it has today (no tools, MCP servers,
+  settings files, commands or saved session). Its `.model` is `claude-opus-5-5`, so cached verdicts stay keyed by
+  model. `max_tokens` has no `claude -p` flag and is not sent.
+- **The `anthropic` SDK goes:** `anthropic[bedrock]` in the requirements, `call_json`'s Bedrock branch (every client
+  now answers through `complete_json`), `AnthropicBedrockMantle` and its refusal-fallback middleware, the SDK's error
+  types in the classification loop, and the AWS variables in settings, tests and `.env.example`.
+- **Errors:** "not logged in" and "usage limit reached" replies stop the run (`LLMStop`), as an expired key does
+  today; any other failure fails only that request (`LLMRequestError`).
+- **Cost shows as $0:** `claude -p` runs on the Claude subscription, so its models are priced like the Groq and NVIDIA
+  free tiers.
+- **Tests:** the fake Bedrock client (`tests/fake_llm.py`) becomes a fake `complete_json` client with the same scripted
+  replies (a reply with stop reason `max_tokens` or `refusal` raises `LLMTruncated` or `LLMRefused`, as `call_json`
+  did). It records each call as `system`, `user`, `schema` and `max_tokens`, and the few helpers that read the
+  recorded calls read `user` instead of Bedrock's `messages`. Bedrock-only tests become tests of the `claude -p`
+  command line.
+- **Not shared with the library:** Resume Builder's text client and the library's picture client both run
+  `claude -p` (about 30 similar lines). The library can't depend on Resume Builder, and a resume tool's text client
+  shouldn't depend on a browser library.
