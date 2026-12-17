@@ -95,6 +95,89 @@ def test_best_frame_prefers_the_frame_with_the_form(page):
     assert browser.best_frame(page) == page.main_frame
 
 
+def test_reader_reads_only_within_the_given_part(page):
+    page.set_content('<label for=s>Search jobs</label><input id=s>'
+                     '<div id=dialog><label for=e>Email</label><input id=e type=email></div>')
+    assert [q["label"] for q in browser.read_form(page.main_frame, within="#dialog")] == ["Email"]
+    assert browser.read_form(page.main_frame, within="#gone") == []
+
+
+SHADOW_FORM = """<x-field id=first></x-field><x-field id=last></x-field>
+<script>
+  for (const [id, label] of [["first", "First name"], ["last", "Last name"]]) {
+    document.getElementById(id).attachShadow({mode: "open"}).innerHTML =
+      `<label for=${id}-input>${label}*</label><input id=${id}-input required>`;
+  }
+</script>"""
+
+
+def test_reader_reads_controls_inside_open_shadow_roots_and_fills_them(page, monkeypatch):
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content(SHADOW_FORM)
+    frame = page.main_frame
+    questions = browser.read_form(frame)
+    assert [(q["label"], q["required"]) for q in questions] == [("First name", True), ("Last name", True)]
+    browser.fill_answer(frame, questions[1], {"qid": questions[1]["id"], "value": "Levi", "source": "bank"}, {})
+    assert page.locator("#last-input").input_value() == "Levi"
+
+
+# web components as SmartRecruiters builds them: the control inside has the same id as its component, an error shows
+# inside the component, and the options offered as you type get their text slotted in from their own component
+SAME_ID_FORM = """<x-input id=first-name-input></x-input><x-city id=city></x-city>
+<script>
+  customElements.define("x-option", class extends HTMLElement {
+    constructor() { super(); this.attachShadow({mode: "open"}).innerHTML = "<div role=option><slot></slot></div>"; }
+  });
+  document.getElementById("first-name-input").attachShadow({mode: "open"}).innerHTML =
+    `<label for=first-name-input>First name*</label><input id=first-name-input required aria-invalid=true>
+     <div role=alert>Please enter your first name</div>`;
+  const city = document.getElementById("city").attachShadow({mode: "open"});
+  city.innerHTML = `<label for=city>City</label><input id=city role=combobox aria-controls=menu><div id=menu></div>`;
+  const menu = city.getElementById("menu");
+  city.querySelector("input").addEventListener("input", (e) => {
+    menu.innerHTML = e.target.value.length < 3 ? "" :
+      "<x-option>Tel Aviv-Yafo, Israel</x-option><x-option>Tel Mond, Israel</x-option>";
+  });
+  menu.addEventListener("click", (e) => { city.querySelector("input").value = e.target.textContent; });
+</script>"""
+
+
+def test_reader_fills_a_web_component_whose_control_shares_its_id(page, monkeypatch):
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content(SAME_ID_FORM)
+    frame = page.main_frame
+    first, city = browser.read_form(frame)
+    browser.fill_answer(frame, first, {"qid": first["id"], "value": "Dana", "source": "bank"}, {})
+    assert page.locator("x-input input").input_value() == "Dana"
+    browser.fill_answer(frame, city, {"qid": city["id"], "value": "Tel Aviv", "source": "profile"}, {})
+    assert page.locator("x-city input").input_value() == "Tel Aviv-Yafo, Israel"
+
+
+def test_form_errors_inside_web_components_are_read(page):
+    page.set_content(SAME_ID_FORM)
+    assert browser.form_errors(page.main_frame) == ["Please enter your first name", "First name*"]
+
+
+def test_reader_skips_honeypots(page):
+    page.set_content('<form><label for=e>Email</label><input id=e type=email>'
+                     '<label for=h>If you are human, leave this field blank.</label><input id=h></form>')
+    assert [q["label"] for q in browser.read_form(page.main_frame)] == ["Email"]
+
+
+def test_reader_finds_a_cv_input_hidden_behind_an_attach_button(page, tmp_path):
+    page.set_content('<form><label for=e>Email</label><input id=e type=email>'
+                     '<input type=button value="* צרף קובץ">'
+                     '<div style="display:none"><input type=file name=cv-file accept=".pdf,.docx"></div></form>')
+    questions = browser.read_form(page.main_frame)
+    assert [(q["name"], q["kind"], q["accept"]) for q in questions] == [("", "text", ""),
+                                                                        ("cv-file", "file", ".pdf,.docx")]
+    resume = tmp_path / "cv.pdf"
+    resume.write_bytes(b"%PDF")
+    browser.fill_answer(page.main_frame, questions[1], {"qid": "cv-file", "value": "{{resume}}", "source": "file"},
+                        {"{{resume}}": resume})
+    assert page.evaluate("() => document.querySelector('[name=cv-file]').files[0].name") == "cv.pdf"
+
+
 def _png_size(shot: bytes) -> tuple[int, int]:
     return int.from_bytes(shot[16:20], "big"), int.from_bytes(shot[20:24], "big")
 
@@ -128,6 +211,22 @@ def test_fill_every_kind(form, tmp_path, monkeypatch):
         "notice_period": "30 days", "salary": "30000", "start": "2027-01-01", "years": "3-5",
         "why": "Because " * 40, "he_first": "דנה", "authorized": "yes", "consent": True,
         "resume": "Dana_Levi_CV.pdf", "city": "Haifa"}
+
+
+BOXES = """<label><input type=checkbox id=news checked> Send me the newsletter</label>
+<label><input type=checkbox id=terms checked style="display:none"><span>I agree to the terms</span></label>
+<label for=note>Anything else?</label><input id=note>"""
+
+
+def test_a_checkbox_is_set_to_its_answer(page, monkeypatch):
+    """A box the site ticked ahead is unticked for a No (a marketing opt-in), and a styled box hidden behind its label
+    that is ticked already stays ticked for a Yes. An answer left blank, then given in review, is filled."""
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.set_content(BOXES)
+    by_id = {q["id"]: q for q in browser.read_form(page.main_frame)}
+    for qid, value, source in (("news", "No", "blank"), ("terms", "Yes", "bank"), ("note", "Hi", "blank")):
+        browser.fill_answer(page.main_frame, by_id[qid], {"qid": qid, "value": value, "source": source}, {})
+    assert page.evaluate("[news.checked, terms.checked, note.value]") == [False, True, "Hi"]
 
 
 SEARCH_BOX = """<label for=country>Country</label><input id=country role=combobox aria-controls=list>
@@ -200,6 +299,9 @@ def test_detect_challenge_code_and_login(page):
         ("<label for=c>Verification code</label><input id=c>", "code"),
         ('<input placeholder="הזינו קוד אימות">', "code"),
         ("<label>Password <input type=password></label>", "login"),
+        # a sign-in (or make-an-account) page with a captcha: signing in is what is asked (SuccessFactors)
+        ('<label>Password <input type=password></label><div class="cf-turnstile" style="width:300px;height:65px">'
+         '</div>', "login"),
         ('<input type=password style="display:none"><p>Thanks for applying</p>', ""),
         ('<label for=p>Promo code</label><input id=p>', ""),
         ('<div class="cf-turnstile" style="width:300px;height:65px"></div>', "captcha"),
@@ -258,6 +360,32 @@ def test_generic_apply_flow(page):
     assert GENERIC.outcome(page) == "error"
 
 
+@pytest.mark.parametrize("text", ["הגש מועמדות", "להגשת מועמדות", "Apply for this job"])
+def test_generic_finds_these_submit_buttons(page, text):
+    from backend.apply.sites import GENERIC
+    page.set_content(f"<form><label for=e>Email</label><input id=e><button type=submit>{text}</button></form>")
+    assert GENERIC.submit_button(page.main_frame).count() == 1
+
+
+def test_generic_finds_a_submit_button_with_an_icon_glyph_after_its_text(page):
+    """IBI's arrow is a character of an icon font, added by CSS, so it is part of the button's name."""
+    from backend.apply.sites import GENERIC
+    page.set_content('<style>.btn-arrow::after { content: "\\e907"; }</style><form><label for=e>Email</label>'
+                     '<input id=e><button type=submit class=btn-arrow><span> להגשת מועמדות </span></button></form>')
+    assert GENERIC.submit_button(page.main_frame).count() == 1
+
+
+@pytest.mark.parametrize("done", [
+    '<form class="wpcf7-form sent"><div class="wpcf7-response-output">ההודעה נשלחה</div></form>',  # Contact Form 7
+    '<form><div class="elementor-message elementor-message-success">Your submission was successful.</div></form>',
+    '<div class="frm_message"><p>הפרטים התקבלו</p></div>',  # Formidable
+])
+def test_generic_sees_a_form_plugin_confirm_the_send(page, done):
+    from backend.apply.sites import GENERIC
+    page.set_content(done)
+    assert GENERIC.outcome(page) == "confirmed"
+
+
 def test_generic_enters_a_code(page):
     from backend.apply.sites import GENERIC
     page.set_content("<p>We sent a code to your email.</p><label for=c>Verification code</label><input id=c>"
@@ -302,6 +430,63 @@ def test_greenhouse_questions_on_the_page(page, monkeypatch):
 
     monkeypatch.setattr(greenhouse, "http_get", lambda url: (_ for _ in ()).throw(OSError("down")))
     assert len(recipe.questions(page.main_frame, "https://job-boards.greenhouse.io/via/jobs/8962791002")) > 16
+
+
+SELF_ID_PAGE = """<form>
+<label for=first_name>First Name</label><input id=first_name>
+<label id=hispanic_ethnicity-label for=hispanic_ethnicity>Are you Hispanic/Latino?</label>
+<input id=hispanic_ethnicity role=combobox aria-labelledby=hispanic_ethnicity-label><div id=menu></div>
+</form>
+<script>
+const box = document.getElementById('hispanic_ethnicity'), menu = document.getElementById('menu');
+box.addEventListener('click', () => menu.innerHTML = ['Yes', 'No', 'Decline To Self Identify']
+  .map(o => `<div role=option>${o}</div>`).join(''));
+box.addEventListener('keydown', e => { if (e.key === 'Escape') menu.innerHTML = ''; });
+</script>"""
+
+
+def test_greenhouse_reads_self_identification_options_by_opening_the_list(page, monkeypatch):
+    """The US self-identification questions are often on the page only, and list their options once opened: they are
+    read, so a bank answer that fits none of them (a race for "Hispanic/Latino?") is left out, not typed in."""
+    from backend.apply.answers import resolve
+    from backend.apply.sites import greenhouse
+    api = {"questions": [{"label": "First Name", "required": True,
+                          "fields": [{"name": "first_name", "type": "input_text"}]}]}
+    monkeypatch.setattr(greenhouse, "http_get", lambda url: api)
+    page.set_content(SELF_ID_PAGE)
+    questions = greenhouse.Greenhouse().questions(page.main_frame, "https://job-boards.greenhouse.io/acme/jobs/1")
+    asked = {q["id"]: q for q in questions}["hispanic_ethnicity"]
+    assert asked["options"] == ["Yes", "No", "Decline To Self Identify"]
+    assert page.locator("[role=option]").count() == 0  # the list is closed again
+    race = {"key": "race", "label": "Race / ethnicity", "aliases": ["are you hispanic/latino"], "kind": "choice",
+            "value": "Jewish", "source": "own", "confirmed": True, "questions": []}
+    assert resolve([asked], [race], {})[0]["value"] == ""
+
+
+def test_greenhouse_keeps_the_education_block(page, monkeypatch):
+    """The API lists the education block only as a flag; its controls on the page are questions all the same."""
+    from backend.apply.sites import greenhouse
+    lists = {"degrees": ["Bachelor's Degree", "Other"], "disciplines": ["Computer Science", "Other"]}
+    job = {"questions": [{"label": "First Name", "required": True,
+                          "fields": [{"name": "first_name", "type": "input_text", "values": []}]}],
+           "education": "education_required"}
+
+    def api(url):
+        kind = url.rsplit("/", 1)[1]
+        return {"items": [{"id": 1, "text": t} for t in lists[kind]]} if kind in lists else job
+    monkeypatch.setattr(greenhouse, "http_get", api)
+    page.route("**/*", lambda route: route.abort())
+    page.set_content((FORM.parent / "greenhouse_education.html").read_text())
+    questions = greenhouse.Greenhouse().questions(page.main_frame, "https://job-boards.greenhouse.io/acme/jobs/1")
+    assert [(q["id"], q["name"], q["label"], q["kind"], q["required"], q["options"]) for q in questions] == [
+        ("first_name", "first_name", "First Name", "text", True, []),
+        ("school--0", "school", "School", "choice", True, []),
+        ("degree--0", "degree", "Degree", "choice", True, lists["degrees"]),
+        ("discipline--0", "discipline", "Discipline", "choice", True, lists["disciplines"]),
+        ("start-year--0", "start-year", "Start date year", "number", False, []),
+        ("end-year--0", "end-year", "End date year", "number", False, []),
+    ]
+    assert page.locator(questions[2]["locator"]).count() == 1
 
 
 def test_greenhouse_finds_the_form_embedded_on_a_company_page(page, monkeypatch):
@@ -366,6 +551,348 @@ def test_comeet_opens_the_form_behind_apply_and_reads_it(page):
     ]
     assert questions[-1]["options"] == ["Yes", "No"] and questions[0]["label"] == "First name"
     assert recipe.submit_button(frame).count() == 1
+
+
+GOTFRIENDS_JOB = "https://www.gotfriends.co.il/jobslobby/software/web/143750/"
+GOTFRIENDS_STATE = """() => {
+  const form = document.getElementById("CvFormGlobal"), file = form.querySelector("[name=fileCV]");
+  return {job: form.querySelector("#jobId").value, file: file.files.length ? file.files[0].name : "",
+          agree: form.querySelector("#agree_checkN").checked,
+          marketing: form.querySelector("#marketing_checkN").checked,
+          website: form.querySelector("[name=Website]").value};
+}"""
+
+
+def _gotfriends(page, body: str) -> None:
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=body)
+               if route.request.url.startswith("https://www.gotfriends.co.il/") else route.abort())
+
+
+def test_gotfriends_sends_the_resume_through_the_cv_dialog_ticking_only_consent(page, tmp_path):
+    from backend.apply.sites import gotfriends
+    _gotfriends(page, (FORM.parent / "gotfriends.html").read_text())
+    recipe = gotfriends.GotFriends()
+    frame = recipe.open(page, GOTFRIENDS_JOB)
+    assert frame.locator("#CvFormGlobal").is_visible()
+    questions = recipe.questions(frame, GOTFRIENDS_JOB)
+    resume = tmp_path / "Lior Masturov - Junior Developer.pdf"
+    resume.write_bytes(b"%PDF-1.4\n")
+    recipe.fill(frame, questions, [{"qid": "resume", "value": "{{resume}}", "source": "file"}], {"{{resume}}": resume})
+    assert frame.evaluate(GOTFRIENDS_STATE) == {"job": "18826", "file": resume.name, "agree": True,
+                                                "marketing": False, "website": ""}
+    assert recipe.submit_button(frame).count() == 1
+
+
+def test_gotfriends_without_the_send_cv_button_fails_plainly(page, monkeypatch):
+    from backend.apply.browser import FillError
+    from backend.apply.sites import gotfriends
+    monkeypatch.setattr(gotfriends, "DIALOG_WAIT_MS", 1000)
+    _gotfriends(page, "<h1>המשרה אינה פעילה</h1>")
+    with pytest.raises(FillError, match="send-CV dialog"):
+        gotfriends.GotFriends().open(page, GOTFRIENDS_JOB)
+
+
+def test_a_greyed_out_submit_is_never_clicked(page):
+    from backend.apply.sites.generic import Generic
+    page.set_content('<form><label for=n>Name</label><input id=n><label for=e>Email</label><input id=e>'
+                     '<button type=submit disabled onclick="window.sent = true">Submit</button></form>')
+    with pytest.raises(browser.NotSent, match="greyed out"):
+        Generic().submit(page.main_frame)
+    assert page.evaluate("window.sent") is None
+
+
+WD_JOB = "https://acme.wd5.myworkdayjobs.com/External/job/Tel-Aviv/Dev_R1"
+# Workday's "Apply Manually" on its first step: the ways to sign in, then the email and password once one is picked
+WD_SIGN_IN = """<div data-automation-id=applyFlowPage><h2>Sign In</h2><div id=step>
+  <button>Sign in with Google</button><button data-automation-id=SignInWithEmailButton>Sign in with email</button>
+</div></div><script>
+  document.querySelector("[data-automation-id=SignInWithEmailButton]").addEventListener("click", () => {
+    document.getElementById("step").innerHTML = '<label for=e>Email Address</label>'
+      + '<input id=e data-automation-id=email>'
+      + '<label for=p>Password</label><input id=p type=password data-automation-id=password>';
+  });
+</script>"""
+WD_SIGNED_IN = """<div data-automation-id=applyFlowPage><h2>My Information</h2>
+  <div data-automation-id=formField-legalName--firstName data-fkit-id=name--legalName--firstName>
+  <label for=g><span>Given Name(s)<abbr>*</abbr></span></label><input id=g type=text></div>
+  <button data-automation-id=pageFooterNextButton>Save and Continue</button></div>"""
+# signed in with Google already: its button leads straight to the application
+WD_GOOGLE = """<div data-automation-id=applyFlowPage><div id=step>
+  <button data-automation-id=GoogleSignInButton>Sign in with Google</button>
+  <button data-automation-id=SignInWithEmailButton>Sign in with email</button></div></div><script>
+  document.querySelector("[data-automation-id=GoogleSignInButton]").addEventListener("click", () => {
+    document.getElementById("step").innerHTML = '<div data-automation-id=formField-city data-fkit-id=address--city>'
+      + '<label for=c>City</label><input id=c type=text></div>'
+      + '<button data-automation-id=pageFooterNextButton>Save and Continue</button>';
+  });
+</script>"""
+WD_FORM = Path(__file__).parent / "fixtures" / "apply" / "workday.html"
+
+
+def _workday(page, body):
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=body)
+               if route.request.url == WD_JOB + "/apply/applyManually" else route.abort())
+
+
+def test_workday_opens_the_email_sign_in_so_you_are_asked_to_sign_in(page):
+    from backend.apply.sites import workday
+    _workday(page, WD_SIGN_IN)
+    recipe = workday.Workday()
+    recipe.open(page, recipe.form_url(WD_JOB))
+    assert browser.detect_challenge(page) == "login"
+
+
+def test_workday_signed_in_goes_straight_to_the_form(page):
+    from backend.apply.sites import workday
+    _workday(page, WD_SIGNED_IN)
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    assert browser.detect_challenge(page) == ""
+    assert [(q["label"], q["name"], q["required"]) for q in recipe.questions(frame, WD_JOB)] == [
+        ("Given Name(s)", "legalName--firstName", True)]
+
+
+def test_workday_signs_in_with_google_when_offered(page):
+    from backend.apply.sites import workday
+    _workday(page, WD_GOOGLE)
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    assert browser.detect_challenge(page) == ""
+    assert [q["label"] for q in recipe.questions(frame, WD_JOB)] == ["City"]
+
+
+def _answers(questions, **values):
+    by_name = {q["name"]: q["id"] for q in questions}
+    return [{"qid": by_name[name], "value": value} for name, value in values.items()]
+
+
+def test_workday_reads_fills_and_walks_its_steps_to_submit(page, tmp_path):
+    from backend.apply.sites import workday
+    _workday(page, WD_FORM.read_text())
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+
+    asked = recipe.questions(frame, WD_JOB)
+    assert [(q["name"], q["widget"], q["required"]) for q in asked] == [
+        ("source", "prompt", True), ("candidateIsPreviousWorker", "radio", True),
+        ("legalName--firstName", "text", True), ("phoneType", "list", True),
+        ("countryPhoneCode", "prompt", False),  # it already holds Israel: nothing to ask
+        ("phoneNumber", "text", True)]
+    by_name = {q["name"]: q for q in asked}
+    assert by_name["candidateIsPreviousWorker"]["options"] == ["Yes", "No"]
+    assert by_name["phoneType"]["options"] == ["Home", "Home Cellular"]  # read by opening it; Select One left out
+    recipe.fill(frame, asked, _answers(asked, source="LinkedIn", candidateIsPreviousWorker="No",
+                                       **{"legalName--firstName": "Dana"}, phoneType="Home Cellular",
+                                       phoneNumber="+972-52-123-4567"), {})
+    assert page.locator("[data-fkit-id='source--source'] [data-automation-id=selectedItem]").inner_text() == "Linkedin Jobs"
+    assert page.locator("#ptype").inner_text() == "Home Cellular"
+    assert page.input_value("#phone") == "521234567"  # the code the picker holds is left out
+    assert page.locator("#pw2").is_checked()
+    with pytest.raises(browser.FillError, match="No option “Monster”"):
+        recipe.fill(frame, asked, _answers(asked, source="Monster"), {})
+    assert recipe.next_page(frame)
+
+    asked = recipe.questions(frame, WD_JOB)
+    assert [(q["name"], q["label"], q["widget"], q["required"]) for q in asked] == [
+        ("gender", "Self-Identification of Gender", "list", True),  # "Please Select One" gives way to its section
+        ("firstYearAttended", "From", "date", False),
+        ("attachments", "Upload a file (5MB max)", "file", False),  # an earlier upload is there
+        ("acceptTermsAndAgreements", "I agree to the Terms and the Applicant Privacy Policy.", "check", True)]
+    cv = tmp_path / "cv.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    recipe.fill(frame, asked, _answers(asked, gender="Decline to State", firstYearAttended="2022-06",
+                                       attachments="{{resume}}"), {"{{resume}}": cv})
+    assert page.locator("#gender").inner_text() == "Decline to State"
+    assert [page.input_value(f"[data-automation-id=dateSection{p}-input]") for p in ("Month", "Year")] == ["06", "2022"]
+    assert page.locator("[data-automation-id=file-upload-item-name]").all_inner_texts() == ["cv.pdf"]  # replaced
+    with pytest.raises(browser.FillError, match="Field and Value required"):
+        recipe.next_page(frame)  # the required box is still unticked
+    recipe.fill(frame, asked, _answers(asked, acceptTermsAndAgreements="Yes"), {})
+    assert recipe.next_page(frame)
+
+    assert recipe.questions(frame, WD_JOB) == []  # Review
+    assert not recipe.next_page(frame) and recipe.submit_button(frame).count() == 1
+    assert recipe.outcome(page) == ""
+    recipe.submit(frame)
+    page.wait_for_selector("text=Application Submitted")
+    assert recipe.outcome(page) == "confirmed"
+
+
+SF_JOB = "https://careers.quality-ai.com/job/Petach-_-Tikva-24477-Manual-QA-Tester/62327144/"
+SF_FORM = "https://career44.sapsf.com/careers?company=qualitesti"
+# the job page's Apply now menu (its first option applies; LinkedIn is the other), as on Quality's site
+SF_PAGE = """<h1>24477 - Junior Manual QA Tester</h1><div class="btn-group btn-social btn-social-apply">
+  <button class="btn btn-primary dropdown-toggle" data-toggle=dropdown aria-label="Apply now">Apply now</button>
+  <ul class=dropdown-menu style="display:none">
+    <li><a role=menuitem href="#" id=applyOption-top-manual class=applyOption data-idx=0>Apply Now</a></li>
+    <li><a role=menuitem href="#" class=applyOption data-idx=1>Start applying with LinkedIn</a></li></ul></div>
+<script>
+  document.querySelector(".dropdown-toggle").addEventListener("click", () => {
+    document.querySelector(".dropdown-menu").style.display = "block"; });
+  document.getElementById("applyOption-top-manual").addEventListener("click", (e) => {
+    e.preventDefault(); location.href = "%s"; });
+</script>""" % SF_FORM
+# SuccessFactors' application when you are not signed in: make an account (a password), with a captcha
+SF_ACCOUNT = """<h2>Career Opportunities: 24477 - Junior Manual QA Tester</h2>
+<p>Already a registered user? <a href="javascript:void(0)">Please sign in</a></p>
+<label for=u>Email Address: *</label><input id=u><label for=w>Choose Password: *</label><input id=w type=password>
+<div class="cf-turnstile" style="width:300px;height:65px"></div>"""
+
+
+def test_successfactors_applies_through_the_apply_now_menu_and_asks_you_to_sign_in(page):
+    from backend.apply.sites import successfactors
+    pages = {SF_JOB: SF_PAGE, SF_FORM: SF_ACCOUNT}
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=pages[route.request.url])
+               if route.request.url in pages else route.abort())
+    successfactors.SuccessFactors().open(page, SF_JOB)
+    assert page.url == SF_FORM and browser.detect_challenge(page) == "login"
+
+
+def test_successfactors_falls_back_on_the_generic_recipe_for_other_pages(page):
+    from backend.apply.sites import successfactors
+    url = "https://www.example.com/job/QA-Tester/62327144/"
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=FORM.read_text())
+               if route.request.url == url else route.abort())
+    recipe = successfactors.SuccessFactors()
+    frame = recipe.open(page, url)
+    assert len(recipe.questions(frame, url)) > 2
+
+
+SR_JOB = "https://jobs.smartrecruiters.com/Acme/744000165016440"
+SR_FORM = "https://jobs.smartrecruiters.com/oneclick-ui/company/Acme/publication/d1043f9e?dcr_ci=Acme"
+
+
+def _smartrecruiters(page, job_page):
+    pages = {SR_JOB: job_page, SR_FORM: (FORM.parent / "smartrecruiters.html").read_text()}
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=pages[route.request.url])
+               if route.request.url in pages else route.abort())
+
+
+SR_OPEN = f'<h1>Credit &amp; Collection Team Lead</h1><a id=st-apply href="{SR_FORM}">I\'m interested</a>'
+
+
+def test_smartrecruiters_walks_its_two_pages_and_submits(page, tmp_path, monkeypatch):
+    from backend.apply.sites import smartrecruiters
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    _smartrecruiters(page, SR_OPEN)
+    recipe = smartrecruiters.SmartRecruiters()
+    frame = recipe.open(page, SR_JOB)
+    questions = recipe.questions(frame, SR_JOB)
+    assert [(q["label"], q["kind"], q["required"]) for q in questions] == [
+        ("First name", "text", True), ("Last name", "text", True), ("Email", "text", True),
+        ("Confirm your email", "text", True), ("City", "choice", False), ("Phone number", "text", True),
+        ("LinkedIn", "text", False), ("Let the company know about your interest working there", "long_text", False),
+        ("Resume", "file", True)]  # not the country code (Israel's is set) nor the box that rewrites the form
+    from backend.apply import bank
+    from backend.apply.answers import resolve
+    emails = resolve(questions[2:4], bank.seed(), {"basics": {"email": "dana@example.com"}})
+    assert [(a["value"], a["field"]) for a in emails] == [("dana@example.com", "email")] * 2
+    resume = tmp_path / "Dana Levi - Backend Dev.pdf"
+    resume.write_bytes(b"%PDF-1.4\n")
+    values = ["Dana", "Levi", "dana@example.com", "dana@example.com", "Tel Aviv", "050-1234567", "", "",
+              "{{resume}}"]
+    recipe.fill(frame, questions, [{"qid": q["id"], "value": v, "source": "file" if v == "{{resume}}" else "bank"}
+                                   for q, v in zip(questions, values)], {"{{resume}}": resume})
+    assert page.locator("spl-autocomplete input").input_value() == "Tel Aviv-Yafo, Israel"
+    assert page.locator("spl-dropzone[data-test=resume-upload] input").evaluate("e => e.files[0].name") == resume.name
+
+    assert recipe.next_page(frame)
+    consents = recipe.questions(frame, SR_JOB)
+    assert [(q["kind"], q["required"]) for q in consents] == [("checkbox", True), ("checkbox", False)]
+    assert consents[1]["label"] == "Keep my data to contact me about future job opportunities"
+    assert not recipe.next_page(frame)  # the last page: Submit, no Next
+    recipe.submit(frame)
+    assert recipe.outcome(page) == "confirmed"
+
+
+def test_smartrecruiters_next_on_an_incomplete_page_says_what_is_missing(page, monkeypatch):
+    from backend.apply.sites import smartrecruiters
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    monkeypatch.setattr(smartrecruiters, "PAGE_WAIT_MS", 1000)
+    _smartrecruiters(page, SR_OPEN)
+    recipe = smartrecruiters.SmartRecruiters()
+    frame = recipe.open(page, SR_JOB)
+    with pytest.raises(browser.FillError, match="Please attach your resume to complete this application"):
+        recipe.next_page(frame)
+
+
+def test_smartrecruiters_expired_job_fails_plainly(page):
+    from backend.apply.sites import smartrecruiters
+    _smartrecruiters(page, "<button id=st-apply disabled>Sorry, this job has expired</button>")
+    with pytest.raises(browser.FillError, match="Sorry, this job has expired"):
+        smartrecruiters.SmartRecruiters().open(page, SR_JOB)
+
+
+def test_jobvite_puts_the_cv_in_through_the_resume_menu(page, tmp_path, monkeypatch):
+    from backend.apply.sites import jobvite
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    url = "https://jobs.jobvite.com/varonis/job/oT09Bfwn/apply"
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html",
+                                                   body=(FORM.parent / "jobvite.html").read_text())
+               if route.request.url == url else route.abort())
+    recipe = jobvite.Jobvite()
+    frame = recipe.open(page, url)
+    questions = recipe.questions(frame, url)
+    assert [(q["label"], q["kind"]) for q in questions] == [
+        ("First Name", "text"), ("Last Name", "text"), ("Email", "text"), ("Phone", "text"), ("Resume", "file")]
+    resume = tmp_path / "Dana Levi - Pentester.pdf"
+    resume.write_bytes(b"%PDF-1.4\n")
+    values = ["Dana", "Levi", "dana@example.com", "050-1234567", "{{resume}}"]
+    recipe.fill(frame, questions, [{"qid": q["id"], "value": v, "source": "bank"} for q, v in zip(questions, values)],
+                {"{{resume}}": resume})
+    assert page.evaluate("window.attached") == {"Resume": resume.name}
+    assert page.locator("#jv-field-phone").input_value() == "050-1234567"
+    assert recipe.submit_button(frame).inner_text() == "Send Application"
+
+
+MATRIX_JOB = "https://www.matrix.co.il/jobs/%D7%9E%D7%A9%D7%A8%D7%94/sap-fi-ca-pscd/"
+
+
+def test_matrix_sends_the_resume_through_the_quick_cv_popup(page, tmp_path, monkeypatch):
+    from backend.apply.sites import matrix
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html",
+                                                   body=(FORM.parent / "matrix.html").read_text())
+               if route.request.url.startswith("https://www.matrix.co.il/") else route.abort())
+    recipe = matrix.Matrix()
+    frame = recipe.open(page, MATRIX_JOB)
+    assert frame.locator("#quick_cv_popup").is_visible()
+    questions = recipe.questions(frame, MATRIX_JOB)
+    assert [(q["label"], q["kind"]) for q in questions] == [
+        ('כתובת דוא"ל:', "text"), ("קישור לפרופיל LinkedIn או תיק עבודות:", "text"), ("קורות חיים", "file")]
+    resume = tmp_path / "cv.pdf"
+    resume.write_bytes(b"%PDF")
+    answers = [{"qid": questions[0]["id"], "value": "dana@example.com", "source": "bank"},
+               {"qid": questions[1]["id"], "value": "", "source": "blank"},
+               {"qid": "resume", "value": "{{resume}}", "source": "file"}]
+    recipe.fill(frame, questions, answers, {"{{resume}}": resume})
+    assert page.evaluate("""() => { const f = document.querySelector("#quick_cv_popup form");
+      const value = (n) => f.querySelector(`[name='item_meta[${n}]']`).value;
+      return [value(142), value(157), value(160), document.getElementById("file143_dropzone").dataset.file];
+    }""") == ["dana@example.com", "80556", "", "cv.pdf"]
+    assert recipe.submit_button(frame).count() == 1
+
+
+def test_entrypoint_applies_through_the_jobs_own_dialog_not_the_newsletter(page, tmp_path, monkeypatch):
+    from backend.apply.sites import entrypoint
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html",
+                                                   body=(FORM.parent / "entrypoint.html").read_text())
+               if route.request.url.startswith("https://www.entrypoint.co.il/") else route.abort())
+    recipe = entrypoint.Entrypoint()
+    url = "https://www.entrypoint.co.il/en/careers#5712"
+    frame = recipe.open(page, url)
+    assert "Role #5712" in frame.locator(entrypoint.DIALOG).inner_text()
+    questions = recipe.questions(frame, url)
+    assert [(q["kind"], q["required"]) for q in questions] == [
+        ("text", True), ("text", True), ("text", True), ("text", True), ("file", False), ("checkbox", True)]
+    assert [q["label"] for q in questions[:4]] == ["First name", "Last name", "Email", "Phone number"]
+    assert questions[5]["label"].startswith("I have read the Privacy Policy")
+    assert recipe.submit_button(frame).inner_text() == "Send CV"
+    monkeypatch.setattr(entrypoint, "DIALOG_WAIT_MS", 1000)
+    page.goto("about:blank")  # a run starts on a fresh page; going to another #role alone would not reload
+    with pytest.raises(browser.FillError, match="5999"):
+        recipe.open(page, "https://www.entrypoint.co.il/en/careers#5999")
 
 
 def test_ashby_reads_each_field_entry(page):

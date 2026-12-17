@@ -3,8 +3,11 @@
 For each question, in order: a past question with the same wording and options, the control's standard name
 (Greenhouse, Ashby, Lever), the label equal to a field's label or alias, then a guess by shared words. Only a
 confirmed field matched by one of the first three is *known*: Automatic mode submits known answers without asking.
+A box opting in to marketing is never ticked.
 """
 from __future__ import annotations
+
+import re
 
 from backend.apply.bank import value_of
 from backend.apply.model import normalize
@@ -19,7 +22,16 @@ STANDARD_NAMES = {
     "name": "full_name", "org": "current_company", "urls[LinkedIn]": "linkedin", "urls[GitHub]": "github",
     "urls[Portfolio]": "website", "urls[Other]": "website",
     "firstName": "first_name", "lastName": "last_name", "cv": "resume", "websiteUrl": "website",  # Comeet
+    "confirm-email-input": "email",  # SmartRecruiters (its controls' ids)
+    "legalName--firstName": "first_name", "legalName--lastName": "last_name", "phoneNumber": "phone",  # Workday
+    "linkedInAccount": "linkedin", "source": "how_heard", "attachments": "resume", "gender": "gender",
+    "ethnicity": "race", "veteranStatus": "veteran", "disabilityStatus": "disability",
 }
+# a box opting in to newsletters, marketing or job alerts: unticked (a site's own tick too), and not a question to ask
+MARKETING = re.compile(r"newsletter|marketing|promotion|career opportunities|future (job )?opportunities"
+                       r"|talent (pool|community)|דיוור|שיווק|פרסומ|ניוזלטר", re.I)
+# a box agreeing to the privacy policy, in any wording, is a guess at the privacy consent (Elbit's Submit waits for it)
+PRIVACY = re.compile(r"privacy|פרטיות", re.I)
 GUESS_THRESHOLD = 0.6  # share of words in common (Jaccard), with at least two words shared
 
 YES = {"yes", "y", "true", "כן", "agree", "i agree", "i accept", "i consent", "מסכים", "מסכימה", "אני מסכים",
@@ -81,6 +93,8 @@ def _match(question: dict, fields: list[dict]) -> tuple[dict | None, str, object
     for f in fields:
         if label and label in _wordings(f):
             return f, "exact", None
+    if question.get("kind") == "checkbox" and PRIVACY.search(label) and "privacy_consent" in by_key:
+        return by_key["privacy_consent"], "guess", None
     best, score = None, 0.0
     for f in fields:
         s = max((_guess_score(label, w) for w in _wordings(f) if w), default=0.0)
@@ -109,11 +123,23 @@ def _value_for(question: dict, value: str, how: str):
     return value
 
 
+def _matches(questions: list[dict], fields: list[dict]) -> list[tuple[dict | None, str, object]]:
+    """Each question's match; a form that asks for the last name on its own means the first name by "Name"."""
+    matches = [_match(q, fields) for q in questions]
+    first = next((f for f in fields if f["key"] == "first_name"), None)
+    if first and any(f and f["key"] == "last_name" for f, _, _ in matches):
+        matches = [(first, how, None) if f and f["key"] == "full_name" and how != "past" else (f, how, past)
+                   for f, how, past in matches]
+    return matches
+
+
 def resolve(questions: list[dict], fields: list[dict], profile: dict) -> list[dict]:
     """One answer per question, in order (see the module docstring for the matching order)."""
     out = []
-    for q in questions:
-        field, how, past = _match(q, fields)
+    for q, (field, how, past) in zip(questions, _matches(questions, fields)):
+        if q.get("kind") == "checkbox" and MARKETING.search(q.get("label", "")):
+            out.append({"qid": q["id"], "value": "No", "field": "", "source": "blank", "known": True, "save": ""})
+            continue
         if field is None:
             out.append(_empty(q, ""))
             continue

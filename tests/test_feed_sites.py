@@ -61,6 +61,61 @@ def test_smartrecruiters_lists_one_country_and_reads_new_job_ads():
         B.board_url("smartrecruiters", "acme/../x")
 
 
+# ---------------------------------------------------------------- Workday
+WD = "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers"
+WD_FACETS = {"total": 50, "jobPostings": [], "facets": [
+    {"facetParameter": "jobFamilyGroup", "values": [{"descriptor": "Israel Ops", "id": "f1"}]},
+    {"facetParameter": "locationMainGroup", "values": [{"facetParameter": "locations", "values": [
+        {"descriptor": "Israel - Haifa", "id": "c1"}]}]},
+    {"facetParameter": "Country", "values": [{"descriptor": "Germany", "id": "de"}, {"descriptor": "Israel", "id": "il"}]}]}
+WD_PAGE = {"total": 2, "jobPostings": [
+    {"title": "Data Engineer", "externalPath": "/job/Israel---Tel-Aviv/Data-Engineer_JR101", "locationsText": "Israel - Tel Aviv"},
+    {"title": "QA Lead", "externalPath": "/job/Israel---Haifa/QA-Lead_JR102", "locationsText": "Israel - Haifa"}]}
+WD_JOB = {"jobPostingInfo": {"title": "Data Engineer", "jobDescription": TEXT, "location": "Israel - Tel Aviv",
+                             "startDate": "2026-12-01"}}
+
+
+def serve_workday(posts: dict, gets: dict):
+    """A fake fetch for Workday: POSTs answered by (offset, applied facets), GETs by address."""
+    asked = []
+
+    def fetch(url, body=None):
+        asked.append((url, body))
+        if body is None:
+            return gets[url]
+        assert url == f"{WD}/jobs"
+        return posts[(body["offset"], json.dumps(body["appliedFacets"], sort_keys=True))]
+    return fetch, asked
+
+
+def test_workday_finds_the_country_facet_and_reads_new_jobs():
+    # Workday repeats its last page past the end: reading stops at its total, not at an empty page
+    posts = {(0, "{}"): WD_FACETS, (0, '{"Country": ["il"]}'): WD_PAGE, (20, '{"Country": ["il"]}'): WD_PAGE}
+    fetch, asked = serve_workday(posts, {f"{WD}/job/Israel---Tel-Aviv/Data-Engineer_JR101": WD_JOB})
+    jobs, errors = B.fetch_all([{"ats": "workday", "board": "acme.wd5.myworkdayjobs.com/Careers", "company": "Acme"}],
+                               fetch, seen=NOW, known={"workday:acme.wd5.myworkdayjobs.com:JR102"})
+    assert errors == {}
+    assert [(j.id, j.city) for j in jobs] == [("workday:acme.wd5.myworkdayjobs.com:JR101", "Tel Aviv"),
+                                              ("workday:acme.wd5.myworkdayjobs.com:JR102", "Haifa")]
+    j = jobs[0]
+    assert (j.company, j.url, j.posted_at) == (
+        "Acme", "https://acme.wd5.myworkdayjobs.com/Careers/job/Israel---Tel-Aviv/Data-Engineer_JR101",
+        "2026-12-01T00:00:00+00:00")
+    assert "Python and SQL" in j.description and j.min_years == 3
+    assert len([a for a in asked if a[1] is not None]) == 2                # facets, then one page holding all
+    assert not any("QA-Lead" in url for url, _ in asked)                  # known: its page is not read again
+
+
+def test_workday_country_without_jobs_gives_none_and_bad_boards_are_refused():
+    fetch, _ = serve_workday({(0, "{}"): WD_FACETS}, {})
+    assert B.fetch_company({"ats": "workday", "board": "acme.wd5.myworkdayjobs.com/Careers:France"}, fetch) == []
+    assert B.workday_site("https://acme.wd5.myworkdayjobs.com/en-US/Careers/:Germany")[1:] == (
+        "https://acme.wd5.myworkdayjobs.com/Careers", "acme.wd5.myworkdayjobs.com", "Germany")
+    for bad in ("acme.example.com/Careers", "acme.wd5.myworkdayjobs.com", "acme.wd5.myworkdayjobs.com/a/b"):
+        with pytest.raises(ValueError):
+            B.board_url("workday", bad)
+
+
 # ---------------------------------------------------------------- Jobvite
 JV_LIST = """<ul><li><a href="/acme/job/oA1?nl=1"><div class="job-item"><div class="jv-job-list-name"> QA Engineer </div>
 <div class="jv-job-list-location"><span>R&amp;D</span><span> Herzliya, Israel </span></div></div></a></li>
@@ -165,6 +220,34 @@ def test_site_feeds_are_chosen_by_host_and_read_whole():
     assert "someone" not in j.description and "\n" in j.description          # recruiter not kept; <BR> breaks lines
 
 
+EP_TEXT = "\xa0\n\nאנו מגייסים מהנדס/ת תוכנה.<!--\n\tעבודה במודל היברידי.\n\n\tמשרה מלאה"
+ENTRYPOINT = {"summary": {"totalPositions": 2}, "featuredJobs": [{"id": "5714"}], "referralJobs": [], "departments": [
+    {"name": "Software Development", "count": 1, "jobs": [
+        {"id": "5714", "jobNumber": "5714", "title": "Staff Software Engineer", "location": "גוש דן",
+         "Order_place": "פתח תקווה ", "type": "משרה מלאה", "postedDate": "2026-11-11T00:00:00",
+         "notes_text": EP_TEXT, "contactEmail": "someone@example.com"}]},
+    {"name": "Other", "count": 1, "jobs": [
+        {"id": "5690", "jobNumber": "5690", "title": "מנהל/ת פרויקטים", "location": "השפלה", "Order_place": "",
+         "type": "משמרות", "postedDate": "2026-11-01T00:00:00", "notes_text": "ניהול פרויקטים.",
+         "contactEmail": "someone@example.com"}]}]}
+
+
+def test_entrypoint_feed_lists_every_department_with_its_plain_text():
+    jobs, asked = fetch_one({"ats": "careers_page", "board": "www.entrypoint.co.il/en/careers", "company": "Entrypoint"},
+                            {"https://www.entrypoint.co.il/api/careers": json.dumps(ENTRYPOINT)})
+    assert asked == ["https://www.entrypoint.co.il/api/careers"]
+    assert [(j.id, j.url, j.location, j.city, j.region, j.employment_type) for j in jobs] == [
+        ("careers_page:www.entrypoint.co.il:5714", "https://www.entrypoint.co.il/en/careers#5714", "פתח תקווה, גוש דן",
+         "Petah Tikva", "Center", "full_time"),
+        ("careers_page:www.entrypoint.co.il:5690", "https://www.entrypoint.co.il/en/careers#5690", "השפלה", "",
+         "Shfela", "")]
+    j = jobs[0]
+    # Plain text, not HTML: an unclosed "<!--" in it does not hide the rest; the recruiter's email is not kept.
+    assert j.description == "אנו מגייסים מהנדס/ת תוכנה.<!--\nעבודה במודל היברידי.\nמשרה מלאה"
+    assert (j.company, j.posted_at, j.work_model, j.language) == (
+        "Entrypoint", "2026-11-11T00:00:00+00:00", "hybrid", "he")
+
+
 # ---------------------------------------------------------------- GotFriends (list pages holding each job's text)
 GF_LIST = "https://www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/"
 GF_CARD = """<div class="item"><a href="/jobslobby/software/graduate-with-high-honors/{href}/" class="position p-1108">
@@ -195,3 +278,38 @@ def test_gotfriends_reads_list_pages_until_one_repeats():
     assert j.company == "GotFriends" and j.title == "Backend Developer בחברת סייבר" and j.location == 'ת"א והמרכז'
     assert "פיתוח בPython" in j.description and "דרישות המשרה" in j.description and "משרה חמה" not in j.description
     assert (j.work_model, j.min_years) == ("hybrid", 2)
+
+
+# ---------------------------------------------------------------- APIs behind Cloudflare's bot check
+class _Answer:
+    def __init__(self, status: int, data=None, challenge: bool = False):
+        self.status_code, self._data = status, data
+        self.headers = {"cf-mitigated": "challenge"} if challenge else {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise OSError(self.status_code)
+
+    def json(self):
+        return self._data
+
+
+def test_a_challenged_api_call_is_made_again_as_chrome_makes_it(monkeypatch):
+    monkeypatch.setattr(B, "_behind_cloudflare", set())
+    plain, chrome = [], []
+    answers = {"https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs": _Answer(429, challenge=True),
+               "https://salesforce.wd12.myworkdayjobs.com/wday/cxs/salesforce/Ext/jobs": _Answer(200, {"total": 1})}
+    monkeypatch.setattr(B.httpx, "request", lambda method, url, **kw: plain.append((method, url)) or answers[url])
+    monkeypatch.setattr(B.curl_requests, "request", lambda method, url, **kw: chrome.append(
+        (method, url, kw["json"], kw["impersonate"])) or _Answer(200, {"total": 2}))
+    assert B.http_get("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs", {"offset": 0}) == {"total": 2}
+    assert chrome == [("POST", "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs", {"offset": 0},
+                       "chrome")]
+    assert B.http_get("https://salesforce.wd12.myworkdayjobs.com/wday/cxs/salesforce/Ext/jobs") == {"total": 1}
+    assert len(chrome) == 1 and len(plain) == 2                           # not challenged: answered as it was
+    B.http_get("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/x")
+    assert len(plain) == 2 and len(chrome) == 2                           # a host that challenged: Chrome's way at once
+
+    monkeypatch.setattr(B.curl_requests, "request", lambda *a, **kw: _Answer(429, challenge=True))
+    with pytest.raises(B.PostingError, match="Cloudflare bot check"):
+        B.http_get("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs", {"offset": 0})

@@ -145,7 +145,8 @@ def test_assistant_presets_companies_and_titles(feed):
                                                               {"ats": "lever", "board": " beta ", "enabled": False}]})
     assert got.json["companies"] == [{"ats": "lever", "board": "beta", "company": "", "enabled": False, "url": ""}]
     assert [s["ats"] for s in got.json["systems"]] == ["greenhouse", "lever", "ashby", "comeet", "smartrecruiters",
-                                                      "jobvite", "successfactors", "radancy", "careers_page", "linkedin"]
+                                                      "jobvite", "successfactors", "radancy", "workday", "careers_page",
+                                                      "linkedin"]
     assert feed.post("/api/feed/fetch", json={}).status_code == 400   # the only company is switched off
     assert "SDET" in feed.get("/api/feed/suggest-titles?role=QA Automation").json
 

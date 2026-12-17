@@ -21,7 +21,7 @@ _COMEET_TOKEN = re.compile(r'"token"\s*:\s*"([0-9A-Fa-f]{16,})"')
 _COMEET_NAME = re.compile(r'"company_name"\s*:\s*"([^"]+)"')
 _GREENHOUSE_EMBED = re.compile(r"greenhouse\.io/(?:embed/job_(?:board|app)(?:/js)?\?for=)?([\w-]+)")
 _SUCCESSFACTORS_JOB = re.compile(r"/job/[^/]+/\d+/?$")
-_SITES = ("careers_page", "radancy", "successfactors")  # boards known by their site's host
+_SITES = ("careers_page", "radancy", "successfactors", "workday")  # boards known by their site's host
 
 
 def board_keys(ats: str, board: str) -> set[str]:

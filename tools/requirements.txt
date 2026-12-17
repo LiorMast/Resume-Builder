@@ -9,6 +9,7 @@ psycopg[binary]
 alembic
 waitress
 httpx
+curl_cffi           # job APIs behind Cloudflare's bot check (NVIDIA's Workday): Chrome's TLS fingerprint
 beautifulsoup4
 pytesseract
 playwright          # auto-apply; then: .venv/bin/playwright install chrome

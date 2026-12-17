@@ -1,6 +1,7 @@
 """Fetch open jobs from the public job-board APIs that applicant-tracking systems publish for careers pages
-(Greenhouse, Lever, Ashby, Comeet, SmartRecruiters), from careers sites (Jobvite, SAP SuccessFactors, Radancy, or a
-plain list of job links), from GotFriends' job lists, and from LinkedIn's job pages for logged-out visitors: no login.
+(Greenhouse, Lever, Ashby, Comeet, SmartRecruiters, Workday), from careers sites (Jobvite, SAP SuccessFactors, Radancy,
+or a plain list of job links), from GotFriends' job lists, and from LinkedIn's job pages for logged-out visitors: no
+login.
 Postings found elsewhere are added by hand."""
 from __future__ import annotations
 
@@ -15,16 +16,17 @@ from datetime import datetime
 from typing import Callable
 
 import httpx
+from curl_cffi import requests as curl_requests
 from bs4 import BeautifulSoup
 
-from backend.feed.detect import detect_country, find_cities, find_regions
+from backend.feed.detect import detect_country, detect_employment, find_cities, find_regions
 from backend.feed.pool import Job, finish, iso, now_utc, parse_time
 from backend.postings import (PostingError, fetch_html, html_to_text, linkedin_posting_url, node_text, parse_jsonld,
-                              parse_linkedin, parse_posting)
+                              parse_linkedin, parse_posting, tidy_text)
 from tools.pace import Pacer
 
 ATS = ("greenhouse", "lever", "ashby", "comeet", "smartrecruiters", "jobvite", "successfactors", "radancy",
-       "careers_page", "linkedin")
+       "workday", "careers_page", "linkedin")
 ATS_HELP = {
     "greenhouse": "board token from boards.greenhouse.io/<token>",
     "lever": "company name from jobs.lever.co/<company>",
@@ -33,6 +35,8 @@ ATS_HELP = {
     "smartrecruiters": "company ID from jobs.smartrecruiters.com/<company>; searched in Israel, add :COUNTRY_CODE "
                        "to search elsewhere (Acme:gb)",
     "jobvite": "company name from jobs.jobvite.com/<company>; jobs in Israel, add :Country for another (acme:Germany)",
+    "workday": "the careers site's address (company.wd5.myworkdayjobs.com/Site); jobs in Israel, add :Country for "
+               "another (company.wd5.myworkdayjobs.com/Site:Germany)",
     "radancy": "the address of the site's list of jobs in one place, without a page number "
                "(jobs.example.com/en/location/israel-jobs/1234/5678/2), for careers sites run on Radancy",
     "careers_page": "the address of a page listing the company's jobs (www.example.com/careers); job links must lie "
@@ -96,18 +100,47 @@ _API_HOSTS = ("boards-api.greenhouse.io", "api.lever.co", "api.ashbyhq.com", "ww
 FEED_MAX_BYTES = 20_000_000  # a careers site's whole job feed can be a few MB
 
 
-def http_get(url: str, timeout: float = 20) -> object:
+def _is_api(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    return host in _API_HOSTS or (host.endswith(".myworkdayjobs.com") and parts.path.startswith("/wday/cxs/"))
+
+
+def http_get(url: str, body: dict | None = None, timeout: float = 20) -> object:
     """GET a board (an address board_url made): the hiring systems' APIs as JSON, LinkedIn's pages paced, and the
-    pages of careers sites (any host, so only public ones) as HTML."""
+    pages of careers sites (any host, so only public ones) as HTML. With `body`, the API is POSTed that JSON (Workday
+    lists its jobs that way)."""
     host = urllib.parse.urlsplit(url).hostname
     if host == "www.linkedin.com":
         return linkedin_get(url)
-    if host not in _API_HOSTS:
+    if not _is_api(url):
         return fetch_html(url, FEED_MAX_BYTES)
-    resp = httpx.get(url, timeout=timeout, follow_redirects=True,
-                     headers={"User-Agent": "resume-builder-job-fetcher/1.0", "Accept": "application/json"})
+    method = "POST" if body is not None else "GET"
+    resp = None
+    if host not in _behind_cloudflare:
+        resp = httpx.request(method, url, json=body, timeout=timeout, follow_redirects=True,
+                             headers={"User-Agent": "resume-builder-job-fetcher/1.0", "Accept": "application/json"})
+    if resp is None or _challenged(resp):
+        _behind_cloudflare.add(host)  # its next calls go the browser's way at once
+        resp = _past_cloudflare(method, url, body, timeout)
+        if _challenged(resp):
+            raise PostingError("The site blocks automatic reading (a Cloudflare bot check).", resp.status_code)
     resp.raise_for_status()
     return resp.json()
+
+
+_behind_cloudflare: set[str] = set()  # API hosts that challenged a plain call (while the app runs)
+
+
+def _challenged(resp) -> bool:
+    return resp.headers.get("cf-mitigated") == "challenge"
+
+
+def _past_cloudflare(method: str, url: str, body: dict | None, timeout: float):
+    """The request again as Chrome makes it on the wire (its TLS and HTTP/2 fingerprint, through curl_cffi): some sites
+    (NVIDIA's Workday) put Cloudflare's bot check in front of a plain client's requests, but not of a browser's."""
+    return curl_requests.request(method, url, json=body, timeout=timeout, impersonate="chrome",
+                                 headers={"Accept": "application/json"})
 
 
 def _text(markup: str) -> str:
@@ -165,6 +198,8 @@ def board_url(ats: str, board: str, start: int = 0, page: int = 0) -> str:
         if not _HOST.fullmatch(path.partition("/")[0].lower()) or "/" not in path:
             raise ValueError("Radancy needs the address of the site's list of jobs (jobs.example.com/en/location/...)")
         return f"https://{path}/{page + 1}"
+    if ats == "workday":
+        return workday_site(board)[0] + "/jobs"
     if ats == "careers_page":
         return careers_page(board)[0]
     if ats == "successfactors":
@@ -414,6 +449,83 @@ def fetch_smartrecruiters(board: str, company: str, fetch: Fetch, seen: datetime
                        lambda card: {"text": parse_smartrecruiters_ad(fetch(ad + card["id"]))}, seen)
 
 
+# ---------------------------------------------------------------- Workday (JSON list and job pages)
+WORKDAY_PAGES = 25      # list pages read per company (NVIDIA has some 350 jobs in Israel)
+WORKDAY_PAGE_SIZE = 20  # the most Workday gives a page
+_WORKDAY_SITE = re.compile(r"([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)")
+
+
+def workday_site(board: str) -> tuple[str, str, str, str]:
+    """(API address, careers site address, host, country) of a Workday board: HOST/SITE or HOST/SITE:Country."""
+    site, _, country = re.sub(r"^https?://", "", board.strip()).partition(":")
+    m = _WORKDAY_SITE.fullmatch(site.strip().rstrip("/"))
+    if not m:
+        raise ValueError("Workday needs the careers site's address (company.wd5.myworkdayjobs.com/Site or "
+                         "company.wd5.myworkdayjobs.com/Site:Country)")
+    host = m.group(0).partition("/")[0].lower()
+    return (f"https://{host}/wday/cxs/{m.group(1).lower()}/{m.group(2)}", f"https://{host}/{m.group(2)}", host,
+            country.strip() or "Israel")
+
+
+def workday_facet(facets: list, country: str) -> dict | None:
+    """{facet parameter: [id]} for the facet value named `country` (facets nest), or None when there is none."""
+    for facet in facets or []:
+        for value in facet.get("values") or []:
+            if "values" in value:
+                found = workday_facet([value], country)
+            elif (value.get("descriptor") or "").strip().lower() == country.lower():
+                found = {facet["facetParameter"]: [value["id"]]}
+            else:
+                continue
+            if found:
+                return found
+    return None
+
+
+def parse_workday_list(data, site_url: str) -> list[dict]:
+    """The cards of a Workday list page; a job's id is its requisition number (the end of its address)."""
+    out = []
+    for j in (data or {}).get("jobPostings") or []:
+        path = j.get("externalPath") or ""
+        if not path:
+            continue
+        out.append({"id": path.rpartition("_")[2] or path, "title": (j.get("title") or "").strip(), "company": "",
+                    "location": (j.get("locationsText") or "").strip(), "posted": "", "url": site_url + path,
+                    "path": path})
+    return out
+
+
+def parse_workday_job(data) -> dict:
+    """A Workday job's text, title, place and date."""
+    info = (data or {}).get("jobPostingInfo") or {}
+    return {"text": _text(info.get("jobDescription") or ""), "title": (info.get("title") or "").strip(),
+            "location": (info.get("location") or "").strip(), "posted": info.get("startDate") or ""}
+
+
+def fetch_workday(board: str, company: str, fetch: Fetch, seen: datetime, known: set[str]) -> list[Job]:
+    """A company's Workday jobs in one country. Its facets (asked once, unfiltered) give the country's id; Workday
+    repeats its last page past the end, so reading stops at the total it reports."""
+    api, site_url, host, country = workday_site(board)
+    query = {"appliedFacets": {}, "limit": WORKDAY_PAGE_SIZE, "offset": 0, "searchText": ""}
+    facet = workday_facet(_json(fetch(api + "/jobs", query)).get("facets"), country)
+    if facet is None:
+        return []
+    total = None
+
+    def read_page(start: int, _) -> list[dict]:
+        nonlocal total
+        if total is not None and start >= total:
+            return []
+        data = _json(fetch(api + "/jobs", {**query, "appliedFacets": facet, "offset": start}))
+        if total is None:
+            total = data.get("total") or 0
+        return parse_workday_list(data, site_url)
+
+    cards = read_list_pages(read_page, WORKDAY_PAGES)
+    return listed_jobs("workday", host, cards, company, known,
+                       lambda card: parse_workday_job(_json(fetch(api + card["path"]))), seen)
+
+
 # ---------------------------------------------------------------- Jobvite (one list page, job pages)
 def parse_jobvite_list(markup: str, name: str) -> list[dict]:
     """The jobs on a Jobvite careers page: {id, title, location, url}, location the last part of its place line."""
@@ -565,10 +677,25 @@ def parse_ness_feed(data, company: str, seen: datetime) -> list[Job]:
     return out
 
 
+def parse_entrypoint_feed(data, company: str, seen: datetime) -> list[Job]:
+    """Entrypoint's job list (www.entrypoint.co.il/api/careers): every open job, by department, with its text. The
+    site has no page per job, so each links to the careers page. The recruiter's email in it is not kept."""
+    out = []
+    for j in (job for dep in (data or {}).get("departments") or [] for job in dep.get("jobs") or []):
+        place = ", ".join(p for p in ((j.get("Order_place") or "").strip(), (j.get("location") or "").strip()) if p)
+        job = Job(id=f"careers_page:www.entrypoint.co.il:{j.get('id')}", source="careers_page", company=company,
+                  title=(j.get("title") or "").strip(), url=f"https://www.entrypoint.co.il/en/careers#{j.get('id')}",
+                  location=place, description=tidy_text(j.get("notes_text") or ""),  # plain text, not HTML
+                  posted_at=iso(parse_time(j.get("postedDate"))))
+        out.append(finish(job, seen, employment=detect_employment(j.get("type") or "")))
+    return out
+
+
 # Careers sites whose own job feed (every job with its text, in one request) is read instead of their pages.
 SITE_FEEDS = {
     "elbitsystemscareer.com": ("https://elbitsystemscareer.com/cron/jobs.json", parse_elbit_feed),
     "www.ness-tech.co.il": ("https://www.ness-tech.co.il/careers/api/Careers/GetAllItems", parse_ness_feed),
+    "www.entrypoint.co.il": ("https://www.entrypoint.co.il/api/careers", parse_entrypoint_feed),
 }
 
 
@@ -631,7 +758,8 @@ def fetch_careers_page(board: str, company: str, fetch: Fetch, seen: datetime, k
 
 
 PAGED = {"smartrecruiters": fetch_smartrecruiters, "jobvite": fetch_jobvite, "successfactors": fetch_successfactors,
-         "radancy": fetch_radancy, "careers_page": fetch_careers_page, "linkedin": fetch_linkedin}
+         "radancy": fetch_radancy, "workday": fetch_workday, "careers_page": fetch_careers_page,
+         "linkedin": fetch_linkedin}
 
 
 def fetch_company(entry: dict, fetch: Fetch = http_get, seen: datetime | None = None,

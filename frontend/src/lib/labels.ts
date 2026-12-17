@@ -47,7 +47,7 @@ export const SHOW_LABELS: Record<string, string> = { feed: 'Matching my profile'
 export const SORT_LABELS: Record<string, string> = { match: 'Best match', newest: 'Newest', fewest_years: 'Fewest years asked' }
 export const SOURCE_LABELS: Record<string, string> = {
   greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', smartrecruiters: 'SmartRecruiters', jobvite: 'Jobvite',
-  successfactors: 'SuccessFactors', radancy: 'Radancy', careers_page: 'Careers site', linkedin: 'LinkedIn', manual: 'Added by hand',
+  successfactors: 'SuccessFactors', radancy: 'Radancy', workday: 'Workday', careers_page: 'Careers site', linkedin: 'LinkedIn', manual: 'Added by hand',
 }
 /** What a board name looks like, by hiring system (the plain ones are a single name). */
 export const BOARD_PLACEHOLDERS: Record<string, string> = {
@@ -56,6 +56,7 @@ export const BOARD_PLACEHOLDERS: Record<string, string> = {
   jobvite: 'company or company:Country',
   successfactors: 'careers.example.com or careers.example.com:GB',
   radancy: 'jobs.example.com/en/location/…',
+  workday: 'company.wd5.myworkdayjobs.com/Site',
   careers_page: 'www.example.com/careers',
   linkedin: 'COMPANY_ID or COMPANY_ID:Location',
 }

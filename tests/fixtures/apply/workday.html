@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<!-- Workday's application, cut down: its markup (field blocks, list buttons, prompts with pills, date parts, the CV
+     upload, the error heading) as NVIDIA's showed it, with a few lines of script standing in for Workday's. -->
+<html><body>
+<div data-automation-id="applyFlowPage">
+  <ol><li data-automation-id="progressBarActiveStep" id="step">current step 1 of 3 My Information</li></ol>
+  <div id="errors"></div>
+
+  <section id="s1">
+    <div data-automation-id="formField-source" data-fkit-id="source--source">
+      <label for="source--source"><span>How Did You Hear About Us?<abbr aria-hidden="true">*</abbr></span></label>
+      <div data-automation-id="multiselectInputContainer" class="prompt">
+        <ul role="listbox" data-automation-id="selectedItemList"></ul>
+        <input type="text" id="source--source" data-uxi-widget-type="selectinput" data-tree="Linkedin Jobs|Indeed|NVIDIA.COM">
+      </div>
+    </div>
+    <div data-automation-id="formField-candidateIsPreviousWorker" data-fkit-id="candidateIsPreviousWorker">
+      <fieldset><legend><label>Have you previously worked for Acme?<abbr aria-hidden="true">*</abbr></label></legend>
+        <input type="radio" id="pw1" name="candidateIsPreviousWorker" value="true"><label for="pw1">Yes</label>
+        <input type="radio" id="pw2" name="candidateIsPreviousWorker" value="false"><label for="pw2">No</label>
+      </fieldset>
+    </div>
+    <div data-automation-id="formField-legalName--firstName" data-fkit-id="name--legalName--firstName">
+      <label for="first"><span>Given Name(s)<abbr aria-hidden="true">*</abbr></span></label>
+      <input type="text" id="first" name="legalName--firstName">
+    </div>
+    <div data-automation-id="formField-phoneType" data-fkit-id="phoneNumber--phoneType">
+      <label for="ptype"><span>Phone Device Type<abbr aria-hidden="true">*</abbr></span></label>
+      <button type="button" id="ptype" aria-haspopup="listbox" data-options="Home|Home Cellular">Select One</button>
+    </div>
+    <div data-automation-id="formField-countryPhoneCode" data-fkit-id="phoneNumber--countryPhoneCode">
+      <label for="code"><span>Country Phone Code<abbr aria-hidden="true">*</abbr></span></label>
+      <div data-automation-id="multiselectInputContainer" class="prompt">
+        <ul role="listbox" data-automation-id="selectedItemList"><li><div role="option" data-automation-id="selectedItem">
+          <div data-automation-id="DELETE_charm"></div><p>Israel (+972)</p></div></li></ul>
+        <input type="text" id="code" data-uxi-widget-type="selectinput" data-tree="Israel (+972)|Germany (+49)">
+      </div>
+    </div>
+    <div data-automation-id="formField-phoneNumber" data-fkit-id="phoneNumber--phoneNumber">
+      <label for="phone"><span>Phone Number<abbr aria-hidden="true">*</abbr></span></label>
+      <input type="text" id="phone" name="phoneNumber">
+    </div>
+  </section>
+
+  <section id="s2" hidden>
+    <div><h4>Self-Identification of Gender</h4>
+      <div data-automation-id="formField-gender" data-fkit-id="personalInfoPerson--gender">
+        <label for="gender"><span>Please Select One<abbr aria-hidden="true">*</abbr></span></label>
+        <button type="button" id="gender" aria-haspopup="listbox" data-options="Decline to State|Female|Male">Select One</button>
+      </div>
+    </div>
+    <div data-automation-id="formField-firstYearAttended" data-fkit-id="education-4--firstYearAttended">
+      <fieldset><legend><label>From</label></legend>
+        <div data-automation-id="dateInputWrapper" role="group" class="date">
+          <div class="display">MM</div><input data-automation-id="dateSectionMonth-input" aria-label="Month" class="part">
+          <div class="display">YYYY</div><input data-automation-id="dateSectionYear-input" aria-label="Year" class="part">
+        </div>
+      </fieldset>
+    </div>
+    <div data-automation-id="formField-" data-fkit-id="resumeAttachments--attachments">
+      <label id="lf"><span>Upload a file (5MB max)<abbr aria-hidden="true">*</abbr></span></label>
+      <div data-automation-id="attachments-FileUpload" aria-labelledby="lf">
+        <button type="button" data-automation-id="select-files">Select files</button>
+        <input data-automation-id="file-upload-input-ref" type="file" multiple class="hidden-file">
+        <div id="uploads"><div data-automation-id="file-upload-item"><div data-automation-id="file-upload-item-name">old.pdf</div>
+          <div data-automation-id="file-upload-successful">Successfully Uploaded!</div>
+          <button type="button" data-automation-id="delete-file" aria-label="Delete old.pdf">x</button></div></div>
+      </div>
+    </div>
+    <div data-automation-id="formField-acceptTermsAndAgreements" data-fkit-id="termsAndConditions--acceptTermsAndAgreements">
+      <label for="terms"><span>I agree to the Terms and the Applicant Privacy Policy.<abbr aria-hidden="true">*</abbr></span></label>
+      <input type="checkbox" id="terms">
+    </div>
+  </section>
+
+  <section id="s3" hidden><h3>Review</h3><p>Everything you entered.</p></section>
+
+  <footer><button type="submit" data-automation-id="pageFooterNextButton" id="next">Save and Continue</button></footer>
+</div>
+<div id="popup"></div>
+<style>
+  .part { position: absolute; opacity: 0; width: 1px; height: 1px; }  /* covered by its display, as on Workday */
+  .hidden-file { display: none; }
+  [data-automation-id=DELETE_charm] { display: inline-block; width: 10px; height: 10px; }  /* its x icon */
+  [data-automation-id=multiselectInputContainer] input { width: 120px; }
+</style>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const popup = $("#popup");
+const closePopup = () => { popup.innerHTML = ""; };
+const listOf = (items, container) => {
+  closePopup();
+  const box = document.createElement(container ? "div" : "ul");
+  box.setAttribute("role", "listbox");
+  if (container) box.setAttribute("data-automation-id", "activeListContainer");
+  for (const text of items) {
+    const o = document.createElement(container ? "div" : "li");
+    o.setAttribute("role", "option"); o.textContent = text; box.appendChild(o);
+  }
+  popup.appendChild(box);
+  return box;
+};
+// a list button: its options open below; a click on one becomes its value
+for (const b of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  b.addEventListener("click", () => {
+    const box = listOf(["Select One", ...b.dataset.options.split("|")], false);
+    box.addEventListener("click", (e) => { b.textContent = e.target.textContent; closePopup(); });
+  });
+}
+// a prompt: Enter searches its tree; a single match is picked by itself, as Workday does
+const pick = (input, text) => {
+  const list = input.closest(".prompt").querySelector("[data-automation-id=selectedItemList]");
+  list.innerHTML = `<li><div role="option" data-automation-id="selectedItem"><div data-automation-id="DELETE_charm"></div><p>${text}</p></div></li>`;
+  input.value = ""; closePopup();
+};
+document.addEventListener("click", (e) => {
+  const charm = e.target.closest("[data-automation-id=DELETE_charm]");
+  if (charm) charm.closest("li").remove();
+  const del = e.target.closest("[data-automation-id=delete-file]");
+  if (del) del.closest("[data-automation-id=file-upload-item]").remove();
+  const box = e.target.closest(".prompt");
+  if (box && !charm) box.querySelector("input").focus();
+});
+for (const input of document.querySelectorAll("[data-uxi-widget-type=selectinput]")) {
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") return closePopup();
+    if (e.key !== "Enter") return;
+    const found = input.dataset.tree.split("|").filter((t) => t.toLowerCase().includes(input.value.toLowerCase()));
+    if (found.length === 1) return pick(input, found[0]);
+    const list = listOf(found, true);
+    list.addEventListener("click", (ev) => pick(input, ev.target.textContent));
+  });
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopup(); });
+// a date: typed digits fill its parts in order
+const date = $(".date");
+date.addEventListener("click", () => { date.dataset.typed = ""; date.tabIndex = 0; date.focus(); });
+date.addEventListener("keydown", (e) => {
+  if (!/^\d$/.test(e.key)) return;
+  const typed = (date.dataset.typed || "") + e.key; date.dataset.typed = typed;
+  const parts = date.querySelectorAll("input");
+  parts[0].value = typed.slice(0, 2); parts[1].value = typed.slice(2);
+});
+// the CV: a chosen file shows as an upload
+$("input[type=file]").addEventListener("change", (e) => {
+  for (const f of e.target.files) {
+    $("#uploads").insertAdjacentHTML("beforeend", `<div data-automation-id="file-upload-item">
+      <div data-automation-id="file-upload-item-name">${f.name}</div>
+      <div data-automation-id="file-upload-successful">Successfully Uploaded!</div>
+      <button type="button" data-automation-id="delete-file">x</button></div>`);
+  }
+});
+// Save and Continue: a step with an unticked required box says so; Submit on Review thanks you
+let step = 1;
+const NAMES = {1: "My Information", 2: "Voluntary Disclosures", 3: "Review"};
+$("#next").addEventListener("click", () => {
+  if (step === 3) { document.body.innerHTML = "<h2>Application Submitted</h2>"; return; }
+  if (step === 2 && !$("#terms").checked) {
+    $("#errors").innerHTML = '<div data-automation-id="errorHeading">Error-I agree to the Terms: Field and Value required</div>';
+    return;
+  }
+  $("#errors").innerHTML = "";
+  setTimeout(() => {
+    $(`#s${step}`).hidden = true; step += 1; $(`#s${step}`).hidden = false;
+    $("#step").textContent = `current step ${step} of 3 ${NAMES[step]}`;
+    if (step === 3) $("#next").textContent = "Submit";
+  }, 300);
+});
+</script>
+</body></html>
