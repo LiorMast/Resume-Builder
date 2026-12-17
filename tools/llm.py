@@ -1,10 +1,11 @@
-"""LLM clients (Gemini, Groq, NVIDIA, Claude on Bedrock), append-only JSONL cache, structured calls, curation and classification."""
+"""LLM clients (Gemini, Groq, NVIDIA, Claude through Claude Code), append-only JSONL cache, structured calls, curation and classification."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -17,15 +18,16 @@ from pathlib import Path
 from tools.keywords import CATEGORIES
 from tools.pace import Pacer
 
-MODEL = "anthropic.claude-opus-5-5"          # Bedrock (unavailable on Lior's AWS account as of 2026-11-18)
+MODEL = "claude-opus-5-5"           # through Claude Code (`claude -p`), on the Claude plan it is signed in with
 GEMINI_MODEL = "gemini-3.5-flash"  # Pro models have no free-tier quota on Lior's key (2026-11-18)
-FALLBACK_MODEL = "anthropic.claude-opus-4-8"
+FALLBACK_MODEL = "claude-opus-4-8"  # when the main model is overloaded
 EFFORT = "medium"
+CLAUDE_COMMAND = "claude"          # the Claude Code command, looked up on PATH
 PROMPT_VERSION = "v1"
 
 
 class LLMUnavailable(RuntimeError):
-    """No usable Bedrock credentials/region in this process."""
+    """The chosen AI provider isn't set up in this process (no API key, or no `claude` on the PATH)."""
 
 
 class LLMRefused(RuntimeError):
@@ -368,18 +370,24 @@ def nvidia_models() -> list[str]:
     return [m.strip() for m in os.environ.get("NVIDIA_MODELS", "").split(",") if m.strip()] or list(NVIDIA_MODELS)
 
 
+_CLAUDE_STOPS = re.compile(r"not logged in|/login|usage limit|limit reached", re.I)  # signed out, or out of usage
+
+
 class ClaudeCodeClient:
     """Claude through the Claude Code command line (`claude -p`), signed in as you are there. It only answers: no
     tools, MCP servers, settings files (so no hooks), commands or saved session."""
 
-    def __init__(self, command: str = "claude", timeout: int = 600, run=subprocess.run):
+    def __init__(self, command: str = CLAUDE_COMMAND, timeout: int = 600, run=subprocess.run, model: str = MODEL,
+                 effort: str = EFFORT, fallback_model: str = FALLBACK_MODEL):
         self.command, self.timeout, self.run = command, timeout, run
+        self.model, self.effort, self.fallback_model = model, effort, fallback_model
 
     def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
         message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": user}]}}
         command = [self.command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                    "--json-schema", json.dumps(schema), "--system-prompt", system, "--tools", "",
-                   "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence"]
+                   "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+                   "--model", self.model, "--effort", self.effort, "--fallback-model", self.fallback_model]
         try:
             done = self.run(command, input=json.dumps(message) + "\n", capture_output=True, text=True,
                             timeout=self.timeout)
@@ -391,10 +399,14 @@ class ClaudeCodeClient:
             raise LLMRequestError(f"claude -p failed (exit {done.returncode}): {done.stderr.strip()[-300:]}")
         reply = result.get("structured_output")
         if result.get("is_error") or not isinstance(reply, dict):
-            raise LLMRequestError(f"claude -p: {str(result.get('result') or result.get('subtype'))[:300]}")
+            said = str(result.get("result") or result.get("subtype"))[:300]
+            if result.get("is_error") and _CLAUDE_STOPS.search(said):  # no later request would get through either
+                raise LLMStop(f"claude -p: {said}")
+            raise LLMRequestError(f"claude -p: {said}")
         usage = result.get("usage") or {}
-        return reply, {k: int(usage.get(k, 0) or 0) for k in
-                       ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
+        return reply, {**{k: int(usage.get(k, 0) or 0) for k in
+                          ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")},
+                       "model": self.model}
 
 
 def _json_or_none(line: str):
@@ -411,7 +423,13 @@ def gemini_models() -> list[str]:
         [first] + [m for m in GEMINI_FREE_MODELS if m != first]
 
 
-def make_client(provider: str = "bedrock"):
+def make_client(provider: str = "claude"):
+    if provider == "claude":
+        command = shutil.which(CLAUDE_COMMAND)
+        if not command:
+            raise LLMUnavailable("Claude Code is not set up: `claude` was not found on the PATH. Install Claude Code "
+                                 "and sign in.")
+        return ClaudeCodeClient(command)
     if provider == "nvidia":
         if not os.environ.get("NVIDIA_API_KEY"):
             raise LLMUnavailable("NVIDIA is not configured: set NVIDIA_API_KEY (e.g. in the project's .env file).")
@@ -426,13 +444,7 @@ def make_client(provider: str = "bedrock"):
             raise LLMUnavailable("Gemini is not configured: set GEMINI_API_KEY (e.g. in the project's .env file).")
         return GeminiClient(api_key=os.environ["GEMINI_API_KEY"], models=gemini_models(),
                             min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "0") or 0))
-    if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK") or not os.environ.get("AWS_REGION"):
-        raise LLMUnavailable(
-            "Bedrock is not configured for this process: set AWS_BEARER_TOKEN_BEDROCK (a short-term Bedrock API key) "
-            "and AWS_REGION (the region the key was minted in) where this session can read them, then restart it.")
-    from anthropic import AnthropicBedrockMantle, BetaRefusalFallbackMiddleware
-    return AnthropicBedrockMantle(aws_region=os.environ["AWS_REGION"], max_retries=5,
-                                  middleware=[BetaRefusalFallbackMiddleware([{"model": FALLBACK_MODEL}])])
+    raise LLMUnavailable(f"Unknown AI provider: {provider}")
 
 
 class JsonlCache:
@@ -468,28 +480,8 @@ def cache_key(*parts) -> str:
 
 
 def call_json(client, *, system: str, user: str, schema: dict, max_tokens: int = 16000) -> tuple[dict, dict]:
-    """A structured reply, from any of the clients."""
-    if hasattr(client, "complete_json"):
-        return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
-    resp = client.beta.messages.create(
-        model=client_model(client),
-        max_tokens=max_tokens,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
-        cache_control={"type": "ephemeral"},
-    )
-    if resp.stop_reason == "refusal":
-        raise LLMRefused(getattr(resp, "stop_details", None))
-    if resp.stop_reason == "max_tokens":
-        raise LLMTruncated("reply hit max_tokens")
-    usage = {k: int(getattr(resp.usage, k, 0) or 0) for k in
-             ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")}
-    try:
-        data = json.loads(next(b.text for b in resp.content if getattr(b, "type", "") == "text"))
-    except (StopIteration, ValueError) as e:
-        raise LLMMalformed(f"reply was not valid JSON: {e}") from e
-    return data, usage
+    """A structured reply: every client answers through its complete_json."""
+    return client.complete_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
 
 
 _CURATE_SYSTEM = f"""You build a keyword dictionary for matching resumes against job postings.
@@ -849,17 +841,14 @@ import re  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from dataclasses import asdict, dataclass  # noqa: E402
 
-import anthropic  # noqa: E402
-
 PROBLEMS = ("none", "overstated", "no_basis", "contradicts")
 PRICES = {  # USD per million tokens; approximate list prices — check the provider's pricing page
-    "anthropic.claude-opus-5-5": {"input": 4.00, "output": 20.00, "cache_read": 0.20, "cache_write": 5.00},
+    "claude-subscription": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},  # Claude Code
     "gemini": {"input": 2.00, "output": 12.00, "cache_read": 0.20, "cache_write": 2.00},
     "groq-free": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
     "nvidia-free": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},  # API-catalog trial credits
 }
-_STOP_ERRORS = (LLMUnavailable, LLMStop, anthropic.AuthenticationError, anthropic.PermissionDeniedError,
-                anthropic.NotFoundError)
+_STOP_ERRORS = (LLMUnavailable, LLMStop)
 
 
 def prices_for(model: str) -> dict:
@@ -867,7 +856,9 @@ def prices_for(model: str) -> dict:
         return PRICES["groq-free"]
     if model in NVIDIA_MODELS or model.startswith("nvidia/"):
         return PRICES["nvidia-free"]
-    return PRICES["gemini"] if model.startswith("gemini") else PRICES.get(model, PRICES["anthropic.claude-opus-5-5"])
+    if model.startswith("claude-"):
+        return PRICES["claude-subscription"]
+    return PRICES["gemini"]  # Gemini's, and the same for a model not known here
 
 
 @dataclass
@@ -1051,7 +1042,7 @@ def classify_parts(rows, profile, keywords, client, cache, batch_size: int = 40,
         except _STOP_ERRORS as e:
             stop.set()
             log(f"Stopping the LLM run: {type(e).__name__}: {e}")
-        except (anthropic.APIError, LLMRequestError) as e:
+        except LLMRequestError as e:
             log(f"  batch of {len(batch)} left unreviewed after retries: {type(e).__name__}: {e}")
         return {}
 

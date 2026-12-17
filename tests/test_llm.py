@@ -3,7 +3,8 @@ from collections import Counter
 import pytest
 
 from tests.fake_llm import FakeClient
-from tools.llm import JsonlCache, LLMUnavailable, call_json, curate_keywords, make_client
+from tools import llm
+from tools.llm import ClaudeCodeClient, JsonlCache, LLMStop, LLMUnavailable, call_json, curate_keywords, make_client
 
 
 def test_cache_roundtrip_and_append_only(tmp_path):
@@ -17,23 +18,24 @@ def test_cache_roundtrip_and_append_only(tmp_path):
     assert JsonlCache(path).get("k1") == {"v": 2}
 
 
-def test_make_client_without_env_raises(monkeypatch):
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    monkeypatch.delenv("AWS_REGION", raising=False)
-    with pytest.raises(LLMUnavailable):
-        make_client()
+def test_make_client_without_claude_code_raises(monkeypatch):
+    monkeypatch.setattr(llm.shutil, "which", lambda name: None)
+    with pytest.raises(LLMUnavailable, match="claude"):
+        make_client("claude")
 
 
-def test_call_json_sends_model_effort_schema_and_cache_control():
+def test_make_client_claude_runs_claude_code(monkeypatch):
+    monkeypatch.setattr(llm, "CLAUDE_COMMAND", "claude")
+    monkeypatch.setattr(llm.shutil, "which", lambda name: f"/usr/bin/{name}")
+    c = make_client("claude")
+    assert isinstance(c, ClaudeCodeClient) and c.command == "/usr/bin/claude" and c.model == "claude-opus-5-5"
+
+
+def test_call_json_asks_the_clients_complete_json():
     client = FakeClient([{"ok": True}])
     data, usage = call_json(client, system="SYS", user="USR", schema={"type": "object"})
     assert data == {"ok": True} and usage["input_tokens"] == 100
-    kw = client.calls[0]
-    assert kw["model"] == "anthropic.claude-opus-5-5"
-    assert kw["output_config"]["effort"] == "medium"
-    assert kw["output_config"]["format"] == {"type": "json_schema", "schema": {"type": "object"}}
-    assert kw["cache_control"] == {"type": "ephemeral"}
-    assert "temperature" not in kw
+    assert client.calls == [{"system": "SYS", "user": "USR", "schema": {"type": "object"}, "max_tokens": 16000}]
 
 
 def test_curate_keywords_with_fake_client(tmp_path):
@@ -56,9 +58,6 @@ def test_curate_keywords_with_fake_client(tmp_path):
 import json as _json
 import re as _re
 
-import anthropic
-import httpx2 as httpx
-
 from tests.profile_fixture import mini_profile
 from tools.keywords import Keyword
 from tools.llm import classify_parts, estimate
@@ -74,14 +73,14 @@ def _row(pid, text, entity="dell", section="exp_bullet"):
 
 def _ok(**over):
     def reply(kwargs):
-        items = _json.loads(kwargs["messages"][0]["content"])
+        items = _json.loads(kwargs["user"])
         return {"results": [{"id": i["id"], "facts": ["dell.docs"], "keywords": ["Documentation"], "problem": "none",
                              "claim": "documentation", "note": "", **over} for i in items]}
     return reply
 
 
 def _sent_ids(call):
-    return [i["id"] for i in _json.loads(call["messages"][0]["content"])]
+    return [i["id"] for i in _json.loads(call["user"])]
 
 
 def test_classify_uses_cache_and_sends_only_uncached(tmp_path):
@@ -126,9 +125,7 @@ def test_truncated_or_refused_batch_is_split_then_unreviewed(tmp_path):
 
 def test_auth_error_midrun_keeps_finished_batches(tmp_path):
     r1, r2 = _row("EXB-dell-1", "a"), _row("EXB-dell-2", "b")
-    auth = anthropic.AuthenticationError(message="expired", body=None,
-                                         response=httpx.Response(401, request=httpx.Request("POST", "https://x")))
-    client = FakeClient([_ok(), auth])
+    client = FakeClient([_ok(), LLMStop("Not logged in")])
     v, complete = classify_parts([r1, r2], mini_profile(), KWS, client, JsonlCache(tmp_path / "c.jsonl"),
                                  batch_size=1, concurrency=1)
     assert set(v) == {"EXB-dell-1"} and complete is False
@@ -138,9 +135,10 @@ def test_auth_error_midrun_keeps_finished_batches(tmp_path):
 
 def test_estimate_counts_uncached(tmp_path):
     rows = [_row(f"EXB-dell-{i}", f"text {i}") for i in range(5)]
-    est = estimate(rows, mini_profile(), KWS, JsonlCache(tmp_path / "c.jsonl"), batch_size=2)
+    est = estimate(rows, mini_profile(), KWS, JsonlCache(tmp_path / "c.jsonl"), batch_size=2, model="gemini-3.5-flash")
     assert (est["uncached"], est["batches"]) == (5, 3)
     assert est["usd"] > 0
+    assert estimate(rows, mini_profile(), KWS, JsonlCache(tmp_path / "c.jsonl"), batch_size=2)["usd"] == 0
 
 
 def test_malformed_reply_is_split_then_unreviewed(tmp_path):
@@ -176,7 +174,7 @@ def test_rewrite_part_sends_entity_facts_only_and_caches(tmp_path):
     got, usage = rewrite_part(client, profile, kind="bullet", entity_id="dell", text="Docs: documented things",
                               wanted=["Documentation"], instruction="shorter", cache=cache)
     assert got == ["Documented issues.", "Wrote docs.", "Kept notes."] and usage
-    user = client.calls[0]["messages"][0]["content"]
+    user = client.calls[0]["user"]
     assert "Documented known issues." in user and "Worked with SAP." not in user  # verified facts of dell only
     assert "Built an app." not in user and "Test Person" not in user and "t@example.com" not in user
     assert "shorter" in user and "Documentation" in user and "Docs: documented things" in user
@@ -237,7 +235,7 @@ def test_draft_profile_additions_sends_no_contact_details_and_caches(tmp_path):
     text = ("DANA LEVI | dana@example.com | 054 123 4567 | linkedin.com/in/danalevi | דנה לוי\n"
             "QA Engineer at Acme since 2024.")
     draft_profile_additions(client, _draft_profile(), text, cache=cache)
-    sent = client.calls[0]["system"] + client.calls[0]["messages"][0]["content"]
+    sent = client.calls[0]["system"] + client.calls[0]["user"]
     for private in ("Dana Levi", "DANA LEVI", "dana@example.com", "054 123 4567", "danalevi", "דנה לוי", "Private."):
         assert private not in sent
     assert "QA Engineer at Acme since 2024." in sent

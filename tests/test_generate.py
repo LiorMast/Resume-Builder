@@ -71,7 +71,7 @@ def test_write_summary_uses_verified_facts_only_and_caches(tmp_path):
     client = FakeClient([{"summary": " Tailored summary. "}])
     cache = JsonlCache(tmp_path / "cache.jsonl")
     assert write_summary(client, _profile(), ["Linux"], cache)[0] == "Tailored summary."
-    user = client.calls[0]["messages"][0]["content"]
+    user = client.calls[0]["user"]
     assert "Patched Linux servers." in user and "Worked with SAP." not in user and "Test Person" not in user
     assert write_summary(client, _profile(), ["Linux"], cache) == ("Tailored summary.", {})  # cached, no 2nd call
     assert len(client.calls) == 1

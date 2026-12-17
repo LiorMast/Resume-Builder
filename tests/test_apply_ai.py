@@ -23,7 +23,7 @@ def q(qid, label, kind="text", required=True, options=None):
 
 def sent(client) -> str:
     """Every word the AI was sent: system prompts and messages, as raw text."""
-    return "\n".join("\n".join([c["system"], *(m["content"] for m in c["messages"])]) for c in client.calls)
+    return "\n".join("\n".join([c["system"], c["user"]]) for c in client.calls)
 
 
 def test_map_then_take_bank_value():

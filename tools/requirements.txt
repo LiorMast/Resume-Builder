@@ -1,6 +1,5 @@
 pypdf
 pytest
-anthropic[bedrock]
 python-docx
 # web app
 flask

@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from tools.llm import ClaudeCodeClient, LLMRequestError, call_json
+from tools.llm import ClaudeCodeClient, LLMRequestError, LLMStop, call_json
 
 SCHEMA = {"type": "object", "properties": {"points": {"type": "array"}}}
 
@@ -44,12 +44,13 @@ def test_claude_gets_the_text_and_answers_in_the_schema():
     # it only answers: no tools, MCP servers, settings files (their hooks), commands or saved session
     assert cmd[cmd.index("--tools") + 1] == "" and cmd[cmd.index("--setting-sources") + 1] == ""
     assert {"--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"} <= set(cmd)
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5" and cmd[cmd.index("--effort") + 1] == "medium"
+    assert cmd[cmd.index("--fallback-model") + 1] == "claude-opus-4-8" and usage["model"] == "claude-opus-5-5"
     message = json.loads(kwargs["input"])
     assert message["message"]["content"] == [{"type": "text", "text": "Where?"}]
 
 
 @pytest.mark.parametrize("run, says", [
-    (Run(result(is_error=True, subtype="error_during_execution", result="Not logged in")), "Not logged in"),
     (Run(result(result="no structured reply")), "no structured reply"),
     (Run(returncode=1, stderr="Error: unknown option"), "unknown option"),
     (Run(raises=subprocess.TimeoutExpired("claude", 30)), "no reply in 30 s"),
@@ -57,3 +58,9 @@ def test_claude_gets_the_text_and_answers_in_the_schema():
 def test_a_request_claude_cannot_answer_fails(run, says):
     with pytest.raises(LLMRequestError, match=says):
         ask(run)
+
+
+@pytest.mark.parametrize("says", ["Not logged in · Please run /login", "Claude AI usage limit reached|1766000000"])
+def test_signed_out_or_out_of_usage_stops_the_run(says):
+    with pytest.raises(LLMStop):
+        ask(Run(result(is_error=True, subtype="success", result=says)))
