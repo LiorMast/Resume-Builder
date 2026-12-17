@@ -242,7 +242,7 @@ export interface Settings {
 // ---------------------------------------------------------------- job feed
 export type FeedTier = 'high' | 'good' | 'low' | 'unknown'
 export type FeedStatus = '' | 'saved' | 'removed'
-export type FeedShow = 'feed' | 'saved' | 'removed' | 'all'
+export type FeedShow = 'new' | 'feed' | 'saved' | 'removed' | 'all'
 export type FeedSort = 'match' | 'newest' | 'fewest_years'
 
 export interface FeedJob {

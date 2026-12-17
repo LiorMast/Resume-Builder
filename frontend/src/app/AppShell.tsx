@@ -9,16 +9,16 @@ import { setTheme, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 const NAV = [
-  { to: '/', label: 'Add a job', icon: Plus, end: true },
+  { to: '/', label: 'Job feed', icon: Rss, end: true },
+  { to: '/feed/setup', label: 'Job search setup', icon: Settings2 },
+  { to: '/add', label: 'Add a job', icon: Plus },
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
+  { to: '/applications', label: 'Applications', icon: Send },
   { to: '/resumes', label: 'Resumes', icon: FileText },
-  { to: '/library/parts', label: 'Parts', icon: Library, group: 'Library' },
-  { to: '/library/keywords', label: 'Keywords', icon: Tags, group: 'Library' },
+  { to: '/library/parts', label: 'Parts', icon: Library },
+  { to: '/library/keywords', label: 'Keywords', icon: Tags },
   { to: '/profile', label: 'Profile', icon: User },
   { to: '/settings', label: 'Settings', icon: Settings },
-  { to: '/feed', label: 'Job feed', icon: Rss, end: true, group: 'Find jobs' },
-  { to: '/feed/setup', label: 'Job search setup', icon: Settings2, group: 'Find jobs' },
-  { to: '/applications', label: 'Applications', icon: Send },
 ]
 
 function NavItem({ to, label, icon: Icon, small, end, badge }: { to: string; label: string; icon?: typeof Briefcase; small?: boolean; end?: boolean; badge?: number }) {
@@ -76,20 +76,20 @@ export function AppShell() {
         <nav className="flex flex-col gap-0.5" aria-label="Main">
           <NavItem {...NAV[0]} />
           <NavItem {...NAV[1]} />
+          <div className="mt-3" />
+          <NavItem {...NAV[2]} />
+          <NavItem {...NAV[3]} />
           {jobs?.slice(0, 5).map((j) => (
             <NavItem key={j.id} to={`/jobs/${j.id}`} label={j.company ? `${j.title} · ${j.company}` : j.title} small />
           ))}
-          <NavItem {...NAV[9]} badge={needs} />
-          <NavItem {...NAV[2]} />
-          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Find jobs</div>
-          <NavItem {...NAV[7]} />
-          <NavItem {...NAV[8]} />
-          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
-          <NavItem {...NAV[3]} />
-          <NavItem {...NAV[4]} />
-          <div className="mt-3" />
+          <NavItem {...NAV[4]} badge={needs} />
           <NavItem {...NAV[5]} />
+          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
           <NavItem {...NAV[6]} />
+          <NavItem {...NAV[7]} />
+          <div className="mt-3" />
+          <NavItem {...NAV[8]} />
+          <NavItem {...NAV[9]} />
         </nav>
         <div className="text-muted-foreground mt-auto space-y-3 px-2.5 text-xs">
           {meta && <p>{meta.parts.toLocaleString()} parts · {meta.keywords} keywords</p>}

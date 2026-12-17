@@ -4,36 +4,41 @@ import { DEFAULT_FACETS } from '@/lib/feed'
 
 const STORAGE_KEY = 'rb.feed.view'
 
-interface View { facets: Facets; show: FeedShow; sort: FeedSort }
-const DEFAULT_VIEW: View = { facets: DEFAULT_FACETS, show: 'feed', sort: 'match' }
+interface Kept { facets: Facets; sort: FeedSort }
+const DEFAULT_KEPT: Kept = { facets: DEFAULT_FACETS, sort: 'match' }
+/** Every visit opens on the new jobs that fit the search profile. */
+const DEFAULT_SHOW: FeedShow = 'new'
 
-function load(): View {
+function load(): Kept {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<View> | null
-    return saved ? { ...DEFAULT_VIEW, ...saved, facets: { ...DEFAULT_FACETS, ...saved.facets } } : DEFAULT_VIEW
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<Kept> | null
+    return saved ? { facets: { ...DEFAULT_FACETS, ...saved.facets }, sort: saved.sort ?? DEFAULT_KEPT.sort } : DEFAULT_KEPT
   } catch {
-    return DEFAULT_VIEW
+    return DEFAULT_KEPT
   }
 }
 
-/** What the feed shows: facets, list and order (kept across visits), the page, and one step of undo for changes
- * made in one go (the search assistant, a saved filter set, Clear all). Any change goes back to the first page. */
+/** What the feed shows: facets and order (kept across visits), the list (new jobs that fit the profile on each visit),
+ * the page, and one step of undo for changes made in one go (the search assistant, a saved filter set, Clear all).
+ * Any change goes back to the first page. */
 export function useFeedView() {
-  const [view, setView] = useState<View>(load)
+  const [kept, setKept] = useState<Kept>(load)
+  const [show, setShowState] = useState<FeedShow>(DEFAULT_SHOW)
   const [page, setPage] = useState(0)
   const [undo, setUndo] = useState<Facets | null>(null)
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(view)), [view])
+  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(kept)), [kept])
 
-  const change = (next: Partial<View>) => { setView((v) => ({ ...v, ...next })); setPage(0) }
+  const change = (next: Partial<Kept>) => { setKept((v) => ({ ...v, ...next })); setPage(0) }
   return {
-    ...view,
+    ...kept,
+    show,
     page,
     setPage,
-    setShow: (show: FeedShow) => change({ show }),
+    setShow: (s: FeedShow) => { setShowState(s); setPage(0) },
     setSort: (sort: FeedSort) => change({ sort }),
     /** `undoable`: remember the facets before, for Undo. */
     setFacets: (facets: Facets, undoable = false) => {
-      if (undoable) setUndo(view.facets)
+      if (undoable) setUndo(kept.facets)
       change({ facets })
     },
     canUndo: undo !== null,

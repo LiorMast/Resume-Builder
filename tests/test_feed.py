@@ -577,6 +577,17 @@ def test_feed_filters_sorts_and_honours_state():
     assert _shown({"window": "all"}, sort="fewest_years") == ["comeet", "greenhouse", "ashby"]
 
 
+def test_new_shows_profile_matches_found_in_the_last_two_days():
+    pool = _pool()
+    next(j for j in pool.values() if j.source == "comeet").found_at = P.iso(NOW - timedelta(hours=F.NEW_HOURS + 1))
+
+    def new(status):
+        return [j.source for j, _ in F.feed(pool.values(), PROFILE, KEYWORDS, MINE, status, {"window": "all"}, show="new",
+                                            now=NOW)]
+    assert new({}) == ["greenhouse", "ashby"]               # the older comeet job and the off-profile lever job are left out
+    assert new({"greenhouse:acme:101": "removed"}) == ["ashby"]
+
+
 # ---------------------------------------------------------------- HireMe-style facets
 @pytest.mark.parametrize("title, category", [
     ("Junior Backend Engineer", "Software Development"), ("QA Automation Engineer", "Testing & QA"),

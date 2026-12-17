@@ -24,7 +24,7 @@ export function JobsPage() {
   const [q, setQ] = useState('')
   const [sent, setSent] = useState<string[]>([])
 
-  const add = <Button asChild><Link to="/"><Plus />Add a job</Link></Button>
+  const add = <Button asChild><Link to="/add"><Plus />Add a job</Link></Button>
 
   if (isLoading) return null
   if (!jobs?.length) {

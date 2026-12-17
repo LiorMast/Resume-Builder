@@ -1,15 +1,15 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, BookmarkMinus, BookmarkPlus, ExternalLink, Loader2, Star, Trash2, Undo2, Zap } from 'lucide-react'
-import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { api, ApiError } from '@/api/client'
+import { api } from '@/api/client'
 import { keys, toastError } from '@/api/hooks'
-import type { FeedResult, FeedStatus, JobView } from '@/api/types'
+import type { FeedResult, FeedStatus } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ago } from '@/lib/feed'
 import { JOB_TYPE_LABELS, LEVEL_LABELS, SOURCE_LABELS, TIER_LABELS, WORK_LABELS } from '@/lib/labels'
 import { cn } from '@/lib/utils'
+import { useTailor } from './useTailor'
 
 const TIER_TONES: Record<string, string> = {
   high: 'text-ok bg-ok/10 ring-ok/25', good: 'text-primary bg-primary/10 ring-primary/25',
@@ -34,24 +34,6 @@ function useFeedStatus() {
     onError: toastError,
   })
   return set
-}
-
-/** Start a tracked job from the posting and open its resume; a posting already tracked opens that job. */
-function useTailor() {
-  const navigate = useNavigate()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ job }: FeedResult) => api<JobView>('/jobs', {
-      json: { title: job.title, company: job.company, location: job.location, url: job.url, apply_url: job.apply_url, posting: job.description },
-    }),
-    onSuccess: (view) => { qc.invalidateQueries({ queryKey: keys.jobs }); navigate(`/jobs/${view.job.id}`) },
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 409 && typeof e.data.job_id === 'number') {
-        toast('You already track this job')
-        navigate(`/jobs/${e.data.job_id}`)
-      } else toastError(e)
-    },
-  })
 }
 
 /** One posting: what it is, how well the resume fits it, and what to do with it. */
@@ -108,7 +90,9 @@ export function FeedCard({ result }: { result: FeedResult }) {
       </Collapsible>
 
       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-        <Button size="sm" disabled={tailor.isPending} onClick={() => tailor.mutate(result)}>
+        <Button size="sm" disabled={tailor.isPending} onClick={() => tailor.mutate({
+          title: job.title, company: job.company, location: job.location, url: job.url, apply_url: job.apply_url, posting: job.description,
+        })}>
           {tailor.isPending ? <Loader2 className="animate-spin" /> : <Zap />}Tailor resume
         </Button>
         {status === 'saved' ? (

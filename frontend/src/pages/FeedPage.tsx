@@ -127,7 +127,7 @@ export function FeedPage() {
           <aside><FilterPanel view={view} answer={answer} /></aside>
           <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <ChoiceSelect label="Show" value={view.show} options={SHOW_LABELS} onChange={(s) => view.setShow(s as FeedShow)} className="w-48" />
+              <ChoiceSelect label="Show" value={view.show} options={SHOW_LABELS} onChange={(s) => view.setShow(s as FeedShow)} className="w-60" />
               <ChoiceSelect label="Sort by" value={view.sort} options={SORT_LABELS} onChange={(s) => view.setSort(s as FeedSort)} className="w-48" />
               <SearchInput value={q} onChange={setQ} placeholder="Title, company or any word in the posting" className="min-w-56 flex-1" />
             </div>
@@ -135,7 +135,7 @@ export function FeedPage() {
             {answer && !answer.can_score && (
               <p className="bg-bad/10 rounded-md px-3 py-2 text-[13px]">Scores need your profile or parts: without them no keyword counts as backed up, so every job scores 0%.</p>
             )}
-            {answer && view.show === 'feed' && !answer.has_roles && (
+            {answer && (view.show === 'feed' || view.show === 'new') && !answer.has_roles && (
               <p className="text-muted-foreground text-[13px]">No roles set, so every job title passes. Add roles on the <Link to="/feed/setup" className="text-primary hover:underline">Job search setup</Link> page to narrow the feed.</p>
             )}
             {answer && (
@@ -146,9 +146,16 @@ export function FeedPage() {
                 {isFetching && <Loader2 className="size-3.5 animate-spin" />}
               </p>
             )}
-            {answer?.total === 0 && (
+            {answer?.total === 0 && (view.show === 'new' ? (
+              <EmptyState title="No new jobs for you"
+                action={<Button variant="outline" className="bg-card" onClick={() => view.setShow('feed')}>Show every job matching my profile</Button>}>
+                {answer.base_total
+                  ? `${plural(answer.base_total, 'new job')} fit your search profile, but the filter panel hides them. Remove a filter to see them.`
+                  : 'Nothing that fits your search profile was found in the past two days. Press Fetch now to check the companies you follow again.'}
+              </EmptyState>
+            ) : (
               <EmptyState title="Nothing matches these filters">Remove a filter, widen Posted, or turn on Keep jobs that don't say.</EmptyState>
-            )}
+            ))}
             {answer?.results.map((r) => <FeedCard key={r.job.id} result={r} />)}
             {answer && answer.n_pages > 1 && (
               <div className="flex items-center justify-center gap-3 pt-2">

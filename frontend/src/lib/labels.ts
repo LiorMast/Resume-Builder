@@ -43,7 +43,7 @@ export type OptionNumber = (typeof OPTION_NUMBERS)[number]
 export const WINDOW_LABELS: Record<string, string> = {
   today: 'Past 24 hours', three_days: 'Past 3 days', week: 'Past week', two_weeks: 'Past 2 weeks', month: 'Past month', all: 'Any time',
 }
-export const SHOW_LABELS: Record<string, string> = { feed: 'Matching my profile', saved: 'Saved', removed: 'Removed', all: 'Every job' }
+export const SHOW_LABELS: Record<string, string> = { new: 'New, matching my profile', feed: 'Matching my profile', saved: 'Saved', removed: 'Removed', all: 'Every job' }
 export const SORT_LABELS: Record<string, string> = { match: 'Best match', newest: 'Newest', fewest_years: 'Fewest years asked' }
 export const SOURCE_LABELS: Record<string, string> = {
   greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', comeet: 'Comeet', smartrecruiters: 'SmartRecruiters', jobvite: 'Jobvite',

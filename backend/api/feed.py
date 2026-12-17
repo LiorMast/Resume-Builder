@@ -19,7 +19,7 @@ from backend.feed.query import apply_query, parse_query
 from tools.generate import backed_keywords
 
 PER_PAGE = 20
-SHOWS = ("feed", "saved", "removed", "all")
+SHOWS = ("new", "feed", "saved", "removed", "all")
 SORTS = ("match", "newest", "fewest_years")
 STATUSES = ("saved", "removed")
 
@@ -54,7 +54,7 @@ def feed_search():
                      "score": {**asdict(sc), "recommended": sc.recommended}, "status": status.get(job.id, "")}
                     for job, sc in results[page * PER_PAGE:(page + 1) * PER_PAGE]],
         "total": len(results), "base_total": len(base), "page": page, "n_pages": n_pages,
-        "hidden": sum(1 for j in jobs.values() if why_hidden(j, profile)) if show == "feed" else 0,
+        "hidden": sum(1 for j in jobs.values() if why_hidden(j, profile)) if show in ("feed", "new") else 0,
         "counts": {name: dict(c) for name, c in counts.items()},
         "years": {"stated": sum(n for y, n in years.items() if y is not None), "unknown": years.get(None, 0)},
         "facets": facets, "active": list(active_facets(facets)),

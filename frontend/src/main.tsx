@@ -27,11 +27,12 @@ const router = createBrowserRouter([
   {
     element: <AppShell />,
     children: [
-      { index: true, element: <AddJobPage /> },
+      { index: true, element: <FeedPage /> },
+      { path: 'add', element: <AddJobPage /> },
       { path: 'jobs', element: <JobsPage /> },
       { path: 'jobs/:id', element: <JobPage /> },
       { path: 'applications', element: <ApplicationsPage /> },
-      { path: 'feed', element: <FeedPage /> },
+      { path: 'feed', element: <Navigate to="/" replace /> },
       { path: 'feed/setup', element: <FeedSetupPage /> },
       { path: 'resumes', element: <ResumesPage /> },
       { path: 'library/parts', element: <PartsPage /> },

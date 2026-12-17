@@ -289,14 +289,16 @@ def candidates(jobs: Iterable[Job], profile: dict, status: dict[str, str], *, sh
                window: str = "two_weeks", now: datetime | None = None) -> list[Job]:
     """The jobs the facets work on. `status` is {job id: 'saved' | 'removed'}.
 
-    show: 'feed' (fits the search profile, not removed), 'saved', 'removed', or 'all' (ignores the profile).
-    Saved and removed lists ignore the time window.
+    show: 'feed' (fits the search profile, not removed), 'new' (the same, found in the last NEW_HOURS), 'saved',
+    'removed', or 'all' (ignores the profile). Saved and removed lists ignore the time window.
     """
     now = now or now_utc()
     out = []
     for job in jobs:
         state = status.get(job.id, "")
-        if show == "feed" and (state == "removed" or why_hidden(job, profile)):
+        if show in ("feed", "new") and (state == "removed" or why_hidden(job, profile)):
+            continue
+        if show == "new" and not is_new(job, now):
             continue
         if show in ("saved", "removed"):
             if state != show:

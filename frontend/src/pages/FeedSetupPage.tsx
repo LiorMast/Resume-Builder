@@ -14,7 +14,7 @@ export function FeedSetupPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader title="Job search setup" description="Which companies the job feed fetches from, and which jobs count as yours."
-        actions={<Button variant="outline" className="bg-card" asChild><Link to="/feed"><Rss />Job feed</Link></Button>} />
+        actions={<Button variant="outline" className="bg-card" asChild><Link to="/"><Rss />Job feed</Link></Button>} />
       <Tabs defaultValue="roles">
         <TabsList><TabsTrigger value="roles">Roles</TabsTrigger><TabsTrigger value="filters">Filters</TabsTrigger><TabsTrigger value="companies">Companies</TabsTrigger></TabsList>
         {/* Each tab edits a copy; the key starts a fresh copy once a save comes back cleaned by the server. */}
