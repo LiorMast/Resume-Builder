@@ -166,7 +166,7 @@ REGION_ALIASES = {
     "Gush Dan": ["gush dan", "גוש דן", "tel aviv district", "מחוז תל אביב"],
     "Center": ["center district", "central district", "center", "central", "מרכז", "המרכז", "מחוז המרכז"],
     "Sharon": ["sharon", "השרון", "שרון"],
-    "Shfela": ["shfela", "shephelah", "שפלה"],
+    "Shfela": ["shfela", "shephelah", "השפלה", "שפלה"],
     "Jerusalem": ["jerusalem district", "מחוז ירושלים"],
     "Haifa": ["haifa district", "מחוז חיפה"],
     "North": ["north district", "northern district", "north", "צפון", "הצפון", "מחוז הצפון"],

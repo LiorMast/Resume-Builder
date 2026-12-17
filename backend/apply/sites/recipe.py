@@ -6,7 +6,10 @@ from pathlib import Path
 from playwright.sync_api import Frame, Locator, Page
 
 from backend.apply import browser, human
-from backend.apply.browser import FillError
+from backend.apply.browser import FillError, NotSent
+
+
+ENABLE_WAIT_MS = 3000
 
 
 class Recipe:
@@ -35,13 +38,23 @@ class Recipe:
             if answer["qid"] in by_id:
                 browser.fill_answer(frame, by_id[answer["qid"]], answer, files)
 
+    def next_page(self, frame: Frame) -> bool:
+        """Go on to the form's next page; False when this is its last page (a one-page form's only one)."""
+        return False
+
     def submit_button(self, frame: Frame) -> Locator:
         raise NotImplementedError
 
     def submit(self, frame: Frame) -> None:
         button = self.submit_button(frame)
         if not button.count():
-            raise FillError("No submit button was found on the form.")
+            raise NotSent("No submit button was found on the form.")
+        for _ in range(ENABLE_WAIT_MS // 500):  # a form may enable it a moment after its last answer
+            if button.first.is_enabled():
+                break
+            frame.page.wait_for_timeout(500)
+        else:
+            raise NotSent("Submit stays greyed out: the form still misses something (see the screenshot).")
         human.click(button)
 
     def outcome(self, page: Page, before: str = "") -> str:

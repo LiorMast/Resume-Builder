@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- A Matrix job page (www.matrix.co.il/jobs/משרה/...), trimmed: the job's "קובץ קורות חיים" button and the quick-CV
+     popup it opens (a Formidable form: email, a drag-and-drop CV upload, LinkedIn, the job number the site fills in,
+     a reCAPTCHA box, a honeypot), and a second, hidden copy of the popup that reuses the form's id, as the real page
+     does. The site's scripts (its popups, Dropzone) are stood in for by the one at the end. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>דרוש/ה מיישם/ת SAP FI-CA / PSCD | מטריקס משרות</title>
+<style>
+  .popup { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .6); }
+  .popup.open { display: block; }
+  .dz-hidden-input { visibility: hidden; position: absolute; top: 0; left: 0; height: 0; width: 0; }
+</style>
+</head>
+<body>
+<header><a href="#quick_cv_popup">שליחת קו"ח מהירה</a></header>
+<div id="content">
+  <h1>דרוש/ה מיישם/ת SAP FI-CA / PSCD</h1>
+  <div class="job-item" id="job-item-9625797" job-id="80556">
+    <button class="add-to-my-jobs">הוספת משרה למשרות שלי</button>
+    <p>לצוות מיישמי SAP PSCD במשרד ממשלתי מוביל, דרוש/ה מיישם/ת מנוסה.</p>
+    <div class="job-buttons">
+      <button class="quick-cv-button" id="80556"><span class="sr-only">עלאת </span>קובץ קורות חיים</button>
+    </div>
+  </div>
+</div>
+
+<div id="quick_cv_popup" role="dialog" class="popup">
+  <button class="popup-close">סגירה</button>
+  <div class="popup-title">שליחת קורות חיים</div>
+  <form enctype="multipart/form-data" method="post" class="frm-show-form frm_ajax_submit" id="form_cv_form5">
+    <div class="frm_form_field frm_required_field">
+      <label for="field_prxv37" class="frm_primary_label">כתובת דוא"ל: <span class="frm_required">*</span></label>
+      <input type="email" id="field_prxv37" name="item_meta[142]" placeholder="הזן כתובת דוא״ל" aria-required="true">
+    </div>
+    <div class="frm_form_field frm_required_field upload-field">
+      <label for="field_a3fks5" class="frm_primary_label">קובץ קו"ח: <span class="frm_required">*</span></label>
+      <div class="frm_dropzone" id="file143_dropzone">
+        <div class="dz-message"><button type="button">Drop a file here or click to upload</button></div>
+      </div>
+    </div>
+    <div class="frm_form_field">
+      <label for="field_nkqc82" class="frm_primary_label">קישור לפרופיל LinkedIn או תיק עבודות:</label>
+      <input type="text" id="field_nkqc82" name="item_meta[149]" placeholder="הזן קישור לפרופיל LinkedIn או תיק עבודות">
+    </div>
+    <div class="frm_form_field">
+      <label for="field_iws1t" class="frm_primary_label">מס' משרה:</label>
+      <input type="text" id="field_iws1t" name="item_meta[157]" value="" readonly="readonly">
+    </div>
+    <div id="field_ilfsi2" class="g-recaptcha"></div>
+    <div class="frm_submit"><input type="submit" value="שליחה" class="frm_final_submit"></div>
+    <div id="frm_field_160_container">
+      <label for="field_8ti9b">If you are human, leave this field blank.</label>
+      <input id="field_8ti9b" type="text" class="frm_verify" name="item_meta[160]" value="">
+    </div>
+  </form>
+</div>
+
+<div id="quick_cv_popup_id" role="dialog" class="popup">
+  <form enctype="multipart/form-data" method="post" class="frm-show-form frm_ajax_submit" id="form_cv_form5">
+    <input type="email" name="item_meta[142]">
+    <input type="submit" value="שליחה" class="frm_final_submit">
+  </form>
+</div>
+
+<script>
+  // as the site's main.js: the job's button opens the quick-CV popup with the job's number filled in
+  document.querySelector(".quick-cv-button").addEventListener("click", (e) => {
+    const popup = document.getElementById("quick_cv_popup");
+    popup.querySelector("[name='item_meta[157]']").value = e.currentTarget.id;
+    setTimeout(() => popup.classList.add("open"), 10);
+  });
+  // as Dropzone: its own hidden file input, put in the form, takes the file
+  const zone = document.getElementById("file143_dropzone");
+  const input = document.createElement("input");
+  input.type = "file";
+  input.className = "dz-hidden-input";
+  input.addEventListener("change", () => { zone.dataset.file = input.files[0].name; });
+  document.getElementById("form_cv_form5").appendChild(input);
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html><head><title>Penetration Tester</title>
+<style>.ng-hide { display: none !important; }</style></head>
+<body class="jv-desktop jv-page-apply">
+<!-- Trimmed from Jobvite's apply page (jobs.jobvite.com/<company>/job/<id>/apply), December 2026. "Select" under
+     Add Resume opens a menu of sources (its own #attachmentDropdown, put at the end of the page); its File takes the
+     CV. The cover letter's menu is the same, with its own file input. -->
+<form name="scopeData.applyForm" novalidate>
+  <h3 class="jv-step-header" id="jv-resume-header">Add Resume*</h3>
+  <div class="jv-apply-with" id="attachResume">
+    <div><button jv-add-attachment="{ social: true }" attachment-label="Resume" class="jv-button" type="button"
+                 aria-haspopup="true" aria-labelledby="jv-resume-header" aria-required="true">Select</button></div>
+    <ul class="jv-file-list"></ul>
+  </div>
+  <h3 class="jv-step-header">Personal Information</h3>
+  <label for="jv-field-first">First Name*</label><input id="jv-field-first" name="firstName" required>
+  <label for="jv-field-last">Last Name*</label><input id="jv-field-last" name="lastName" required>
+  <label for="jv-field-email">Email*</label><input id="jv-field-email" name="email" type="email" required>
+  <label for="jv-field-phone">Phone*</label><input id="jv-field-phone" name="phone" type="tel" required>
+  <h3 class="jv-step-header">Additional Files (optional)</h3>
+  <button jv-add-attachment attachment-label="Cover Letter" class="jv-button" type="button">Add Cover Letter</button>
+  <button class="jv-button jv-button-primary" type="submit">Send Application</button>
+</form>
+<div class="jv-add-attachment ng-hide" id="attachmentDropdown" role="dialog" aria-label="Attachment Options">
+  <div class="jv-add-attachment-item"><span class="jv-text-link" role="button" tabindex="0">Dropbox</span></div>
+  <div class="jv-add-attachment-item"><label class="jv-text-link" for="file-input-0"><span role="button">File</span></label>
+    <input id="file-input-0" type="file" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)"></div>
+  <div class="jv-add-attachment-item"><span class="jv-text-link" role="button" tabindex="0">Type or Paste Resume</span></div>
+</div>
+<div class="jv-add-attachment ng-hide" id="attachmentDropdown" role="dialog" aria-label="Attachment Options">
+  <div class="jv-add-attachment-item"><label class="jv-text-link" for="file-input-1"><span role="button">File</span></label>
+    <input id="file-input-1" type="file" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)"></div>
+</div>
+<script>
+  const menus = document.querySelectorAll(".jv-add-attachment");
+  document.querySelectorAll("button[jv-add-attachment]").forEach((button, i) => {
+    button.addEventListener("click", (e) => { e.stopPropagation(); menus.forEach((m, j) => m.classList.toggle("ng-hide", i !== j)); });
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".jv-add-attachment")) menus.forEach((m) => m.classList.add("ng-hide")); });
+  menus.forEach((menu, i) => menu.querySelector("input[type=file]").addEventListener("change", (e) => {
+    window.attached = window.attached || {};
+    window.attached[i ? "Cover Letter" : "Resume"] = e.target.files[0].name;
+    menu.classList.add("ng-hide");
+  }));
+</script>
+</body></html>

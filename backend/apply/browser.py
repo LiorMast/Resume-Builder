@@ -29,6 +29,10 @@ class FillError(Exception):
     """A field could not take its answer."""
 
 
+class NotSent(FillError):
+    """Submit could not be clicked (there is none, or it stays greyed out): nothing was sent."""
+
+
 def profile_dir() -> Path:
     """The browser profile folder (APPLY_BROWSER_DIR, else ~/.local/share/resume-builder/browser), private to you."""
     folder = Path(os.environ.get("APPLY_BROWSER_DIR") or Path.home() / ".local/share/resume-builder/browser")
@@ -109,6 +113,14 @@ const visible = (el) => {
   return r.width > 0 && r.height > 0 && el.checkVisibility({visibilityProperty: true, checkVisibilityCSS: true});
 };
 const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+// the matching elements in page order, those inside open shadow roots (web components) included
+const deepAll = (node, selector, out = []) => {
+  for (const el of node.querySelectorAll("*")) {
+    if (el.matches(selector)) out.push(el);
+    if (el.shadowRoot) deepAll(el.shadowRoot, selector, out);
+  }
+  return out;
+};
 const textOf = (el) => {
   if (!el) return "";
   const copy = el.cloneNode(true);
@@ -136,10 +148,14 @@ const labelOf = (el) => {
 const codeBox = () => [...document.querySelectorAll("input")].find(
   (el) => visible(el) && /security code|verification code|one-time code|קוד אימות/i.test(labelOf(el)));
 const shown = (el) => visible(el) || [...(el.labels || [])].some(visible)
-  || (["file", "radio", "checkbox"].includes(el.type) && visible(el.parentElement));
+  || (["file", "radio", "checkbox"].includes(el.type) && visible(el.parentElement))
+  || (el.type === "file" && el.form && visible(el.form));  // a CV input behind a styled "attach" button
 """
 
-FORM_READER_JS = "() => {" + _JS_HELPERS + r"""
+FORM_READER_JS = "(within) => {" + _JS_HELPERS + r"""
+const root = within ? document.querySelector(within) : document;
+if (!root) return [];
+const HONEYPOT = /leave (this|it)( field)? (blank|empty)/i;
 const unstar = (s) => s.replace(/^\s*\*+\s*|\s*\*+\s*$/g, "");
 const starred = (s) => /\*/.test(s);
 const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "") || "field";
@@ -147,7 +163,8 @@ const KINDS = {number: "number", date: "date", file: "file", checkbox: "checkbox
 const SKIP = new Set(["hidden", "submit", "button", "image", "reset", "password"]);
 const questions = [], used = new Set(), groups = new Set();
 const unique = (id) => { let out = id, n = 2; while (used.has(out)) out = `${id}#${n++}`; used.add(out); return out; };
-const only = (selector) => { try { return document.querySelectorAll(selector).length === 1; } catch (e) { return false; } };
+// counted the way Playwright finds it, through shadow roots: a web component can share its control's id
+const only = (selector) => { try { return deepAll(document, selector).length === 1; } catch (e) { return false; } };
 // A selector that still finds the control after the page re-creates it (React does): its id, its name, else our tag.
 const stable = (el, tag, type, id) => {
   if (type === "radio") return `input[type=radio][name=${JSON.stringify(el.name)}]`;
@@ -156,17 +173,18 @@ const stable = (el, tag, type, id) => {
   if (named && only(named)) return named;
   return `[data-rb-q=${JSON.stringify(id)}]`;
 };
-const controls = new Set(document.querySelectorAll("input, select, textarea, [role=combobox]"));
+const controls = new Set(deepAll(root, "input, select, textarea, [role=combobox]"));
 for (const el of controls) {
   const tag = el.tagName.toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
   const role = (el.getAttribute("role") || "").toLowerCase();
   if (el.disabled || (tag === "input" && SKIP.has(type)) || el.closest("[aria-hidden=true]") || !shown(el)) continue;
+  if (HONEYPOT.test(labelOf(el))) continue;  // a trap for bots: filling it marks the application as spam
   let label, kind, options = [], required = el.required || el.getAttribute("aria-required") === "true";
   let tagged = [el];
   if (type === "radio") {
     if (!el.name || groups.has(el.name)) continue;
     groups.add(el.name);
-    tagged = [...(el.form || document).querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)];
+    tagged = [...(el.form || el.getRootNode()).querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`)];
     const set = el.closest("fieldset"), group = el.closest("[role=radiogroup]");
     label = (set && textOf(set.querySelector("legend")))
       || (group && (byIds(group.getAttribute("aria-labelledby")) || clean(group.getAttribute("aria-label"))))
@@ -200,18 +218,18 @@ return questions;
 
 _CHALLENGE_JS = "() => {" + _JS_HELPERS + r"""
 const unanswered = (el) => !(el.querySelector("[name=cf-turnstile-response]") || {}).value;
+if ([...document.querySelectorAll("input[type=password]")].some(visible)) return "login";
 if ([...document.querySelectorAll(".cf-turnstile")].some((el) => visible(el) && unanswered(el))) return "captcha";
 if (codeBox()) return "code";
-if ([...document.querySelectorAll("input[type=password]")].some(visible)) return "login";
 return "";
 }"""
 
 _ERRORS_JS = "() => {" + _JS_HELPERS + r"""
 const out = [];
-for (const el of document.querySelectorAll("[role=alert], .error, .field-error")) {
+for (const el of deepAll(document, "[role=alert], .error, .field-error")) {
   if (visible(el) && textOf(el)) out.push(textOf(el));
 }
-for (const el of document.querySelectorAll("[aria-invalid=true]")) {
+for (const el of deepAll(document, "[aria-invalid=true]")) {
   if (shown(el) && labelOf(el)) out.push(labelOf(el));
 }
 return [...new Set(out)];
@@ -219,9 +237,14 @@ return [...new Set(out)];
 
 _OPTIONS_JS = "() => {" + _JS_HELPERS + r"""
 const out = [];
-for (const o of document.querySelectorAll("[role=option]")) {
+// an option inside a web component shows text slotted in from that component: read it there
+const optionText = (o) => {
+  for (let el = o; el; el = el.getRootNode().host) { const t = textOf(el); if (t) return t; }
+  return "";
+};
+for (const o of deepAll(document, "[role=option]")) {
   o.removeAttribute("data-rb-opt");
-  if (visible(o)) { o.setAttribute("data-rb-opt", String(out.length)); out.push(textOf(o)); }
+  if (visible(o)) { o.setAttribute("data-rb-opt", String(out.length)); out.push(optionText(o)); }
 }
 return out;
 }"""
@@ -238,9 +261,10 @@ _ELEMENT_JS = ("(e) => ({tag: e.tagName.toLowerCase(), type: (e.getAttribute('ty
                "role: (e.getAttribute('role') || '').toLowerCase()})")
 
 
-def read_form(frame: Frame) -> list[dict]:
-    """The questions of the frame's visible form controls, in page order; each control is tagged data-rb-q."""
-    return frame.evaluate(FORM_READER_JS)
+def read_form(frame: Frame, within: str = "") -> list[dict]:
+    """The questions of the frame's visible form controls (inside the element `within` selects, when given), in page
+    order, web components' shadow roots included; each control is tagged data-rb-q."""
+    return frame.evaluate(FORM_READER_JS, within)
 
 
 _BLOCKS_JS = "(sel) => {" + _JS_HELPERS + r"""
@@ -309,6 +333,20 @@ def frame_with(page: Page, selector: str) -> Frame | None:
     return None
 
 
+def open_with(page: Page, button: Locator, shows: str, wait_ms: int) -> bool:
+    """Press `button` (once it is on the page) and wait for what it opens, an element matching `shows`, for up to
+    `wait_ms`. False when that never showed."""
+    pressed = False
+    for _ in range(max(1, wait_ms // 500)):
+        if frame_with(page, shows):
+            return True
+        if not pressed and button.count():
+            human.click(button.first)
+            pressed = True
+        page.wait_for_timeout(500)
+    return False
+
+
 def form_shot(page: Page, frame: Frame) -> bytes:
     """A screenshot of the form: its iframe alone when it has one (a cross-site iframe paints only once
     scrolled into view, so a full-page shot can show it blank), else the whole page."""
@@ -320,13 +358,14 @@ def form_shot(page: Page, frame: Frame) -> bytes:
     return page.screenshot(full_page=True)
 
 
-def _tick(control: Locator) -> None:
-    """Check a checkbox or radio; a styled one hidden behind its label is clicked through the label."""
+def tick(control: Locator, checked: bool = True) -> None:
+    """Check (or uncheck) a checkbox or radio; a styled one hidden behind its label is clicked through the label."""
+    if control.is_checked() == checked:
+        return
     if control.is_visible():
-        if not control.is_checked():
-            human.click(control)
-        if not control.is_checked():  # a page that took the click elsewhere: Playwright's check makes sure
-            control.check()
+        human.click(control)
+        if control.is_checked() != checked:  # a page that took the click elsewhere: Playwright makes sure
+            control.set_checked(checked)
     else:
         control.evaluate("(e) => ((e.labels && e.labels[0]) || e.closest('label') || e).click()")
 
@@ -346,6 +385,14 @@ def _visible_options(frame: Frame) -> list[str]:
     except PlaywrightError:
         return []
     return frame.evaluate(_OPTIONS_JS)
+
+
+def combobox_options(frame: Frame, control: Locator) -> list[str]:
+    """The options of a combobox that lists them only once opened: it is opened, read and closed again."""
+    human.click(control)
+    options = _visible_options(frame)
+    control.press("Escape")
+    return options
 
 
 def starting_with(value: str, options: list[str]) -> str | None:
@@ -378,7 +425,7 @@ def _choose_in(group: Locator, values: list[str], label: str) -> None:
         texts, pick = [t.strip() for t in options.all_inner_texts()], human.click
     else:
         options = group.locator("input[type=checkbox], input[type=radio]")
-        texts, pick = options.evaluate_all(_RADIO_LABELS_JS), _tick
+        texts, pick = options.evaluate_all(_RADIO_LABELS_JS), tick
     for value in values:
         choice = match_option(value, texts)
         if choice is None:
@@ -387,9 +434,9 @@ def _choose_in(group: Locator, values: list[str], label: str) -> None:
 
 
 def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Path]) -> None:
-    """Put one answer into its control, at a person's pace; blank answers are left alone."""
+    """Put one answer into its control, at a person's pace; empty answers are left alone."""
     value = answer.get("value")
-    if answer.get("source") == "blank" or value in ("", None, []):
+    if value in ("", None, []):
         return
     controls = frame.locator(question["locator"])
     control = controls.first
@@ -401,14 +448,13 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
             raise FillError(f"No file for “{label}”")
         control.set_input_files(str(files[values[0]]))
     elif info["type"] == "checkbox":
-        if normalize(values[0]) in YES:
-            _tick(control)
+        tick(control, normalize(values[0]) in YES)
     elif info["type"] == "radio":
         labels = controls.evaluate_all(_RADIO_LABELS_JS)
         choice = match_option(values[0], labels)
         if choice is None:
             raise FillError(f"No option “{values[0]}” for “{label}”")
-        _tick(controls.nth(labels.index(choice)))
+        tick(controls.nth(labels.index(choice)))
     elif info["tag"] == "select":
         control.select_option(label=values if isinstance(value, list) else values[0])
     elif info["role"] == "combobox":
@@ -426,17 +472,20 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
 
 
 def detect_challenge(page: Page) -> str:
-    """"captcha" (a picture puzzle, or a captcha box not ticked yet), "code" (an emailed code is asked for), "login"
-    (a password is asked for), or "" when none shows."""
-    if captcha.pending(page) or captcha.puzzle(page):  # found by their frames, also inside closed shadow roots
-        return "captcha"
+    """"login" (a password is asked for: the app never signs in or makes an account for you, and a captcha beside it
+    is part of that), "captcha" (a picture puzzle, or a captcha box not ticked yet), "code" (an emailed code is asked
+    for), or "" when none shows."""
     found = set()
     for frame in page.frames:
         try:
             found.add(frame.evaluate(_CHALLENGE_JS))
         except PlaywrightError:
             continue
-    return next((kind for kind in ("captcha", "code", "login") if kind in found), "")
+    if "login" in found:
+        return "login"
+    if "captcha" in found or captcha.pending(page) or captcha.puzzle(page):  # by their frames, also in shadow roots
+        return "captcha"
+    return "code" if "code" in found else ""
 
 
 def code_input(page: Page) -> tuple[Frame, Locator] | None:

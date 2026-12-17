@@ -43,6 +43,7 @@ class Session(Protocol):
     errors: list[str]                   # what the form said was wrong, after a Submit that wasn't confirmed
     def questions(self) -> list[dict]: ...
     def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None: ...
+    def next_page(self) -> bool: ...    # press the form's Next: False when this was the last page
     def screenshot(self) -> bytes: ...
     def submit(self) -> str: ...        # "confirmed" | "error" | "" (no confirmation seen)
     def outcome(self) -> str: ...       # the same, looked at again (after a code or a captcha)
@@ -90,6 +91,12 @@ def _still_fits(answer: dict, before: dict | None, now: dict) -> bool:
         return True
     values = answer["value"] if isinstance(answer["value"], list) else [answer["value"]]
     return all(normalize(v) in options for v in values)
+
+
+def _page_of(qid: str) -> int:
+    """The form page a question is on: ids on page 2 onwards start "p<n>:"."""
+    head, sep, _ = qid.partition(":")
+    return int(head[1:]) if sep and head[:1] == "p" and head[1:].isdigit() else 1
 
 
 def _shot(app_id: int, session: Session | None, kind: str, message: str) -> None:
@@ -149,46 +156,69 @@ class _Run:
         merged = [earlier.get(a["qid"], a) for a in fresh]
         return ai.complete(self.ctx.client(), questions, merged, self.fields, self.profile, self.job)
 
-    def questions(self) -> list[dict]:
+    def questions(self, page: int) -> list[dict]:
+        """The questions on the form's page showing. Ids on page 2 onwards carry "p<n>:", so an answer you approved
+        can't land on another page's field."""
         questions = self.session.questions()
-        if not questions and self.recipe.reads_form:
+        if not questions and page == 1 and self.recipe.reads_form:
             _end(self.id, self.session, "failed", "failed", NO_FORM, error=NO_FORM)
-        return questions
+        return questions if page == 1 else [dict(q, id=f"p{page}:{q['id']}") for q in questions]
 
-    def prepare(self) -> None:
-        questions = self.questions()
-        answers, ai_message = self.answers(questions)
+    def needs(self, answers: list[dict], notes: list[str]) -> str:
+        """What there is for you to do before this is sent: answers to check, missing answers, an untrusted site."""
         new = unknown(answers)
         missing = sum(a["source"] == "missing" for a in new)
-        trusted = sites.is_trusted(self.recipe.key, self.recipes)
         needs = []
         if len(new) > missing:
             needs.append(_plural(len(new) - missing, "new answer to check", "new answers to check"))
         if missing:
             needs.append(_plural(missing, "required question has no answer", "required questions have no answer"))
-        if not trusted:
+        if not sites.is_trusted(self.recipe.key, self.recipes):
             needs.append(UNTRUSTED)
-        if ai_message:
-            needs.append(ai_message.rstrip("."))
-        if self.app["dry_run"] or self.app["mode"] == "review" or new or not trusted:
-            self.stop(questions, answers, ". ".join(needs) + "." if needs else "")
-        self.send(questions, answers)
+        needs += [note.rstrip(".") for note in notes if note]
+        return ". ".join(needs) + "." if needs else ""
 
-    def submit_approved(self) -> None:
-        questions = self.questions()
+    def recheck(self, questions: list[dict]) -> tuple[list[dict], str]:
+        """The answers you approved, for a page you have seen; fresh ones, and what changed, when the page now asks
+        something new or asks it differently."""
         approved = self.approved(questions)
         given = {a["qid"] for a in self.app["answers"] if a.get("known")}
         fresh = resolve(questions, self.fields, self.profile)
         new = [q for q, a in zip(questions, fresh) if q["id"] not in given and (q.get("required") or unknown([a]))]
         changed = [q for q in questions if q["id"] in given and q["id"] not in approved]
-        if new or changed:
-            answers, ai_message = self.answers(questions)
-            what = [_plural(len(new), "new question", "new questions")] if new else []
-            if changed:
-                what.append(_plural(len(changed), "changed question", "changed questions"))
-            needs = f"The form changed since you approved it: {' and '.join(what)}."
-            self.stop(questions, answers, f"{needs} {ai_message}".strip())
-        answers = [approved.get(a["qid"], a) for a in fresh]
+        if not (new or changed):
+            return [approved.get(a["qid"], a) for a in fresh], ""
+        answers, ai_message = self.answers(questions)
+        what = [_plural(len(new), "new question", "new questions")] if new else []
+        if changed:
+            what.append(_plural(len(changed), "changed question", "changed questions"))
+        return answers, f"The form changed since you approved it: {' and '.join(what)}. {ai_message}".strip()
+
+    def walk(self, approving: bool) -> None:
+        """Go through the form page by page: answer each page, fill it, and go on with Next. Stop for you on a page
+        with answers to check. After the last page, stop for a dry run, Review mode or an untrusted site, unless you
+        approved every page already; otherwise send."""
+        seen = max((_page_of(q["id"]) for q in self.app["questions"]), default=1) if approving else 0
+        questions, answers, notes, unseen, page = [], [], [], False, 1
+        while True:
+            asked = self.questions(page)
+            if page <= seen:
+                got, needs = self.recheck(asked)
+            else:
+                got, note = self.answers(asked)
+                notes.append(note)
+                needs = self.needs(answers + got, notes) if unknown(got) else ""
+                unseen = unseen or bool(asked)
+            questions, answers = questions + asked, answers + got
+            self.fill(asked, got)
+            if needs:
+                self.stop(questions, answers, needs)
+            if not self.session.next_page():
+                break
+            page += 1
+        trusted = sites.is_trusted(self.recipe.key, self.recipes)
+        if (unseen or not approving) and (self.app["dry_run"] or self.app["mode"] == "review" or not trusted):
+            self.stop(questions, answers, self.needs(answers, notes))
         self.send(questions, answers)
 
     def still_wanted(self) -> None:
@@ -207,14 +237,12 @@ class _Run:
         self.session.fill(questions, answers, files)
 
     def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
-        """Fill without sending and wait for you (or end a dry run)."""
-        self.fill(questions, answers)
+        """End with the form filled but not sent, waiting for you (or end a dry run)."""
         status = "filled" if self.app["dry_run"] else "review"
         _end(self.id, self.session, status, "filled", needs or "Filled, not sent.", questions=questions,
              answers=answers, needs=needs)
 
     def send(self, questions: list[dict], answers: list[dict]) -> None:
-        self.fill(questions, answers)
         self.still_wanted()
         store.update_application(self.id, status="submitting", questions=questions, answers=answers, needs="")
         self.clicked = True
@@ -271,10 +299,7 @@ def run(app: dict, ctx: Context) -> None:
     work = _Run(app, ctx)
     try:
         work.start()
-        if app["status"] == "submitting":
-            work.submit_approved()
-        else:
-            work.prepare()
+        work.walk(approving=app["status"] == "submitting")
     except _Ended:
         pass
     except _Cancelled:
@@ -284,7 +309,7 @@ def run(app: dict, ctx: Context) -> None:
         raise
     except Exception as e:  # anything the page or the code throws (or nobody answering): record it
         error = TIMED_OUT if isinstance(e, _TimedOut) else str(e) or type(e).__name__
-        if work.clicked:  # it may have been sent: never failed (which Retry would send again)
+        if work.clicked and not isinstance(e, browser.NotSent):  # it may have been sent: never failed (Retry resends)
             store.update_application(app["id"], status="unsure", error=error, waiting_for="", needs=NO_CONFIRMATION)
             _shot(app["id"], work.session, "unsure", f"{NO_CONFIRMATION} {error}")
         else:

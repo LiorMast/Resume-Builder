@@ -109,7 +109,12 @@ def html_to_text(html: str) -> str:
         tag.insert_after("\n")
     for li in soup.find_all("li"):
         li.insert(0, "- ")
-    lines = (" ".join(line.split()) for line in soup.get_text().splitlines())
+    return tidy_text(soup.get_text())
+
+
+def tidy_text(text: str) -> str:
+    """Each line's spaces collapsed; blank lines (and the lone "-" of an empty list item) dropped."""
+    lines = (" ".join(line.split()) for line in text.splitlines())
     return "\n".join(line for line in lines if line and line != "-")
 
 

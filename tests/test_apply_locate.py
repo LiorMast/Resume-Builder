@@ -36,9 +36,22 @@ def test_url_built_from_greenhouse_posting_id():
     feed = [feed_row("greenhouse:acme:123", "https://acme.com/open/123"),
             feed_row("ashby:gee:x1", "https://gee.io/jobs/x1")]
     assert resolve_apply_url(job("https://acme.com/open/123"), feed, no_fetch) == \
-        "https://job-boards.greenhouse.io/acme/jobs/123"
+        "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123"
     assert resolve_apply_url(job("https://gee.io/jobs/x1"), feed, no_fetch) == \
         "https://jobs.ashbyhq.com/gee/x1/application"
+
+
+def test_greenhouse_job_on_a_company_page_goes_to_greenhouse_form():
+    """A company that shows its Greenhouse jobs on its own site: the feed's link is that page, and Greenhouse's
+    job page sends back to it, so the form is Greenhouse's embedded one. A link on Greenhouse itself is kept."""
+    feed = [feed_row("greenhouse:acme:123", "https://www.acme.com/jobs/?gh_jid=123",
+                     apply_url="https://www.acme.com/jobs/?gh_jid=123"),
+            feed_row("greenhouse:nice:5", "https://boards.eu.greenhouse.io/nice/jobs/5?gh_jid=5",
+                     apply_url="https://boards.eu.greenhouse.io/nice/jobs/5?gh_jid=5")]
+    assert resolve_apply_url(job("https://www.acme.com/jobs/?gh_jid=123"), feed, no_fetch) == \
+        "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123"
+    assert resolve_apply_url(job("https://boards.eu.greenhouse.io/nice/jobs/5?gh_jid=5"), feed, no_fetch) == \
+        "https://boards.eu.greenhouse.io/nice/jobs/5?gh_jid=5"
 
 
 def test_ats_link_passthrough_adds_lever_apply():
@@ -54,13 +67,33 @@ def test_ats_link_passthrough_adds_lever_apply():
 def test_greenhouse_embed_with_gh_jid():
     page = '<div id="grnhse_app"></div><script src="https://boards.greenhouse.io/embed/job_board/js?for=acme"></script>'
     assert resolve_apply_url(job("https://www.acme.com/careers?gh_jid=123"), [], lambda url: page) == \
-        "https://job-boards.greenhouse.io/acme/jobs/123"
+        "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123"
 
 
 def test_comeet_iframe():
     page = '<iframe src="https://www.comeet.com/jobs/acme/A1.00B/backend-developer/C4.F21?iframe=true"></iframe>'
     assert resolve_apply_url(job("https://acme.com/careers/backend"), [], lambda url: page) == \
         "https://www.comeet.com/jobs/acme/A1.00B/backend-developer/C4.F21"
+
+
+def test_workday_job_link_on_a_careers_page():
+    """A company's careers page (Palo Alto's, on Radancy) links its job to Workday, beside a general sign-up link."""
+    page = ('<a href="https://paloaltonetworks.wd5.myworkdayjobs.com/en-US/panwexternalcareers/introduceYourself?c=1">'
+            'Join</a><a href="https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers/job/Office---Israel'
+            '---Tel-Aviv/AI-Lead_JR-024866-1/apply">Apply</a>')
+    assert resolve_apply_url(job("https://jobs.paloaltonetworks.com/en/job/tel-aviv/ai-lead/47263/1"), [],
+                             lambda url: page) == \
+        "https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers/job/Office---Israel---Tel-Aviv/" \
+        "AI-Lead_JR-024866-1/apply"
+
+
+def test_workday_and_smartrecruiters_links_are_hiring_system_links():
+    fetched = []
+    for url in ("https://acme.wd1.myworkdayjobs.com/External/job/Tel-Aviv/Dev_R1",
+                "https://wd3.myworkdaysite.com/recruiting/acme/External/job/Tel-Aviv/Dev_R1",
+                "https://jobs.smartrecruiters.com/Acme/744000165016440"):
+        assert resolve_apply_url(job(url), [], fetched.append) == url
+    assert fetched == []
 
 
 def test_fallback_and_empty():

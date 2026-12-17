@@ -119,6 +119,86 @@ def test_dry_run_ends_filled_never_submits(tmp_path):
     assert ("filled", True) in events(app["id"]) and store.get_job(app["job_id"])["sent_version_id"] is None
 
 
+PHONE = [q("phone", "Phone")]
+
+
+def approve_all(got):
+    """What approving a stopped application in the app gives the runner: its answers, all checked."""
+    return new_app(approved=[dict(a, known=True) for a in got["answers"]], asked=got["questions"])
+
+
+def test_a_form_over_pages_is_filled_page_by_page_and_sent_at_the_end(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN[:2], pages=[KNOWN[2:], PHONE])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "submitted" and session.submitted and session.page == 2
+    assert [[a["qid"] for a in fill] for fill in session.fills] == [["first_name", "email"], ["p2:resume"],
+                                                                      ["p3:phone"]]
+    assert [x["id"] for x in got["questions"]] == ["first_name", "email", "p2:resume", "p3:phone"]
+
+
+def test_a_new_answer_on_a_later_page_stops_there_and_approval_goes_on_from_it(tmp_path):
+    store.put_doc("field_bank", [dict(f, confirmed=f["key"] != "work_authorization") for f in bank.load()])
+    authorized = [q("authorized", "Are you legally authorized to work in Israel?", "choice", options=["Yes", "No"])]
+    app = new_app()
+    session = FakeSession(KNOWN, pages=[authorized, PHONE])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and "1 new answer to check" in got["needs"]
+    assert session.page == 1 and len(session.fills) == 2 and not session.submitted
+    assert [a["qid"] for a in got["answers"]] == ["first_name", "email", "resume", "p2:authorized"]
+
+    again = approve_all(got)
+    session = FakeSession(KNOWN, pages=[authorized, PHONE])
+    runner.run(again, ctx(tmp_path, session))
+    assert store.get_application(again["id"])["status"] == "submitted" and session.page == 2
+    assert [a["value"] for a in session.fills[1]] == [got["answers"][3]["value"]]
+    assert [a["value"] for a in session.fills[2]] == ["050-1234567"]
+
+
+def test_a_dry_run_walks_every_page_and_never_submits(tmp_path):
+    app = new_app(dry_run=True)
+    session = FakeSession(KNOWN, pages=[PHONE, []])
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "filled" and session.page == 2 and not session.submitted
+
+
+def test_review_stops_at_the_end_and_approval_sends_even_past_a_page_without_questions(tmp_path):
+    """A last page with nothing to answer (a summary to check before Submit) is not a page you haven't seen."""
+    app = new_app(mode="review")
+    session = FakeSession(KNOWN, pages=[PHONE, []])
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and session.page == 2 and not session.submitted
+
+    again = approve_all(got)
+    store.update_application(again["id"], mode="review")
+    again = store.get_application(again["id"])
+    session = FakeSession(KNOWN, pages=[PHONE, []])
+    runner.run(again, ctx(tmp_path, session))
+    assert store.get_application(again["id"])["status"] == "submitted" and session.submitted
+
+
+def test_approval_on_an_untrusted_site_stops_again_for_pages_you_have_not_seen(tmp_path):
+    store.put_doc("recipes", {"recorded": [], "trusted": {}})
+    store.put_doc("field_bank", [dict(f, confirmed=f["key"] != "work_authorization") for f in bank.load()])
+    authorized = [q("authorized", "Are you legally authorized to work in Israel?", "choice", options=["Yes", "No"])]
+    app = new_app()
+    runner.run(app, ctx(tmp_path, FakeSession(KNOWN, pages=[authorized, PHONE])))
+    again = approve_all(store.get_application(app["id"]))
+    session = FakeSession(KNOWN, pages=[authorized, PHONE])
+    runner.run(again, ctx(tmp_path, session))
+    got = store.get_application(again["id"])
+    assert got["status"] == "review" and session.page == 2 and not session.submitted
+    assert runner.UNTRUSTED in got["needs"] and got["questions"][-1]["id"] == "p3:phone"
+
+    last = approve_all(got)
+    session = FakeSession(KNOWN, pages=[authorized, PHONE])
+    runner.run(last, ctx(tmp_path, session))
+    assert store.get_application(last["id"])["status"] == "submitted" and session.submitted
+
+
 def test_approved_answers_are_used_when_submitting(tmp_path):
     approved = [{"qid": "first_name", "value": "Danielle", "field": "first_name", "source": "bank", "known": True,
                  "save": "job"},
@@ -342,6 +422,15 @@ def test_cancelled_from_the_app_while_preparing_is_not_sent(tmp_path):
     runner.run(app, ctx(tmp_path, session))
     assert store.get_application(app["id"])["status"] == "cancelled" and not session.submitted
     assert session.filled_with is None and session.closed
+
+
+def test_a_submit_that_could_not_be_clicked_fails_and_was_never_sent(tmp_path):
+    app = new_app()
+    session = FakeSession(KNOWN, not_sent="Submit stays greyed out: the form still misses something.")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", "Submit stays greyed out: the form still misses something.")
+    assert store.get_job(app["job_id"])["sent_version_id"] is None
 
 
 def test_crash_after_the_submit_click_is_unsure_never_failed(tmp_path):

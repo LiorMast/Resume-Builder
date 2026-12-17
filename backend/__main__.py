@@ -1,4 +1,4 @@
-"""Serve the app for daily use.
+"""Serve the app for daily use. Each start also fetches the job feed from the boards, in the background.
 
   .venv/bin/python -m backend          →  http://127.0.0.1:8000, this machine only
   .venv/bin/python -m backend --lan    →  also other devices on the network, with an access key
@@ -12,6 +12,7 @@ from pathlib import Path
 from waitress import create_server
 
 from backend import create_app
+from backend.feed import data as feed
 
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 KEY_VAR = "LAN_ACCESS_KEY"
@@ -41,13 +42,16 @@ def access_key() -> str:
 
 
 def run(app, host: str, port: int, lines: list[str]) -> None:
-    """Bind first, then print where to open the app, so a busy port fails before any link is shown."""
+    """Bind first, then print where to open the app and start fetching the job feed, so a busy port (Resume Builder
+    already running) fails before any link is shown or a second fetch starts."""
     try:
         server = create_server(app, host=host, port=port, threads=8)
     except OSError as e:
         sys.exit(f"Can't use port {port}: {e.strerror}. Is Resume Builder already running? "
                  f"Stop it, or pick another port with --port.")
-    print("\n".join(lines), flush=True)
+    print("\n".join([*lines, "Fetching the job feed in the background (the Feed page shows how far it got)."]),
+          flush=True)
+    feed.start_refresh()
     try:
         server.run()
     except KeyboardInterrupt:

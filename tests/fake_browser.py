@@ -3,15 +3,21 @@ from __future__ import annotations
 
 import copy
 
+from backend.apply.browser import NotSent
+
 
 class FakeSession:
     def __init__(self, questions, submit_result="confirmed", challenges=(), outcome="confirmed", fail_on="",
-                 errors=(), on_questions=None, solves=""):
+                 errors=(), on_questions=None, solves="", pages=(), not_sent=""):
         """challenges: what each challenge() call returns, in order ("" once the list runs out); on_questions runs
         when the form is read (to change the world mid-run, as a click in the app would); solves: what clears a
-        captcha ("" when nothing does)."""
+        captcha ("" when nothing does); pages: the questions of the form's later pages, which Next goes to;
+        not_sent: why Submit couldn't be clicked (raised as NotSent)."""
+        self.not_sent = not_sent
         self.on_questions = on_questions
-        self._questions = questions
+        self._pages = [questions, *pages]
+        self.page = 0           # the page showing, counted from 0
+        self.fills = []         # the answers filled in, page by page
         self.submit_result = submit_result
         self.challenges = list(challenges)
         self.outcome_result = outcome
@@ -34,16 +40,25 @@ class FakeSession:
         self._maybe_fail("questions")
         if self.on_questions:
             self.on_questions()
-        return copy.deepcopy(self._questions)
+        return copy.deepcopy(self._pages[self.page])
 
     def fill(self, questions, answers, files):
         self._maybe_fail("fill")
         self.filled_with, self.files = copy.deepcopy(answers), dict(files)
+        self.fills.append(self.filled_with)
+
+    def next_page(self):
+        if self.page + 1 == len(self._pages):
+            return False
+        self.page += 1
+        return True
 
     def screenshot(self):
         return b"\x89PNG fake"
 
     def submit(self):
+        if self.not_sent:
+            raise NotSent(self.not_sent)
         self.submitted = True
         self._maybe_fail("submit")  # a crash after the click
         return self.submit_result

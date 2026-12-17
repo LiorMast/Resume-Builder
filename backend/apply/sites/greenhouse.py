@@ -3,7 +3,7 @@ page and completed from Greenhouse's public API (the labels of file fields, requ
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Frame, Page
 
@@ -11,21 +11,35 @@ from backend.apply import browser, human
 from backend.apply.sites.generic import Generic
 from backend.feed.boards import http_get
 
-HOSTS = {"job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "boards.greenhouse.io"}
+HOSTS = {"job-boards.greenhouse.io", "job-boards.eu.greenhouse.io", "boards.greenhouse.io",
+         "boards.eu.greenhouse.io"}
 API = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}?questions=true"
+EDUCATION_API = "https://boards-api.greenhouse.io/v1/boards/{board}/education/{kind}"
+# the job's "education" flag when its form asks for education: whether that is required ("education_hidden": not asked)
+ASKS_EDUCATION = {"education_required": True, "education_optional": False}
 KINDS = {"input_text": "text", "textarea": "long_text", "input_file": "file",
          "multi_value_single_select": "choice", "multi_value_multi_select": "multi_choice"}
 PAGE_NAMES = {"candidate-location": "location"}  # page controls whose API field has another name
-# asked on the page but not always listed by the API: the phone's country, and the US self-identification questions
-PAGE_ONLY = {"country", "gender", "race", "hispanic_ethnicity", "veteran_status", "disability_status"}
+# the US self-identification questions: often not listed by the API, and on the page their options show once opened
+SELF_ID = {"gender", "race", "hispanic_ethnicity", "veteran_status", "disability_status"}
+# asked on the page but not always listed by the API: the phone's country, the self-identification questions, and the
+# education block's school and years
+PAGE_ONLY = {"country", "school", "start-year", "end-year", *SELF_ID}
+ROW = re.compile(r"--\d+$")  # the education block numbers its controls by row: degree--0, degree--1 after "Add another"
 FORM_WAIT_MS = 20_000
 
 
 def parse(url: str) -> tuple[str, str] | None:
-    """(board, job id) of a Greenhouse job page."""
+    """(board, job id) of a Greenhouse job page, or of its form alone (/embed/job_app?for=<board>&token=<id>)."""
     parts = urlsplit(url)
+    if (parts.hostname or "").lower() not in HOSTS:
+        return None
+    if parts.path.rstrip("/") == "/embed/job_app":
+        query = parse_qs(parts.query)
+        board, job_id = query.get("for", [""])[0], query.get("token", [""])[0]
+        return (board, job_id) if board and job_id.isdigit() else None
     m = re.fullmatch(r"/([\w-]+)/jobs/(\d+)/?", parts.path)
-    return (m[1], m[2]) if m and (parts.hostname or "").lower() in HOSTS else None
+    return (m[1], m[2]) if m else None
 
 
 def api_fields(data: dict) -> dict[str, dict]:
@@ -53,6 +67,18 @@ def api_fields(data: dict) -> dict[str, dict]:
     return out
 
 
+def education_fields(data: dict, board: str) -> dict[str, dict]:
+    """Degree and discipline with Greenhouse's options, when the job asks for education. The API lists the education
+    block only as a flag; its school is a search over thousands of schools, read from the page like its years."""
+    if data.get("education") not in ASKS_EDUCATION:
+        return {}
+    required = ASKS_EDUCATION[data["education"]]
+    return {name: {"label": name.title(), "kind": "choice", "required": required,
+                   "options": [item["text"] for item in
+                               http_get(EDUCATION_API.format(board=board, kind=name + "s")).get("items") or []]}
+            for name in ("degree", "discipline")}
+
+
 class Greenhouse(Generic):
     key = "greenhouse"
     name = "Greenhouse"
@@ -73,7 +99,8 @@ class Greenhouse(Generic):
         if where is None:
             return {}
         try:
-            return api_fields(http_get(API.format(board=where[0], job_id=where[1])))
+            data = http_get(API.format(board=where[0], job_id=where[1]))
+            return {**api_fields(data), **education_fields(data, where[0])}
         except Exception:  # the API is a help, not a need: without it the page alone is read
             return {}
 
@@ -89,7 +116,7 @@ class Greenhouse(Generic):
                 found = browser.read_form(frame)
         out = []
         for q in found:
-            name = PAGE_NAMES.get(q["id"], q["id"])
+            name = PAGE_NAMES.get(q["id"], ROW.sub("", q["id"]))
             info = api.get(name)
             if info is None and name not in PAGE_ONLY:
                 continue  # page parts that aren't questions (the phone's country search, hidden helpers)
@@ -97,6 +124,8 @@ class Greenhouse(Generic):
                 q = {**q, "label": info["label"] if q["kind"] == "file" else q["label"],
                      "kind": q["kind"] if info["kind"] == "text" else info["kind"],
                      "required": info["required"], "options": info["options"] or q["options"]}
+            elif name in SELF_ID and not q["options"]:
+                q = {**q, "options": browser.combobox_options(frame, frame.locator(q["locator"]).first)}
             out.append({**q, "name": name})
         return out
 

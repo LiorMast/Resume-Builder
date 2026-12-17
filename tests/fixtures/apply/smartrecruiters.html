@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html><head><title>Credit &amp; Collection Team Lead</title></head><body>
+<!-- Trimmed from SmartRecruiters' one-click form (jobs.smartrecruiters.com/oneclick-ui/...), page 1 as served in
+     December 2026: web components whose controls live in open shadow roots, some sharing their host's id. Page 2 is a
+     stand-in (its real markup can only be seen after the CV is uploaded): consent boxes, Back and Submit. -->
+<main id="form">
+<section>
+  <h2>Easy Apply</h2>
+  <spl-dropzone data-test="apply-with-resume-container"><template shadowrootmode="open">
+    <label for="spl-dropzone-file-input-2">Choose a file or drop it here</label>
+    <input type="file" id="spl-dropzone-file-input-2">
+  </template></spl-dropzone>
+</section>
+<section>
+  <h2>Personal information</h2>
+  <oc-input data-test="personal-info-first-name-input"><spl-input required id="first-name-input" label="First name"><template shadowrootmode="open">
+    <label id="first-name-input-label" for="first-name-input">First name*</label>
+    <input id="first-name-input" type="text" aria-required="true" required>
+  </template></spl-input></oc-input>
+  <oc-input data-test="personal-info-last-name-input"><spl-input required id="last-name-input" label="Last name"><template shadowrootmode="open">
+    <label id="last-name-input-label" for="last-name-input">Last name*</label>
+    <input id="last-name-input" type="text" aria-required="true" required>
+  </template></spl-input></oc-input>
+  <oc-input data-test="personal-info-email-input"><spl-input required id="email-input" label="Email"><template shadowrootmode="open">
+    <label id="email-input-label" for="email-input">Email*</label>
+    <input id="email-input" type="email" aria-required="true" required>
+  </template></spl-input></oc-input>
+  <oc-input data-test="personal-info-email-confirm"><spl-input required id="confirm-email-input" label="Confirm your email"><template shadowrootmode="open">
+    <label id="confirm-email-input-label" for="confirm-email-input">Confirm your email*</label>
+    <input id="confirm-email-input" type="email" aria-required="true" required>
+  </template></spl-input></oc-input>
+  <spl-autocomplete id="spl-form-element_7" data-test="location-autocomplete" label="City"><template shadowrootmode="open">
+    <spl-input id="spl-form-element_7" label="City"><template shadowrootmode="open">
+      <label id="spl-form-element_7-label" for="spl-form-element_7">City</label>
+      <input id="spl-form-element_7" type="text" role="combobox" aria-controls="menu-spl-form-element_7"
+             aria-autocomplete="list" aria-required="false" autocomplete="off">
+    </template></spl-input>
+    <ul id="menu-spl-form-element_7" role="listbox"></ul>
+  </template></spl-autocomplete>
+  <spl-phone-field id="spl-form-element_2"><template shadowrootmode="open">
+    <label id="spl-form-element_2-label" for="spl-form-element_2">Phone number*</label>
+    <spl-select id="spl-form-element_9" value="IL"><template shadowrootmode="open">
+      <button role="combobox" aria-haspopup="listbox" aria-label="Country code" id="spl-form-element_9"
+              aria-controls="spl-form-element_9-menu" aria-required="false">+972</button>
+    </template></spl-select>
+    <spl-input id="spl-form-element_2"><template shadowrootmode="open">
+      <input id="spl-form-element_2" type="tel" aria-label="Phone number" aria-required="true" required>
+    </template></spl-input>
+  </template></spl-phone-field>
+</section>
+<section>
+  <h2>Your Profiles</h2>
+  <oc-input data-test="web-profiles-linkedin"><spl-input id="linkedin-input" label="LinkedIn"><template shadowrootmode="open">
+    <label id="linkedin-input-label" for="linkedin-input">LinkedIn</label>
+    <input id="linkedin-input" type="text" aria-required="false">
+  </template></spl-input></oc-input>
+</section>
+<section>
+  <h2>Resume *</h2>
+  <spl-dropzone data-test="resume-upload"><template shadowrootmode="open">
+    <label for="spl-dropzone-file-input-1">Choose a file or drop it here</label>
+    <input type="file" id="spl-dropzone-file-input-1" accept=".doc, .pdf, .rtf, .odt, .docx, .txt">
+    <div class="errors"></div>
+  </template></spl-dropzone>
+</section>
+<section>
+  <h2>Message to the Hiring Team</h2>
+  <oc-textarea data-test="hiring-manager-message-textarea"><spl-textarea id="hiring-manager-message-input"><template shadowrootmode="open">
+    <label for="hiring-manager-message-input">Let the company know about your interest working there</label>
+    <textarea id="hiring-manager-message-input" aria-required="false"></textarea>
+  </template></spl-textarea></oc-textarea>
+</section>
+<footer data-test="footer">
+  <oc-button type="primary" data-test="footer-next"><spl-button type="primary"><template shadowrootmode="open">
+    <button type="button"><slot></slot></button>
+  </template><span>Next</span></spl-button></oc-button>
+</footer>
+</main>
+<script>
+  const deep = (sel) => document.querySelector(sel);
+  const shadow = (host) => host.shadowRoot;
+  const city = shadow(deep("spl-autocomplete"));
+  const cityBox = shadow(city.querySelector("spl-input")).querySelector("input");
+  cityBox.addEventListener("input", () => {
+    city.querySelector("ul").innerHTML = cityBox.value.length < 3 ? "" :
+      "<li role=option>Tel Aviv-Yafo, Israel</li><li role=option>Tel Mond, Israel</li>";
+  });
+  city.querySelector("ul").addEventListener("click", (e) => { cityBox.value = e.target.textContent; });
+
+  const button = (test, text) => {
+    const host = document.createElement("oc-button");
+    host.dataset.test = test;
+    const inner = document.createElement("spl-button");
+    inner.attachShadow({mode: "open"}).innerHTML = "<button type=button><slot></slot></button>";
+    inner.innerHTML = `<span>${text}</span>`;
+    host.append(inner);
+    return host;
+  };
+  const consent = (id, text, required) => {
+    const host = document.createElement("spl-checkbox");
+    host.dataset.test = "consent";
+    host.attachShadow({mode: "open"}).innerHTML =
+      `<input type=checkbox id=${id} ${required ? "required aria-required=true" : ""}><label for=${id}>${text}</label>`;
+    return host;
+  };
+  shadow(deep("oc-button[data-test=footer-next] spl-button")).querySelector("button").addEventListener("click", () => {
+    const drop = shadow(deep("spl-dropzone[data-test=resume-upload]"));
+    if (!drop.querySelector("input").files.length) {
+      drop.querySelector(".errors").innerHTML =
+        "<div role=alert>Please attach your resume to complete this application</div>";
+      return;
+    }
+    const form = document.getElementById("form");
+    form.innerHTML = "<section data-test=screening-questions-form><h2>Privacy</h2></section>"
+      + "<footer data-test=footer></footer>";
+    form.querySelector("section").append(
+      consent("consent-1", "I agree to the processing of my personal data for the purpose of this application*", true),
+      consent("consent-2", "Keep my data to contact me about future job opportunities", false));
+    form.querySelector("footer").append(button("footer-back", "Back"), button("footer-submit", "Submit"));
+    shadow(deep("oc-button[data-test=footer-submit] spl-button")).querySelector("button").addEventListener("click",
+      () => { form.innerHTML = "<h1>Thank you for applying!</h1>"; });
+  });
+</script>
+</body></html>

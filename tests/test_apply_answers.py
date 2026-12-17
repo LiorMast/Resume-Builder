@@ -22,12 +22,47 @@ def test_standard_names_and_files():
     assert a[2]["value"] == "d@x.io" and a[2]["known"]
 
 
+def test_name_beside_a_last_name_is_the_first_name():
+    """Sela's form asks "Name" and then "Last name": the full name in the first box would read "Dana Levi Levi"."""
+    a = resolve([q("form_fields[name]", "Name"), q("form_fields[field_1]", "Last name")], FIELDS, PROFILE)
+    assert [(x["value"], x["field"], x["known"]) for x in a] == [("Dana", "first_name", True),
+                                                                 ("Levi", "last_name", True)]
+    assert resolve([q("full", "Name"), q("email", "Email")], FIELDS, PROFILE)[0]["value"] == "Dana Levi"
+
+
 def test_comeet_field_names_answer_hebrew_labels():
     a = resolve([q("firstName", "שם פרטי", name="firstName"), q("lastName", "שם משפחה", name="lastName"),
                  q("cv", "קורות חיים", kind="file", name="cv"), q("websiteUrl", "אתר אישי", required=False,
                                                                   name="websiteUrl")], FIELDS, PROFILE)
     assert [(x["value"], x["known"]) for x in a[:3]] == [("Dana", True), ("Levi", True), ("{{resume}}", True)]
     assert a[3]["field"] == "website"
+
+
+def test_marketing_opt_ins_are_unticked_and_privacy_consent_still_ticked():
+    a = resolve([q("Mailing_Consent__c", "אני מסכים/ה לקבלת עדכונים, הצעות שיווקיות והטבות", kind="checkbox",
+                   required=False),
+                 q("MarketingN", "הנני מאשר/ת קבלת דיוור ו/או חומר פרסומי באמצעים שמסרתי", kind="checkbox",
+                   required=False),
+                 q("consent", "I agree to receive the newsletter by email", kind="checkbox"),
+                 q("campaign", "Hear more about career opportunities", kind="checkbox", required=False),
+                 q("consent-2", "Keep my data to contact me about future job opportunities", kind="checkbox",
+                   required=False),
+                 q("pool", "I consent to joining the talent pool", kind="checkbox", required=False),
+                 q("Privacy_Policy_Approval__c", "אני מאשר/ת שקראתי והבנתי את מדיניות הפרטיות", kind="checkbox")],
+                FIELDS, PROFILE)
+    assert [(x["value"], x["source"], x["known"]) for x in a[:6]] == [("No", "blank", True)] * 6  # a site's tick too
+    assert unknown(a[:6]) == []
+    assert (a[6]["field"], a[6]["value"]) == ("privacy_consent", "Yes")
+
+
+def test_a_privacy_box_is_a_guess_at_the_privacy_consent_in_any_wording():
+    """Elbit's Submit stays greyed out until its "מדיניות פרטיות" box is ticked; like any consent wording, it is
+    checked once and learned."""
+    a = resolve([q("c1", "מדיניות פרטיות", kind="checkbox", required=False),
+                 q("c2", "I have read the Privacy Policy and agree that entrypoint may process my details",
+                   kind="checkbox"),
+                 q("c3", "אני מאשר/ת שקראתי והבנתי את מדיניות הפרטיות הכללית", kind="checkbox")], FIELDS, PROFILE)
+    assert [(x["field"], x["value"], x["source"]) for x in a] == [("privacy_consent", "Yes", "guessed")] * 3
 
 
 def test_labels_and_aliases_english_and_hebrew():

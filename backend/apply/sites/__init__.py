@@ -8,16 +8,24 @@ from __future__ import annotations
 from backend import store
 from backend.apply.sites.ashby import Ashby
 from backend.apply.sites.comeet import Comeet
+from backend.apply.sites.entrypoint import Entrypoint
 from backend.apply.sites.generic import Generic
+from backend.apply.sites.gotfriends import GotFriends
 from backend.apply.sites.greenhouse import Greenhouse
+from backend.apply.sites.jobvite import Jobvite
 from backend.apply.sites.lever import Lever
+from backend.apply.sites.matrix import Matrix
 from backend.apply.sites.recipe import Recipe
 from backend.apply.sites.recorded import Recorded
+from backend.apply.sites.smartrecruiters import SmartRecruiters
+from backend.apply.sites.successfactors import SuccessFactors
+from backend.apply.sites.workday import Workday
 
 __all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "is_trusted", "load", "pick_recipe", "save_recorded",
            "trust"]
 
-BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever()]
+BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
+                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors()]
 GENERIC = Generic()
 
 

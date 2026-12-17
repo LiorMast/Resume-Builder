@@ -67,6 +67,10 @@ def test_greenhouse_matches_and_parses():
     assert recipe.matches("https://boards.greenhouse.io/via/jobs/1") and not recipe.matches("https://jobs.lever.co/a/1")
     assert greenhouse.parse("https://job-boards.greenhouse.io/via/jobs/8962791002?gh_src=a") == ("via", "8962791002")
     assert greenhouse.parse("https://job-boards.greenhouse.io/via") is None
+    embed = "https://job-boards.greenhouse.io/embed/job_app?for=sentinellabs&token=8221900003"
+    assert recipe.matches(embed) and greenhouse.parse(embed) == ("sentinellabs", "8221900003")
+    eu = "https://boards.eu.greenhouse.io/nice/jobs/5056911101?gh_jid=5056911101"
+    assert recipe.matches(eu) and greenhouse.parse(eu) == ("nice", "5056911101")
     assert pick_recipe("https://job-boards.greenhouse.io/via/jobs/1", []).key == "greenhouse"
 
 
@@ -87,6 +91,34 @@ def test_greenhouse_api_fields():
     assert fields["cover_letter_text"]["kind"] == "long_text" and "cover_letter" not in fields
 
 
+EDUCATION_LISTS = {"degrees": ["Bachelor's Degree", "Master's Degree", "Other"],
+                   "disciplines": ["Computer Science", "Engineering"]}
+
+
+def education_api(url: str) -> dict:
+    """Greenhouse's degree and discipline lists, by URL."""
+    kind = url.rsplit("/", 1)[1]
+    return {"items": [{"id": i, "text": t} for i, t in enumerate(EDUCATION_LISTS[kind])]}
+
+
+def test_greenhouse_education_fields(monkeypatch):
+    from backend.apply.sites import greenhouse
+    asked = []
+    monkeypatch.setattr(greenhouse, "http_get", lambda url: asked.append(url) or education_api(url))
+    assert greenhouse.education_fields({}, "acme") == {}
+    assert greenhouse.education_fields({"education": "education_hidden"}, "acme") == {} and asked == []
+    fields = greenhouse.education_fields({"education": "education_required"}, "acme")
+    assert fields == {
+        "degree": {"label": "Degree", "kind": "choice", "required": True, "options": EDUCATION_LISTS["degrees"]},
+        "discipline": {"label": "Discipline", "kind": "choice", "required": True,
+                       "options": EDUCATION_LISTS["disciplines"]},
+    }
+    assert asked == ["https://boards-api.greenhouse.io/v1/boards/acme/education/degrees",
+                     "https://boards-api.greenhouse.io/v1/boards/acme/education/disciplines"]
+    optional = greenhouse.education_fields({"education": "education_optional"}, "acme")
+    assert not optional["degree"]["required"] and not optional["discipline"]["required"]
+
+
 def test_comeet_matches_hosted_job_pages():
     from backend.apply.sites import comeet
     recipe = comeet.Comeet()
@@ -94,6 +126,89 @@ def test_comeet_matches_hosted_job_pages():
     assert recipe.matches("https://comeet.com/jobs/port/59.004/program-manager-marketing/FF.476?ref=x")
     assert not recipe.matches("https://www.comeet.com/pricing") and not recipe.matches("https://pentera.io/careers/")
     assert pick_recipe("https://www.comeet.com/jobs/port/59.004/x/FF.476", []).key == "comeet"
+
+
+def test_gotfriends_matches_job_pages():
+    from backend.apply.sites import gotfriends
+    recipe = gotfriends.GotFriends()
+    assert recipe.matches("https://www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/141513/")
+    assert recipe.matches("https://gotfriends.co.il/jobslobby/software/web/143750/?ref=x")
+    assert not recipe.matches("https://www.gotfriends.co.il/about/")
+    assert not recipe.matches("https://www.example.com/jobslobby/software/web/143750/")
+    assert pick_recipe("https://www.gotfriends.co.il/jobslobby/software/web/143750/", []).key == "gotfriends"
+
+
+def test_smartrecruiters_matches_job_pages_and_its_form():
+    from backend.apply.sites import smartrecruiters
+    recipe = smartrecruiters.SmartRecruiters()
+    assert recipe.matches("https://jobs.smartrecruiters.com/CheckPointSoftwareTechnologies2/744000165016440")
+    assert recipe.matches("https://jobs.smartrecruiters.com/oneclick-ui/company/CheckPointSoftwareTechnologies2/"
+                          "publication/d1043f9e-3b2c-4ceb-8ce7-c95c5f5b2bd2?dcr_ci=CheckPointSoftwareTechnologies2")
+    assert not recipe.matches("https://jobs.smartrecruiters.com/CheckPointSoftwareTechnologies2")
+    assert not recipe.matches("https://www.smartrecruiters.com/CheckPointSoftwareTechnologies2/744000165016440")
+    assert pick_recipe("https://jobs.smartrecruiters.com/Acme/744000165016440", []).key == "smartrecruiters"
+
+
+def test_jobvite_matches_job_pages():
+    from backend.apply.sites import jobvite
+    recipe = jobvite.Jobvite()
+    assert recipe.matches("https://jobs.jobvite.com/varonis/job/oT09Bfwn")
+    assert recipe.matches("https://jobs.jobvite.com/varonis/job/oT09Bfwn/apply?nl=1")
+    assert not recipe.matches("https://jobs.jobvite.com/varonis/jobs")
+    assert not recipe.matches("https://www.example.com/varonis/job/oT09Bfwn")
+    assert pick_recipe("https://jobs.jobvite.com/varonis/job/oT09Bfwn", []).key == "jobvite"
+
+
+def test_workday_matches_job_pages_and_applies_manually():
+    from backend.apply.sites import workday
+    recipe = workday.Workday()
+    job = ("https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers/job/Office---Israel---Tel-Aviv/"
+           "AI-Transformation-Enablement-Lead_JR-024866-1")
+    assert recipe.matches(job) and recipe.matches(job + "/apply")
+    assert recipe.matches("https://wd3.myworkdaysite.com/recruiting/acme/External/job/Tel-Aviv/Dev_R1")
+    assert not recipe.matches("https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers")
+    assert not recipe.matches("https://www.example.com/job/Tel-Aviv/Dev_R1")
+    assert recipe.form_url(job) == recipe.form_url(job + "/apply?source=x") == job + "/apply/applyManually"
+    assert pick_recipe(job + "/apply", []).key == "workday"
+
+
+def test_successfactors_matches_its_job_pages_and_its_own_site():
+    from backend.apply.sites import successfactors
+    recipe = successfactors.SuccessFactors()
+    assert recipe.matches("https://careers.quality-ai.com/job/Petach-_-Tikva-24477-Manual-QA-Tester/62327144/")
+    assert recipe.matches("https://career44.sapsf.com/careers?company=qualitesti")
+    assert not recipe.matches("https://jobs.paloaltonetworks.com/en/job/tel-aviv/ai-lead/47263/104689132704")
+    assert not recipe.matches("https://elbitsystemscareer.com/job/?jid=21306")
+    assert pick_recipe("https://careers.quality-ai.com/job/QA-Tester/62327144/", []).key == "successfactors"
+
+
+def test_gotfriends_asks_only_for_the_resume():
+    from backend.apply import bank
+    from backend.apply.answers import resolve
+    from backend.apply.sites import gotfriends
+    questions = gotfriends.GotFriends().questions(None, "https://www.gotfriends.co.il/jobslobby/software/web/143750/")
+    assert [(q["id"], q["kind"], q["required"]) for q in questions] == [("resume", "file", True)]
+    fields = [{**f, "confirmed": True} for f in bank.seed()]
+    assert [(a["value"], a["known"]) for a in resolve(questions, fields, {})] == [("{{resume}}", True)]
+
+
+def test_matrix_matches_job_pages():
+    from backend.apply.sites import matrix
+    recipe = matrix.Matrix()
+    job = "https://www.matrix.co.il/jobs/%D7%9E%D7%A9%D7%A8%D7%94/%d7%93%d7%a8%d7%95%d7%a9%d7%94-sap/"
+    assert recipe.matches(job) and recipe.matches("https://matrix.co.il/jobs/משרה/devops/")
+    assert not recipe.matches("https://www.matrix.co.il/about/") and not recipe.matches("https://example.com/jobs/x/")
+    assert pick_recipe(job, []).key == "matrix"
+
+
+def test_entrypoint_matches_its_careers_page_with_a_job_number():
+    from backend.apply.sites import entrypoint
+    recipe = entrypoint.Entrypoint()
+    assert recipe.matches("https://www.entrypoint.co.il/en/careers#5712")
+    assert recipe.matches("https://www.entrypoint.co.il/careers#5270")
+    assert not recipe.matches("https://www.entrypoint.co.il/en/careers")
+    assert not recipe.matches("https://x.io/careers#1")
+    assert pick_recipe("https://www.entrypoint.co.il/en/careers#5712", []).key == "entrypoint"
 
 
 def test_ashby_matches_and_goes_to_the_application_tab():

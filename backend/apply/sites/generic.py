@@ -9,12 +9,18 @@ from playwright.sync_api import Frame, Locator, Page
 from backend.apply import browser, human
 from backend.apply.sites.recipe import Recipe
 
-APPLY_TEXTS = r"^\s*(apply( now| for this (job|position|role))?|הגש(ת)? מועמדות|הגישו מועמדות|שלח(ו)? (קורות חיים|קו\"ח)|להגשת מועמדות)\s*$"
-SUBMIT_TEXTS = r"^\s*(submit( application| your application)?|send( application)?|apply|שלח|שליחה|הגש|הגשת מועמדות)\s*$"
+# a button's name: its words, with spaces and icon-font glyphs (CSS adds them: IBI's arrow is U+E907) around them
+EDGE = r"[\s\ue000-\uf8ff]*"
+APPLY_TEXTS = (rf"^{EDGE}(apply( now| for this (job|position|role))?|הגש(ת)? מועמדות|הגישו מועמדות"
+               rf"|שלח(ו)? (קורות חיים|קו\"ח)|להגשת מועמדות){EDGE}$")
+SUBMIT_TEXTS = (rf"^{EDGE}(submit( application| your application)?|send( application)?"
+                rf"|apply( for this (job|position|role))?|שלח|שליחה|הגש( מועמדות)?|(ל)?הגשת מועמדות){EDGE}$")
 CONFIRM_TEXTS = (r"thank(s| you) for (applying|your application|your interest)|application (was )?(successfully )?(submitted|received)"
                  r"|we('ve| have) received your application|your application has been (submitted|received|sent)"
                  r"|תודה על (הגשת )?(ה)?מועמדות|מועמדותך התקבלה|קורות החיים נשלחו|נשלח בהצלחה|קיבלנו את (פנייתך|מועמדותך)")
 SETTLE_MS = 10_000
+# what form plugins show once they sent the form: Contact Form 7, Elementor, Formidable
+PLUGIN_SENT = ".wpcf7-form.sent, .elementor-message-success, .frm_message"
 
 
 def settle(page: Page) -> None:
@@ -29,6 +35,17 @@ def confirmed(text: str, before: str = "") -> bool:
     """Whether `text` thanks you for applying in words that weren't already on the page before Submit."""
     seen = {m.group(0).casefold() for m in re.finditer(CONFIRM_TEXTS, before, re.I)}
     return any(m.group(0).casefold() not in seen for m in re.finditer(CONFIRM_TEXTS, text, re.I))
+
+
+def plugin_sent(page: Page) -> bool:
+    """Whether a form plugin shows that it sent the form, in any frame."""
+    for frame in page.frames:
+        try:
+            if frame.locator(PLUGIN_SENT).filter(visible=True).count():
+                return True
+        except PlaywrightError:
+            continue
+    return False
 
 
 def shows_errors(page: Page) -> bool:
@@ -66,6 +83,6 @@ class Generic(Recipe):
         return preferred.first if preferred.count() else buttons.first
 
     def outcome(self, page: Page, before: str = "") -> str:
-        if confirmed(browser.page_text(page), before):
+        if confirmed(browser.page_text(page), before) or plugin_sent(page):
             return "confirmed"
         return "error" if shows_errors(page) else ""

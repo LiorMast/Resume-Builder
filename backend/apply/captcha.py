@@ -29,6 +29,10 @@ PUZZLES = {
     "hcaptcha": re.compile(r"hcaptcha\.com/.*frame=challenge"),
 }
 _TOKEN_JS = "() => [...document.querySelectorAll('[name=cf-turnstile-response]')].some((e) => e.value)"
+# Some of the element is within the page's width and it isn't wholly above the page's top: a drawer parked past the
+# page's edge can't be scrolled to (a box below the fold can)
+_ON_PAGE_JS = """(e) => { const r = e.getBoundingClientRect(), d = document.documentElement;
+  return r.right + scrollX > 0 && r.left + scrollX < d.scrollWidth && r.bottom + scrollY > 0; }"""
 
 
 def kind_of(url: str) -> str:
@@ -43,7 +47,8 @@ def _shown(frame: Frame) -> bool:
         return False
     try:
         box = element.bounding_box()
-        return bool(box and box["width"] > 10 and box["height"] > 10 and element.is_visible())
+        return bool(box and box["width"] > 10 and box["height"] > 10 and element.is_visible()
+                    and element.evaluate(_ON_PAGE_JS))
     except PlaywrightError:
         return False
     finally:

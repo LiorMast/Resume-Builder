@@ -28,6 +28,9 @@ class PlaywrightSession:
     def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None:
         self.recipe.fill(self.frame, questions, answers, files)
 
+    def next_page(self) -> bool:
+        return self.recipe.next_page(self.frame)
+
     def screenshot(self) -> bytes:
         return browser.form_shot(self.page, self.frame)
 

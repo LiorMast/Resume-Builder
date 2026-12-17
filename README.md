@@ -117,10 +117,13 @@ screenshot of the filled form):
   resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
 - **Applications**: **Send application** on a job saves the resume shown as a version and has the app fill the job's
   application form and send it in a browser of its own, while you move on to the next posting. Greenhouse, Comeet,
-  Ashby and Lever forms are built in (set a job's **Application form link** when the posting lives elsewhere); any
-  other site needs a recorded macro. LinkedIn Easy Apply is left out (its terms forbid automation). Answers come from
-  the field bank, an answer you approved before, or the AI (it maps a question to a bank field, picks an option or
-  drafts free text; your contact details and sensitive values are never sent to it). In **Automatic** mode an
+  Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix and Entrypoint forms are built
+  in, forms that run over several pages included (set a job's **Application form link** when the posting lives
+  elsewhere); Workday and SuccessFactors need you to sign in once, with **Sign in to a site**. Any other site needs a
+  recorded macro. LinkedIn Easy Apply is left out (its terms forbid automation). A box that signs you up for marketing,
+  newsletters or a talent pool is never ticked.
+  Answers come from the field bank, an answer you approved before, or the AI (it maps a question to a bank field,
+  picks an option or drafts free text; your contact details and sensitive values are never sent to it). In **Automatic** mode an
   application is sent unless something is new: an AI answer, an unconfirmed default, a missing required answer, or a
   site with no approved submission yet. In **Review** mode (Settings, or per send from the button's menu) every one
   stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit

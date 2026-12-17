@@ -61,7 +61,7 @@ class Lever(Generic):
         rest = [a for a in answers if a["qid"] not in files_first and a["qid"] not in places]
         super().fill(frame, questions, rest, files)
         for answer in answers:
-            if answer["qid"] in places and answer.get("source") != "blank" and answer.get("value"):
+            if answer["qid"] in places and answer.get("value"):
                 _choose_place(frame, places[answer["qid"]], str(answer["value"]))
 
     def outcome(self, page: Page, before: str = "") -> str:

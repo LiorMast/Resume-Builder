@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!-- Entrypoint's careers page (www.entrypoint.co.il/en/careers#<role>), trimmed: two job cards, the newsletter signup
+     (the only <form> before a card's Apply is pressed), and the apply dialog a card's Apply opens, copied from the
+     live page. The site's React code is stood in for by the script at the end. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Open Technology Jobs | entrypoint</title></head>
+<body>
+<section id="open-positions">
+  <label for="search">Search jobs</label><input id="search">
+  <div class="ep-careers-feed">
+    <article class="ep-careers-job">
+      <div class="ep-careers-job-main">
+        <button type="button" class="ep-careers-job-toggle" aria-expanded="false">
+          <h3 class="ep-careers-job-title">איש/אשת IT Support &amp; Systems</h3>
+          <p class="ep-careers-job-meta">Role #5656 · גוש דן · משרה מלאה</p>
+        </button>
+        <div class="ep-careers-job-actions"><button type="button" class="ep-careers-ai-btn" aria-label="Translate to English with AI" aria-pressed="false"></button><button type="button" class="ep-mkt-pill ep-mkt-pill-ghost" aria-expanded="false">View details</button><button type="button" class="ep-mkt-pill ep-mkt-pill-solid">Apply</button></div>
+      </div>
+    </article>
+    <article class="ep-careers-job">
+      <div class="ep-careers-job-main">
+        <button type="button" class="ep-careers-job-toggle" aria-expanded="false">
+          <h3 class="ep-careers-job-title">Senior Software Engineer</h3>
+          <p class="ep-careers-job-meta">Role #5712 · השרון · משרה מלאה</p>
+        </button>
+        <div class="ep-careers-job-actions"><button type="button" class="ep-careers-ai-btn" aria-label="Translate to English with AI" aria-pressed="false"></button><button type="button" class="ep-mkt-pill ep-mkt-pill-ghost" aria-expanded="false">View details</button><button type="button" class="ep-mkt-pill ep-mkt-pill-solid">Apply</button></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<form action="/api/webhook/newsletter">
+  <label>Full name <input name="name" required></label>
+  <label>Email <input type="email" name="email" required></label>
+  <label>Phone <input type="tel" name="phone" required></label>
+  <button type="submit">Subscribe</button>
+  <label><input type="checkbox" name="consent" required> I agree to receive the entrypoint newsletter by email.</label>
+</form>
+
+<template id="dialog">
+<div class="ep-careers-apply-dialog" role="dialog" aria-modal="true" aria-label="Apply: TITLE">
+  <button type="button" class="ep-careers-apply-close" aria-label="Close application form">×</button>
+  <div class="ep-careers-form">
+    <div class="ep-careers-form-brand"><p class="ep-mkt-eyebrow">Apply</p>
+      <div class="ep-careers-form-job"><h3>TITLE</h3><p>השרון • Role #ROLE</p></div></div>
+    <form class="ep-careers-form-fields">
+      <div class="ep-careers-form-row">
+        <label class="ep-careers-field"><span>First name</span><input required autocomplete="given-name" placeholder="Your first name" name="firstName"></label>
+        <label class="ep-careers-field"><span>Last name</span><input required autocomplete="family-name" placeholder="Your last name" name="lastName"></label>
+      </div>
+      <div class="ep-careers-form-row">
+        <label class="ep-careers-field"><span>Email</span><input required autocomplete="email" placeholder="name@email.com" type="email" name="email"></label>
+        <div class="ep-careers-field"><span>Phone</span>
+          <div class="phone-input-country-selector"><button type="button" class="phone-input-country-button" aria-expanded="false" aria-haspopup="listbox"><span>+972</span></button></div>
+          <input id="career-phone" placeholder="050-1234567" required autocomplete="tel-national" aria-label="Phone number" type="tel" value="">
+        </div>
+      </div>
+      <label class="ep-careers-field"><span>CV</span><span class="ep-careers-file"><input accept=".pdf,.doc,.docx" type="file" name="cv"><span>Drop a file here or choose one</span><span class="ep-careers-file-button">Choose file</span></span></label>
+      <label class="ep-careers-consent"><input required type="checkbox"><span>I have read the Privacy Policy and agree that entrypoint may process my details for this application.</span></label>
+      <button type="submit" class="ep-mkt-pill ep-mkt-pill-solid ep-careers-submit">Send CV</button>
+      <p class="ep-careers-form-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</div>
+</template>
+
+<script>
+  // as the site's React code: a card's Apply opens the apply dialog for that role
+  for (const card of document.querySelectorAll("article.ep-careers-job")) {
+    card.querySelector(".ep-careers-job-actions .ep-mkt-pill-solid").addEventListener("click", () => {
+      const role = card.querySelector(".ep-careers-job-meta").textContent.match(/#(\d+)/)[1];
+      const title = card.querySelector(".ep-careers-job-title").textContent;
+      document.querySelector(".ep-careers-apply-dialog")?.remove();
+      const html = document.getElementById("dialog").innerHTML.replaceAll("TITLE", title).replace("ROLE", role);
+      setTimeout(() => document.body.insertAdjacentHTML("beforeend", html), 10);
+    });
+  }
+</script>
+</body>
+</html>

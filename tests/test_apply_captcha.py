@@ -110,6 +110,26 @@ def test_a_box_that_turns_into_a_puzzle_is_left_for_you(chromium, monkeypatch):
 
 
 @pytest.mark.browser
+def test_a_box_parked_off_the_page_is_not_shown(chromium):
+    # GotFriends keeps a send-CV drawer, reCAPTCHA and all, past the page's left edge until its tab is pressed
+    drawer = '<div style="position:fixed;left:-460px;top:400px">' + HOST["recaptcha"] + "</div>"
+    page = _open(chromium, drawer + '<div style="height:3000px"></div>', FRAMES)
+    try:
+        assert captcha.pending(page) == [] and browser.detect_challenge(page) == ""
+    finally:
+        page.close()
+
+
+@pytest.mark.browser
+def test_a_box_below_the_fold_is_still_shown(chromium):
+    page = _open(chromium, '<div style="height:2000px"></div>' + HOST["recaptcha"], FRAMES)
+    try:
+        assert [k for k, _ in captcha.pending(page)] == ["recaptcha"]
+    finally:
+        page.close()
+
+
+@pytest.mark.browser
 def test_no_box_means_nothing_to_click(chromium):
     page = _open(chromium, '<div style="visibility:hidden">' + HOST["recaptcha"] + "</div>", FRAMES)
     try:

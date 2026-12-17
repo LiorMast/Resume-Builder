@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!-- A GotFriends job page (www.gotfriends.co.il/jobslobby/...), trimmed: the job's send-CV button, the dialog it opens
+     (#lightbox with form #CvFormGlobal), the mobile form (hidden on desktop, with a second #fileCV) and the side drawer
+     parked past the page's left edge. The site's own scripts are stood in for by the one at the end. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Junior Developer בחברת סטארט-אפ | GotFriends | מס' משרה: 143750</title>
+<style>
+  .lightbox { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .6); }
+  .side_form { position: fixed; left: -460px; top: 300px; width: 400px; }
+  .mobile_only { display: none; }
+  .filenameInput { opacity: 0; position: absolute; width: 352px; height: 41px; }
+</style>
+</head>
+<body>
+<div class="mobile_only">
+  <form id="mobileSendCV" method="post">
+    <input type="file" class="cursor" name="fileCV" id="fileCV">
+    <button type="submit">שליחה</button>
+  </form>
+</div>
+
+<div class="career_box">
+  <h1>Junior Developer בחברת סטארט-אפ</h1>
+  <div class="desc">
+    <div class="title_c">תיאור המשרה:</div>
+    החברה עוסקת בפיתוח מערכת SaaS המאפשרת לבעל המסעדה או המלון לנהל את כל תהליך הרכישה.
+  </div>
+  <div class="career_num">מס' משרה: 143750</div>
+  <div class="bottom">
+    <button class="popupHpOpen button" data-positionid="18826" data-positionName="143750">
+      שלחו קורות חיים עכשיו
+    </button>
+    <div class="linkedIn"><a href="javascript:;" class="popupLinkedInOpen">שלחו פרופיל</a></div>
+  </div>
+</div>
+
+<div class="side_form" id="side_form">
+  <form class="box formSide" id="SideCvForm" method="post">
+    <input id="FullName" name="FullName" placeholder="שם מלא" type="text">
+    <input id="fileSideCV" name="fileSideCV" type="file">
+    <button type="submit">שלחו קו"ח</button>
+  </form>
+</div>
+
+<div class="lightbox" id="lightbox">
+  <div class="box popup_careerc">
+    <div id="popupCV" class="popupCV popupBG">
+      <div class="strong title">המאמץ עלינו!</div>
+      <form action="/jobslobby/software/web/143750/" enctype="multipart/form-data" id="CvFormGlobal" method="post">
+        <input type="hidden" id="jobId" name="jobId">
+        <input type="text" name="Website" style="position:absolute; left:-9999px;" tabindex="-1" autocomplete="off">
+        <div class="input input_validate input_must">
+          <div class="file">
+            <input class="filenameInput" data-val="true" data-val-required="שדה חובה" id="fileCV" name="fileCV"
+                   title="אפשר להעלות קבצים בפורמט: doc, docx, pdf, rtf." type="file">
+            <div class="text_file">בחרו קובץ קו"ח</div>
+          </div>
+        </div>
+        <div class="input">
+          <div class="checkbox sideCV">
+            <input data-val="true" id="marketing_checkN" name="MarketingN" type="checkbox" value="true">
+            <label for="MarketingN" class="white">הנני מאשר/ת קבלת דיוור ו/או חומר פרסומי באמצעים שמסרתי</label>
+          </div>
+        </div>
+        <div class="input">
+          <div class="checkbox sideCV">
+            <input class="chackboxAgree" data-val="true" data-val-enforcetrue="נא לאשר" id="agree_checkN"
+                   name="AgreeToTermsN" type="checkbox" value="true">
+            <label for="AgreeToTermsN" class="label"><p>במסירת הפרטים אני מסכים/ה לשמירתם במאגר המידע של גוטפרנדס
+              ולעיבודם בהתאם למדיניות הפרטיות של החברה</p></label>
+          </div>
+        </div>
+        <div class="input"><div id="recaptchaCvFormGlobal" class="g-recaptcha captcha"></div></div>
+        <div class="input">
+          <button type="submit" class="buttonSubmit" id="sendButton">שלחו קורות חיים</button>
+        </div>
+        <input name="MarketingN" type="hidden" value="false"><input name="AgreeToTermsN" type="hidden" value="false">
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  // as the site's global.js: the job's id goes into the dialog, which opens a moment later
+  for (const button of document.querySelectorAll(".popupHpOpen")) {
+    button.addEventListener("click", () => {
+      document.querySelector("#popupCV #jobId").value = button.dataset.positionid;
+      setTimeout(() => { document.getElementById("lightbox").style.display = "block"; }, 10);
+    });
+  }
+</script>
+</body>
+</html>
