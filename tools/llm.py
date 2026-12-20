@@ -423,27 +423,30 @@ def gemini_models() -> list[str]:
         [first] + [m for m in GEMINI_FREE_MODELS if m != first]
 
 
-def make_client(provider: str = "claude"):
+def make_client(provider: str = "claude", *, timeout: int | None = None, max_retries: int | None = None):
+    """The client for a provider. timeout (seconds a request may take) and max_retries, when given, replace the
+    client's own patient defaults: for callers someone is waiting on."""
+    limits = {k: v for k, v in (("timeout", timeout), ("max_retries", max_retries)) if v is not None}
     if provider == "claude":
         command = shutil.which(CLAUDE_COMMAND)
         if not command:
             raise LLMUnavailable("Claude Code is not set up: `claude` was not found on the PATH. Install Claude Code "
                                  "and sign in.")
-        return ClaudeCodeClient(command)
+        return ClaudeCodeClient(command, **({"timeout": timeout} if timeout else {}))  # it does not retry
     if provider == "nvidia":
         if not os.environ.get("NVIDIA_API_KEY"):
             raise LLMUnavailable("NVIDIA is not configured: set NVIDIA_API_KEY (e.g. in the project's .env file).")
         thinking = os.environ.get("NVIDIA_THINKING", "1").strip().lower() not in ("0", "false", "no", "off")
-        return NvidiaClient(api_key=os.environ["NVIDIA_API_KEY"], models=nvidia_models(), thinking=thinking)
+        return NvidiaClient(api_key=os.environ["NVIDIA_API_KEY"], models=nvidia_models(), thinking=thinking, **limits)
     if provider == "groq":
         if not os.environ.get("GROQ_API_KEY"):
             raise LLMUnavailable("Groq is not configured: set GROQ_API_KEY (e.g. in the project's .env file).")
-        return GroqClient(api_key=os.environ["GROQ_API_KEY"], models=groq_models())
+        return GroqClient(api_key=os.environ["GROQ_API_KEY"], models=groq_models(), **limits)
     if provider == "gemini":
         if not os.environ.get("GEMINI_API_KEY"):
             raise LLMUnavailable("Gemini is not configured: set GEMINI_API_KEY (e.g. in the project's .env file).")
         return GeminiClient(api_key=os.environ["GEMINI_API_KEY"], models=gemini_models(),
-                            min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "0") or 0))
+                            min_interval=float(os.environ.get("GEMINI_MIN_INTERVAL", "0") or 0), **limits)
     raise LLMUnavailable(f"Unknown AI provider: {provider}")
 
 

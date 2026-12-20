@@ -1,5 +1,6 @@
 """The browser layer on real Chromium: the form reader, the fillers and challenge detection (skipped without Chromium)."""
 import http.server
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -655,6 +656,16 @@ def test_workday_signed_in_goes_straight_to_the_form(page):
     assert browser.detect_challenge(page) == ""
     assert [(q["label"], q["name"], q["required"]) for q in recipe.questions(frame, WD_JOB)] == [
         ("Given Name(s)", "legalName--firstName", True)]
+
+
+def test_workday_waits_for_the_application_to_load_after_signing_in(page):
+    from backend.apply.sites import workday
+    # just signed in: a blank page while Workday loads the application's first step
+    later = json.dumps(WD_SIGNED_IN)
+    _workday(page, f"<body></body><script>setTimeout(() => {{ document.body.innerHTML = {later}; }}, 1000)</script>")
+    page.goto(WD_JOB + "/apply/applyManually")
+    recipe = workday.Workday()
+    assert [q["name"] for q in recipe.questions(page.main_frame, WD_JOB)] == ["legalName--firstName"]
 
 
 def test_workday_signs_in_with_google_when_offered(page):

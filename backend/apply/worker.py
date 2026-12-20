@@ -26,6 +26,7 @@ HEARTBEAT = 30      # seconds
 IDLE_SLEEP = 2      # seconds between looks for work
 IDLE_EXIT = 60      # seconds with nothing to do before the thread ends
 PAUSE = (3, 8)      # seconds between two applications
+AI_TIMEOUT = 90     # seconds one AI request may take while an application waits on it (one retry after)
 
 _browser = Browser()
 _commands: queue.Queue = queue.Queue()
@@ -61,7 +62,7 @@ def _wait(app_id: int, what: str, seconds: float) -> str | None:
 def _client():
     from tools.llm import LLMUnavailable, make_client
     try:
-        return make_client(store.get_doc("llm_provider", "gemini"))
+        return make_client(store.get_doc("llm_provider", "gemini"), timeout=AI_TIMEOUT, max_retries=1)
     except LLMUnavailable:
         return None
 

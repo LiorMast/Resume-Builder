@@ -88,5 +88,7 @@ class FakeDriver:
     def open(self, recipe_key, url, *, headed):
         self.opened.append((recipe_key, url, headed))
         session = self.sessions.pop(0)
+        if isinstance(session, Exception):  # the browser would not start
+            raise session
         session.recipe_key = recipe_key
         return session

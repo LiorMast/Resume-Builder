@@ -3,7 +3,7 @@ import json
 import pytest
 
 from tests.test_groq import Opener, ok_body
-from tools.llm import (LLMStop, LLMUnavailable, NvidiaClient, call_json, make_client, prices_for, spend_usd)
+from tools.llm import (LLMRequestError, LLMStop, LLMUnavailable, NvidiaClient, call_json, make_client, prices_for, spend_usd)
 
 
 def client(replies, models=("nv-a",), **kw):
@@ -89,3 +89,25 @@ def test_text_only_requests_are_unchanged():
     c, opener, _ = client([(200, ok_body({"ok": True}))])
     call_json(c, system="S", user="U", schema={"type": "object"})
     assert json.loads(opener.requests[0].data)["messages"][1]["content"] == "U"
+
+
+def test_make_client_takes_a_shorter_timeout_and_fewer_retries(monkeypatch):
+    monkeypatch.setenv("NVIDIA_API_KEY", "k")
+    patient = make_client("nvidia")
+    assert (patient.timeout, patient.max_retries) == (300, 5)
+    quick = make_client("nvidia", timeout=90, max_retries=1)
+    assert (quick.timeout, quick.max_retries) == (90, 1)
+
+
+def test_a_silent_endpoint_gives_up_after_its_retries():
+    class Silent:
+        calls = 0
+
+        def __call__(self, req, timeout=None):
+            Silent.calls += 1
+            raise TimeoutError("timed out")
+
+    c = NvidiaClient(api_key="k", models=["nv-a"], opener=Silent(), sleep=lambda s: None, max_retries=1)
+    with pytest.raises(LLMRequestError, match="connection failed"):
+        call_json(c, system="S", user="U", schema={})
+    assert Silent.calls == 2

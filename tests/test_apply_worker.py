@@ -74,3 +74,10 @@ def test_release_browser_when_idle():
     assert worker.release_browser(0.1) is True
     worker.resume_browser()
     assert not worker.is_running()
+
+
+def test_the_ai_client_for_applying_gives_up_quickly(monkeypatch):
+    made = {}
+    monkeypatch.setattr("tools.llm.make_client", lambda provider, **kw: made.update(provider=provider, **kw) or "c")
+    assert worker._client() == "c"
+    assert made["timeout"] == worker.AI_TIMEOUT and made["max_retries"] == 1

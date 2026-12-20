@@ -6,6 +6,7 @@ from backend.apply import bank, browser, files, runner, sites
 from backend.apply.ai import NOT_SET_UP
 from backend.apply.sites import Recipe
 from tests.fake_browser import FakeDriver, FakeSession
+from humanbrowser import StartFailed
 from tests.test_profile_edit import full_profile
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -407,6 +408,29 @@ def test_ai_not_set_up_stops_with_message(tmp_path):
     assert NOT_SET_UP.rstrip(".") in got["needs"] and "1 required question has no answer" in got["needs"]
 
 
+NO_WINDOW = "Chrome did not open its DevTools port in 15 seconds."
+
+
+def test_a_window_that_will_not_open_goes_on_hidden(tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "has_display", lambda: True)  # Show browser is on by default
+    app = new_app()
+    context = ctx(tmp_path, StartFailed(NO_WINDOW), FakeSession(KNOWN))
+    runner.run(app, context)
+    assert [headed for _, _, headed in context.driver.opened] == [True, False]
+    assert store.get_application(app["id"])["status"] == "submitted"
+    assert any("hidden" in e["message"] for e in store.list_events(app["id"]))
+
+
+def test_a_window_that_will_not_open_fails_a_run_you_are_watching(tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "has_display", lambda: True)
+    app = new_app(attended=True)
+    context = ctx(tmp_path, StartFailed(NO_WINDOW))
+    runner.run(app, context)
+    assert [headed for _, _, headed in context.driver.opened] == [True]
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("failed", NO_WINDOW)
+
+
 def test_crash_fails_with_a_screenshot_and_closes(tmp_path):
     app = new_app()
     session = FakeSession(KNOWN, fail_on="fill")
@@ -422,6 +446,17 @@ def test_cancelled_from_the_app_while_preparing_is_not_sent(tmp_path):
     runner.run(app, ctx(tmp_path, session))
     assert store.get_application(app["id"])["status"] == "cancelled" and not session.submitted
     assert session.filled_with is None and session.closed
+
+
+def test_put_back_in_the_queue_while_running_stops_this_run_and_leaves_it_queued(tmp_path):
+    app = new_app()  # cancelled and tried again (or I'm here) while this run was still busy
+    session = FakeSession(KNOWN, on_questions=lambda: store.update_application(app["id"], status="queued",
+                                                                              attended=True))
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["attended"]) == ("queued", True) and got["error"] == ""
+    assert session.filled_with is None and not session.submitted and session.closed
+    assert [kind for kind, _ in events(app["id"])] == ["opened"]
 
 
 def test_a_submit_that_could_not_be_clicked_fails_and_was_never_sent(tmp_path):

@@ -16,6 +16,7 @@ from backend.apply.answers import CHOICES, normalize, resolve, unknown
 from backend.apply.files import resume_file
 from backend.apply.locate import resolve_apply_url
 from backend.apply.model import settings
+from humanbrowser import StartFailed
 
 CHALLENGE_WAIT = 600   # seconds a person has to clear a challenge while watching
 POLL = 2               # seconds between looks at a captcha or sign-in being cleared
@@ -26,6 +27,7 @@ UNTRUSTED = "This site has no approved submission yet"
 FORM_ERROR = "The form shows an error after Submit: see the screenshot and the log."
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
 TIMED_OUT = "Nobody answered in 10 minutes."
+WENT_HIDDEN = "The browser window would not open (is the desktop locked or disconnected?): going on with it hidden."
 NEEDS_YOU = {
     "captcha": "A captcha appeared: press I'm here and solve it in the browser window.",
     "code": "The site sent a verification code to your email: press I'm here and type it in.",
@@ -71,6 +73,11 @@ class _Ended(Exception):
 
 class _Cancelled(Exception):
     pass
+
+
+class _Superseded(Exception):
+    """The application was put back in the queue (tried again, or I'm here) while this run was still busy: the
+    next run owns it, so this one stops without writing anything."""
 
 
 class _TimedOut(Exception):
@@ -138,7 +145,13 @@ class _Run:
         store.update_application(self.id, recipe=self.recipe.key, apply_url=url)
         headed = bool(self.app["attended"] or settings()["show_browser"]) and browser.has_display()
         store.add_event(self.id, "opened", f"{self.recipe.name or self.recipe.key}: {url}")
-        self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed)
+        try:
+            self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed)
+        except StartFailed:
+            if not headed or self.app["attended"]:  # you are watching: the window is the point
+                raise
+            store.add_event(self.id, "opened", WENT_HIDDEN)
+            self.session = self.ctx.driver.open(self.recipe.key, url, headed=False)
         if kind := self.session.challenge():
             self.clear(kind)
 
@@ -222,9 +235,12 @@ class _Run:
         self.send(questions, answers)
 
     def still_wanted(self) -> None:
-        """Stop if the application was cancelled in the app while this run was busy."""
-        if (store.get_application(self.id) or {}).get("status") == "cancelled":
+        """Stop if the application was cancelled, or put back in the queue, in the app while this run was busy."""
+        status = (store.get_application(self.id) or {}).get("status")
+        if status == "cancelled":
             raise _Cancelled
+        if status not in ("preparing", "submitting"):
+            raise _Superseded
 
     def fill(self, questions: list[dict], answers: list[dict]) -> None:
         self.still_wanted()
@@ -297,11 +313,14 @@ class _Run:
 def run(app: dict, ctx: Context) -> None:
     """Take a claimed application (status preparing or submitting) as far as it can go."""
     work = _Run(app, ctx)
+    superseded = False
     try:
         work.start()
         work.walk(approving=app["status"] == "submitting")
     except _Ended:
         pass
+    except _Superseded:
+        superseded = True
     except _Cancelled:
         store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
         store.add_event(app["id"], "cancelled", "Cancelled.")
@@ -318,4 +337,5 @@ def run(app: dict, ctx: Context) -> None:
     finally:
         if work.session is not None:
             work.session.close()
-        store.update_application(app["id"], attended=False)
+        if not superseded:
+            store.update_application(app["id"], attended=False)

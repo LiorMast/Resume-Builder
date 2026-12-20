@@ -179,7 +179,15 @@ class Workday(Generic):
             page.wait_for_timeout(250)
 
     def questions(self, frame: Frame, url: str) -> list[dict]:
-        """The step's fields (none on Review), each located by its block."""
+        """The step's fields (none on Review), each located by its block. Just after you signed in, the page is blank
+        while Workday loads the application: it is waited for."""
+        shown = frame.locator(f"{FLOW} {FIELD}, {FOOTER_NEXT}")
+        if not shown.count():
+            try:
+                shown.first.wait_for(state="attached", timeout=FLOW_WAIT_MS)
+            except PlaywrightError:
+                return []
+            self._loaded(frame.page)
         if not frame.locator(FLOW).count():
             return []
         found = frame.evaluate(READ_JS, {"field": f"{FLOW} {FIELD}", "pill": PILL})
