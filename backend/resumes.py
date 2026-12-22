@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import re
 
-from backend import store
+from backend import store, themes
 from tools.generate import SKILLS_KEY, apply_changes, bullet_text, find_entity, generate_resume, rescore, resume_slots
 from tools.keywords import tag_keywords
 from tools.repository import retarget
 
 DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0,
-                   "shorten_over": 1.5}
+                   "shorten_over": 1.5, "theme": themes.DEFAULT}
 EXTRA_STATUSES = ("unconfirmed", "unreviewed")
 LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30), "max_cats": (1, 15)}
 PAGES = ("page_goal", "shorten_over")  # lengths in pages, in tenths
@@ -34,6 +34,8 @@ def clean_options(raw) -> dict:
             v = raw.get(k)
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[k] = round(min(max(float(v), PAGE_LIMITS[0]), PAGE_LIMITS[1]), 1)
+        if raw.get("theme") in themes.theme_ids():
+            out["theme"] = raw["theme"]
     return out
 
 
@@ -58,12 +60,14 @@ def job_resume(job: dict, short=()) -> dict:
     d = store.data()
     if d.profile is None:
         raise NoProfile()
+    options = options_for(job)
     if job.get("base_version_id"):
         version = store.get_version(job["base_version_id"])
         resume = retarget(version["resume"], tag_keywords(f"{job['title']}\n{job['posting']}", d.keywords),
                           d.keywords)
     else:
-        resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options_for(job))
+        resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options)
+    resume["theme"] = options["theme"]
     resume = apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
     if not short:
         return resume

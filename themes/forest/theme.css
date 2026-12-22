@@ -1,0 +1,52 @@
+/* After "vivid-cv": https://typst.app/universe/package/vivid-cv (MIT). */
+--green: #06332a;
+--yellow: #ffdf2b;
+--contact-separator: "  •  ";
+font-family: Carlito, Calibri, "Segoe UI", sans-serif;
+line-height: 1.42;
+
+.paper-header {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 16px;
+  padding: 32px var(--page-x) 22px;
+  background: var(--green);
+  color: #fff;
+  text-align: center;
+}
+h1 {
+  font-size: 42px;
+  line-height: 1.1;
+  color: var(--yellow);
+}
+.paper-contact {
+  order: 2; /* name, title, then contact */
+  margin-top: 6px;
+  font-size: 13px;
+}
+.paper-title {
+  order: 1;
+  font-size: 19px;
+}
+h2 {
+  margin: 12px 0 7px;
+  padding: 3px 10px;
+  border-left: 8px solid var(--yellow);
+  background: var(--green);
+  font-size: 14.5px;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+.paper-entry {
+  margin-bottom: 8px;
+}
+.paper-entry-head,
+.paper-line b {
+  color: var(--green);
+}
+.paper-dates {
+  font-weight: 700;
+}
+li::marker {
+  color: var(--green);
+}

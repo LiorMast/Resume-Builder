@@ -3,8 +3,8 @@ import { useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
 import { api, qs, slotPath } from '@/api/client'
-import { useJob, useJobChange } from '@/api/hooks'
-import type { JobView } from '@/api/types'
+import { useJob, useJobChange, useThemes } from '@/api/hooks'
+import type { JobView, Theme } from '@/api/types'
 import { EmptyState } from '@/components/EmptyState'
 import { InlineEdit } from '@/components/InlineEdit'
 import { KeywordChips } from '@/components/KeywordChips'
@@ -24,9 +24,10 @@ import { PostingSheet } from '@/features/workspace/PostingSheet'
 import { RemovableRow } from '@/features/workspace/RemovableRow'
 import { ShortenPanel } from '@/features/workspace/ShortenPanel'
 import { SimilarPanel } from '@/features/workspace/SimilarPanel'
+import { ThemePicker } from '@/features/workspace/ThemePicker'
 import { VersionsMenu } from '@/features/workspace/VersionsMenu'
 import { keywordPattern } from '@/lib/keywords'
-import { type Preview, withPreview } from '@/lib/resume'
+import { type Preview, themeOf, withPreview } from '@/lib/resume'
 import { useQueryClient } from '@tanstack/react-query'
 import { keys } from '@/api/hooks'
 
@@ -34,14 +35,18 @@ type Tab = 'details' | 'shorten' | 'library' | 'similar'
 
 export function JobPage() {
   const id = Number(useParams().id)
-  const { data: view, error, isLoading } = useJob(id)
-  if (isLoading) return <div className="text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Building the resume…</div>
-  if (error || !view) return <EmptyState title="This job can't be shown">{error?.message}</EmptyState>
-  return <Workspace view={view} />
+  const job = useJob(id)
+  const themes = useThemes()
+  const { data: view } = job
+  const error = job.error ?? themes.error
+  if (job.isLoading || themes.isLoading) return <div className="text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Building the resume…</div>
+  if (!view || !themes.data) return <EmptyState title="This job can't be shown">{error?.message}</EmptyState>
+  return <Workspace view={view} themes={themes.data} />
 }
 
-function Workspace({ view }: { view: JobView }) {
+function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
   const { job, resume } = view
+  const theme = themeOf(resume, themes)
   const change = useJobChange(job.id)
   const qc = useQueryClient()
   const [tab, setTab] = useState<Tab>('details')
@@ -53,7 +58,7 @@ function Workspace({ view }: { view: JobView }) {
   const previewed = useMemo(() => (preview ? withPreview(resume, preview.items) : resume), [resume, preview])
   // Linked short versions wait in reserve; past the length limit they take over from the bottom up.
   const reserve = useMemo(() => view.shorts.filter((s) => !preview?.items.some((p) => p.slot === s.slot)), [view.shorts, preview])
-  const fit = useFit(previewed, reserve, view.options.shorten_over)
+  const fit = useFit(previewed, reserve, view.options.shorten_over, theme)
   const shown = fit.resume
 
   const aliases = useMemo(() => new Map(view.keywords.map((k) => [k.keyword, k.aliases])), [view.keywords])
@@ -92,6 +97,7 @@ function Workspace({ view }: { view: JobView }) {
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <PostingSheet view={view} />
+            <ThemePicker resume={shown} themes={themes} value={theme.id} onPick={(id) => patch({ options: { ...view.options, theme: id } })} />
             <OptionsPopover view={view} />
             <VersionsMenu view={view} />
             <Button variant="outline" size="sm" className="bg-card" onClick={() =>
@@ -155,6 +161,7 @@ function Workspace({ view }: { view: JobView }) {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
         <ResumePaper
           resume={shown}
+          theme={theme}
           highlight={highlight}
           selected={slot}
           renderItem={(item, content) => (

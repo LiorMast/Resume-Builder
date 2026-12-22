@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 docker compose up -d --wait db >/dev/null
 .venv/bin/alembic upgrade head
 
-if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/index.html -newer frontend/dist/index.html -print -quit)" ]; then
+if [ ! -f frontend/dist/index.html ] || [ -n "$(find frontend/src frontend/*.html frontend/package.json -newer frontend/dist/index.html -print -quit)" ]; then
   echo "Building the frontend…"
   npm --prefix frontend run build >/dev/null 2>&1 || npm --prefix frontend run build
 fi

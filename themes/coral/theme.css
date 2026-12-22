@@ -1,0 +1,68 @@
+/* Our own design. */
+--coral: #c2381f;
+--coral-dark: #b3321b; /* on peach */
+--peach: #fdeae4;
+--contact-separator: "  /  ";
+font-family: "Source Sans 3", Calibri, Arial, sans-serif;
+line-height: 1.4;
+word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers miss it */
+
+.paper-header {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 4px;
+  padding: 30px var(--page-x) 18px;
+  background: var(--peach);
+}
+h1 {
+  font-size: 52px;
+  line-height: 1;
+  color: var(--coral-dark);
+}
+.paper-title {
+  order: 1; /* name, title, then contact */
+  margin-top: 6px;
+  font-size: 19px;
+  font-weight: 600;
+  color: #3a1a14;
+}
+.paper-contact {
+  order: 2;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #3a1a14;
+}
+h2 {
+  margin: 14px 0 5px;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  color: var(--coral);
+}
+.paper-entry {
+  margin-bottom: 8px;
+}
+.paper-dates {
+  font-weight: 600;
+  color: var(--coral);
+}
+ul {
+  padding-left: 16px;
+}
+li::marker {
+  color: var(--coral);
+}
+
+.paper-line:has(.paper-skill) {
+  margin-bottom: 4px;
+}
+.paper-skill {
+  display: inline-block;
+  margin: 1px 0;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--peach);
+  color: #7a2010;
+}
+.paper-comma {
+  display: none;
+}

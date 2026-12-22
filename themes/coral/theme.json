@@ -1,0 +1,6 @@
+{
+  "name": "Coral",
+  "description": "A soft peach header with a very large coral name, and each skill in a tag of its own.",
+  "margins": { "x": 0.7, "y": 0.55 },
+  "first": ["SKILLS"]
+}

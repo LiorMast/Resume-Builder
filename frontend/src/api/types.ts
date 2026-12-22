@@ -30,6 +30,22 @@ export interface Resume {
   wanted: string[]
   matched: string[]
   gaps: string[]
+  /** The theme it is shown and printed in (none on versions saved before there were themes: the default one). */
+  theme?: string
+}
+
+/** A resume theme: a folder in themes/ (see its README). */
+export interface Theme {
+  id: string
+  name: string
+  description: string
+  /** Page margins of the PDF, in inches. */
+  margins: { x: number; y: number }
+  /** Headings of the sections moved up to right after the summary. */
+  first: string[]
+  /** Headings of the sections in the side column; "CONTACT" is the contact details. */
+  side: string[]
+  css: string
 }
 
 export interface Link {
@@ -57,6 +73,8 @@ export interface Options {
   page_goal: number
   /** Past this many pages, linked short versions replace their sentences from the bottom up until it fits. */
   shorten_over: number
+  /** A theme's id. */
+  theme: string
 }
 
 export interface Edit {

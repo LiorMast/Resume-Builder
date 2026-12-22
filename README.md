@@ -28,7 +28,7 @@ its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` mov
 python3 -m venv .venv
 .venv/bin/pip install -r tools/requirements.txt   # needs the humanbrowser library cloned beside this folder (../humanbrowser)
 npm --prefix frontend install
-.venv/bin/playwright install chrome     # Google Chrome: the browser that fills and sends applications (asks for sudo)
+.venv/bin/playwright install chrome     # Google Chrome: fills and sends applications, and makes the PDFs (asks for sudo)
 sudo apt install xvfb             # an invisible screen for the hidden browser (without it, it runs headless)
 cp .env.example .env              # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
@@ -116,7 +116,12 @@ screenshot of the filled form):
   verified facts of that entry (the posting and contact details are never sent). Apply it to this resume only, save
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
   library. The side panel also keeps the job's notes, contacts, links and which saved version you sent, and lists
-  resumes saved for similar jobs that you can start from. Downloads (.docx, .md) are saved as versions.
+  resumes saved for similar jobs that you can start from. Downloads (.docx, .pdf, .md) are saved as versions.
+  **Theme** restyles and rearranges the resume (Classic, Modern, Compact, Academic and
+  Sidebar; Banner, Forest, Coral and Midnight in strong colours), with a preview of each.
+  The PDF, which is also what applications send, looks like the page; the .docx always has the plain Classic layout.
+  A saved version keeps its theme, and Settings has the theme new jobs start with. To add or change a theme, edit its
+  folder in `themes/`: see [themes/README.md](themes/README.md).
 - **Applications**: **Send application** on a job saves the resume shown as a version and has the app fill the job's
   application form and send it in a browser of its own, while you move on to the next posting. Greenhouse, Comeet,
   Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix and Entrypoint forms are built
@@ -198,6 +203,7 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/library.py` | parts added or replaced in the app, merged into every build |
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `themes/` | resume themes, one folder each: `theme.json` (name, margins, structure) and `theme.css` (the look) |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

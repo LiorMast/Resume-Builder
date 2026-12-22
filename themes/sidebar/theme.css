@@ -1,0 +1,48 @@
+/* After AltaCV's two-column layout: https://github.com/liantze/AltaCV (no code taken from it). */
+--accent-ink: #0b5c73;
+--side-width: 31%;
+--side-gap: 26px;
+font-family: "Source Sans 3", Calibri, Arial, sans-serif;
+font-size: 13.5px;
+line-height: 1.4;
+word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers miss it */
+color: #333;
+
+h1 {
+  font-size: 32px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: #000;
+}
+.paper-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+h2 {
+  margin: 14px 0 6px;
+  padding-bottom: 2px;
+  border-bottom: 2px solid #000;
+  font-size: 14px;
+  letter-spacing: 0.03em;
+  color: #000;
+}
+.paper-entry {
+  margin-bottom: 8px;
+}
+.paper-entry-head {
+  color: #000;
+}
+.paper-dates {
+  color: var(--accent-ink);
+}
+ul {
+  padding-left: 16px;
+}
+
+.paper-side .paper-line {
+  margin-bottom: 4px;
+}
+.paper-side .paper-line b {
+  color: var(--accent-ink);
+}

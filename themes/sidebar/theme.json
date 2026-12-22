@@ -1,0 +1,6 @@
+{
+  "name": "Sidebar",
+  "description": "Contact, skills and education in a side column. Some hiring systems misread two columns.",
+  "margins": { "x": 0.6, "y": 0.6 },
+  "side": ["CONTACT", "SKILLS", "EDUCATION & CERTIFICATIONS"]
+}

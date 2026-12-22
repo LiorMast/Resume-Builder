@@ -11,5 +11,5 @@ export function HoverTools({ children }: { children: React.ReactNode }) {
 }
 
 export function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <Button size="icon-xs" variant="ghost" className="text-[#444] hover:bg-white" aria-label={label} title={label} onClick={onClick}>{children}</Button>
+  return <Button size="icon-xs" variant="ghost" className="text-current hover:bg-current/10 hover:text-current" aria-label={label} title={label} onClick={onClick}>{children}</Button>
 }

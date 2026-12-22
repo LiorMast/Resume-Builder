@@ -1,0 +1,62 @@
+/* After "cobalt-cv": https://typst.app/universe/package/cobalt-cv (MIT), with its sidebar turned dark. */
+--navy: #14213d;
+--amber: #fcb53b;
+--side-background: var(--navy);
+--side-width: 2.15in;
+--side-gap: 44px;
+font-family: "Source Sans 3", Calibri, Arial, sans-serif;
+font-size: 13.5px;
+line-height: 1.4;
+word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers miss it */
+
+.paper-header {
+  /* a band that joins the side column */
+  margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 6px;
+  padding: 32px var(--page-x) 20px;
+  background: var(--navy);
+  color: #fff;
+}
+h1 {
+  font-size: 40px;
+  line-height: 1.1;
+}
+.paper-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--amber);
+}
+h2 {
+  margin: 14px 0 6px;
+  padding-bottom: 2px;
+  border-bottom: 3px solid var(--amber);
+  font-size: 14.5px;
+  letter-spacing: 0.03em;
+  color: var(--navy);
+}
+.paper-entry {
+  margin-bottom: 8px;
+}
+.paper-entry-head {
+  color: var(--navy);
+}
+ul {
+  padding-left: 16px;
+}
+
+.paper-side {
+  color: #e8ecf5;
+}
+.paper-side h2 {
+  border-bottom-width: 1px;
+  color: var(--amber);
+}
+.paper-side .paper-entry-head,
+.paper-side .paper-line b {
+  color: #fff;
+}
+.paper-side .paper-dates {
+  color: var(--amber);
+}
+.paper-side .paper-line {
+  margin-bottom: 4px;
+}

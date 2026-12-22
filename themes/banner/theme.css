@@ -1,0 +1,61 @@
+/* After peterpf/modern-typst-resume: https://github.com/peterpf/modern-typst-resume (Unlicense). */
+--band: #1f2a44;
+--bright: #5fd4d0; /* on the band */
+--accent-ink: #0f766e; /* the same teal, dark enough for white paper */
+--contact-separator: "  |  ";
+font-family: "Source Sans 3", Calibri, Arial, sans-serif;
+line-height: 1.4;
+word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers miss it */
+
+.paper-header {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 4px;
+  padding: 34px var(--page-x) 20px;
+  border-bottom: 5px solid var(--bright);
+  background: var(--band);
+  color: #fff;
+}
+h1 {
+  font-size: 38px;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+.paper-title {
+  order: 1; /* name, title, then contact */
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--bright);
+}
+.paper-contact {
+  order: 2;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+h2 {
+  margin: 14px 0 5px;
+  padding-bottom: 2px;
+  border-bottom: 2px solid var(--accent-ink);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--accent-ink);
+}
+.paper-entry {
+  margin-bottom: 8px;
+}
+.paper-entry-head {
+  color: var(--band);
+}
+.paper-dates {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+.paper-line b {
+  color: var(--band);
+}
+ul {
+  padding-left: 16px;
+}
+li::marker {
+  color: var(--accent-ink);
+}

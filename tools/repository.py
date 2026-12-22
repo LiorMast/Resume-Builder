@@ -21,8 +21,10 @@ def _json_default(o):
 
 
 def resume_id(posting: str, resume: dict) -> str:
-    """Same posting and same resume text give the same id, so saving twice keeps one entry."""
-    return hashlib.sha1(f"{posting}\n\0\n{to_markdown(resume)}".encode()).hexdigest()[:12]
+    """Same posting, resume text and theme give the same id, so saving twice keeps one entry."""
+    theme = resume.get("theme", "classic")
+    themed = "" if theme == "classic" else f"\n\0\n{theme}"  # ids from before there were themes stay the same
+    return hashlib.sha1(f"{posting}\n\0\n{to_markdown(resume)}{themed}".encode()).hexdigest()[:12]
 
 
 def make_record(posting: str, resume: dict, keywords, *, saved_at: str | None = None) -> dict:

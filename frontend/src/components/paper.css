@@ -1,0 +1,112 @@
+/* The resume sheet: what every theme shares. The look itself (fonts, sizes, colours, rules) is themes/<id>/theme.css,
+   which ResumePaper nests under .paper[data-theme=<id>], so it wins over everything here. */
+.paper {
+  --page-x: 56px; /* the space around the text; a printed sheet gets its theme's margins */
+  --page-y: 48px;
+  --side-width: 32%;
+  --side-gap: 28px;
+  background: #fff;
+  color: #1a1a1a;
+  font-size: 14px; /* 10.5pt: a CSS inch is 96px on screen and in the PDF */
+  line-height: 1.45;
+  border-radius: 2px;
+  padding: var(--page-y) var(--page-x) 56px;
+  box-shadow: 0 1px 2px rgb(15 17 21 / 0.06), 0 18px 40px -18px rgb(15 17 21 / 0.28);
+}
+.dark .paper {
+  /* The sheet is white in both modes, so it keeps the light status colours. */
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --edit: #7c3aed;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 40px -12px rgb(0 0 0 / 0.7);
+}
+
+.paper h1,
+.paper h2,
+.paper-title,
+.paper-entry-head {
+  font-weight: 700;
+}
+.paper-contact span {
+  display: inline-block; /* a long line breaks between two details, not inside one */
+  white-space: pre;
+}
+.paper-contact span:not(:last-child)::after {
+  content: var(--contact-separator, " | ");
+}
+.paper-entry-head {
+  display: flex; /* never positioned: Chrome stores positioned text last in the PDF, out of reading order */
+  justify-content: space-between;
+  gap: 16px;
+}
+.paper-dates {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+.paper ul {
+  list-style: disc;
+  padding-left: 20px;
+}
+
+/* Two columns, when the theme puts anything in `side`. Its colour runs to the sheet's edges. */
+.paper:has(.paper-side) {
+  background: linear-gradient(
+      to left,
+      var(--side-background, transparent) calc(var(--page-x) + var(--side-width) + var(--side-gap) / 2),
+      transparent 0
+    )
+    #fff;
+}
+.paper-body:has(> .paper-side) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side-width);
+  column-gap: var(--side-gap);
+}
+.paper-side {
+  overflow-wrap: anywhere;
+}
+.paper-side .paper-contact span {
+  display: block;
+  white-space: normal;
+}
+.paper-side .paper-contact span::after {
+  content: none !important;
+}
+.paper-side .paper-entry-head,
+.paper-side .paper-dates {
+  display: block;
+}
+
+/* As printed (the PDF, and the hidden copy the page meter measures): a full page wide, the same margins on every page. */
+.paper-print {
+  padding: var(--page-y) var(--page-x);
+  box-decoration-break: clone;
+  border-radius: 0;
+  box-shadow: none !important;
+}
+.paper-print :is(h2, .paper-entry-head, .paper-line:has(+ ul)) {
+  break-after: avoid;
+}
+.paper-print :is(li, .paper-line, .paper-entry-head) {
+  break-inside: avoid;
+}
+
+/* Phones. Not the printed copy: it must measure the same on every screen. */
+@media (max-width: 720px) {
+  .paper:not(.paper-print) {
+    --page-x: 20px;
+    --page-y: 24px;
+    padding-bottom: 28px;
+    background: #fff;
+  }
+  .paper:not(.paper-print) .paper-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paper:not(.paper-print) .paper-side {
+    /* under the main column, as a block of its colour down to the sheet's end */
+    margin: 0 calc(-1 * var(--page-x)) -28px;
+    padding: 0 var(--page-x) 28px;
+    background: var(--side-background, none);
+  }
+}

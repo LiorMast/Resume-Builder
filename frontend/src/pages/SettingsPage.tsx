@@ -3,8 +3,9 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
-import { keys, toastError, useApplySettings, useMeta, useSettings } from '@/api/hooks'
+import { keys, toastError, useApplySettings, useMeta, useSettings, useThemes } from '@/api/hooks'
 import type { ApplySettings, Options } from '@/api/types'
+import { ChoiceSelect } from '@/components/ChoiceSelect'
 import { JsonEditor } from '@/components/JsonEditor'
 import { PageHeader } from '@/components/PageHeader'
 import { Segmented } from '@/components/Segmented'
@@ -29,6 +30,7 @@ function Section({ title, description, children }: { title: string; description:
 function Defaults({ value }: { value: Options }) {
   const qc = useQueryClient()
   const [o, setO] = useState(value)
+  const { data: themes = [] } = useThemes()
   const save = useMutation({
     mutationFn: () => api('/settings', { method: 'PUT', json: { generate_defaults: o } }),
     onSuccess: () => { toast.success('Defaults saved'); qc.invalidateQueries({ queryKey: keys.settings }); qc.invalidateQueries({ queryKey: ['job'] }) },
@@ -48,6 +50,9 @@ function Defaults({ value }: { value: Options }) {
           <Input type="number" min={n.min} max={n.max} step={n.step} className="bg-card h-8 w-20" value={o[n.key]}
             onChange={(e) => setO({ ...o, [n.key]: Number(e.target.value) })} /></label>
       ))}
+      <div className="flex items-center justify-between gap-3"><span>Theme</span>
+        <ChoiceSelect label="Theme" value={o.theme} options={Object.fromEntries(themes.map((t) => [t.id, t.name]))} className="w-36"
+          onChange={(theme) => setO({ ...o, theme })} /></div>
       <Button size="sm" disabled={save.isPending || JSON.stringify(o) === JSON.stringify(value)} onClick={() => save.mutate()}>Save defaults</Button>
     </div>
   )

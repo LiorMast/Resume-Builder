@@ -19,6 +19,6 @@ serve-lan:     ## serve on the local network too (devices need the access key it
 	scripts/serve-lan.sh
 
 test: db       ## backend and frontend tests
-	$(PY) -m pytest -q
 	npm --prefix frontend run build
+	$(PY) -m pytest -q
 	npm --prefix frontend test -- --run

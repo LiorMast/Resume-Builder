@@ -1,0 +1,5 @@
+{
+  "name": "Forest",
+  "description": "A deep green banner with a yellow name, and every heading on a solid green bar.",
+  "margins": { "x": 0.65, "y": 0.55 }
+}

@@ -1,10 +1,11 @@
 """The Flask API end to end, against the test database (skipped when Postgres is not running)."""
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
+from backend import pdf
+from backend.api import versions
 from tests.fake_llm import FakeClient
 from tests.test_profile_edit import full_profile
 from tools.library import CSV_COLUMNS
@@ -422,24 +423,21 @@ def test_shorten_over_option(client):
     assert r.json["options"]["shorten_over"] == 2.0
 
 
-def _can_make_pdf() -> bool:
-    from tools.generate import _calibri_font
-    return bool(shutil.which("soffice") or shutil.which("libreoffice")) and _calibri_font()
-
-
-@pytest.mark.skipif(not _can_make_pdf(), reason="LibreOffice or the Carlito font is not installed")
-def test_pdf_download(client):
+def test_pdf_download(client, monkeypatch):
+    printed = []
+    monkeypatch.setitem(versions.FORMATS, "pdf", ("application/pdf", lambda resume: printed.append(resume) or b"%PDF-"))
     jid = _job(client)["job"]["id"]
+    client.patch(f"/api/jobs/{jid}", json={"options": {"theme": "compact"}})
     r = client.get(f"/api/jobs/{jid}/download?format=pdf")
     assert r.status_code == 200 and r.data[:5] == b"%PDF-" and ".pdf" in r.headers["Content-Disposition"]
+    assert printed[0]["theme"] == "compact"
 
 
-def test_pdf_download_without_libreoffice(client, monkeypatch):
-    from tools import generate
-    monkeypatch.setattr(generate.shutil, "which", lambda name: None)
+def test_pdf_download_without_a_built_frontend(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(pdf, "DIST", tmp_path)
     jid = _job(client)["job"]["id"]
     r = client.get(f"/api/jobs/{jid}/download?format=pdf")
-    assert r.status_code == 503 and "LibreOffice is not installed" in r.json["error"]
+    assert r.status_code == 503 and "frontend is not built" in r.json["error"]
 
 
 def test_claude_is_ready_when_claude_code_is_installed(monkeypatch):
@@ -448,3 +446,20 @@ def test_claude_is_ready_when_claude_code_is_installed(monkeypatch):
     assert settings.provider_ready("claude")
     monkeypatch.setattr(settings.shutil, "which", lambda name: None)
     assert not settings.provider_ready("claude")
+
+
+def test_theme_follows_the_job_and_stays_with_saved_versions(client):
+    assert [t["id"] for t in client.get("/api/themes").json][0] == "classic"
+    jid = _job(client)["job"]["id"]
+    plain = client.post(f"/api/jobs/{jid}/versions").json["id"]
+    view = client.patch(f"/api/jobs/{jid}", json={"options": {"theme": "sidebar"}}).json
+    assert view["options"]["theme"] == view["resume"]["theme"] == "sidebar"
+    themed = client.post(f"/api/jobs/{jid}/versions").json["id"]
+    assert themed != plain  # same text, another look
+    themes_of = {v: client.get(f"/api/versions/{v}").json["resume"]["theme"] for v in (plain, themed)}
+    assert themes_of == {plain: "classic", themed: "sidebar"}
+
+    # A resume started from a saved version is themed by this job's options, too.
+    client.post(f"/api/jobs/{jid}/base", json={"version_id": themed})
+    view = client.patch(f"/api/jobs/{jid}", json={"options": {"theme": "modern"}}).json
+    assert view["resume"]["theme"] == "modern"

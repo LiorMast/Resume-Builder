@@ -12,7 +12,7 @@ interface Props {
 /** A summary or bullet on the paper with its tools: click to edit, remove on hover. Edited text gets a violet rule. */
 export function EditableItem({ children, edited, onEdit, onRemove }: Props) {
   return (
-    <span className={cn('group/item relative -mx-1.5 block rounded px-1.5 transition-colors hover:bg-[#f2f4f8]',
+    <span className={cn('group/item relative -mx-1.5 block rounded px-1.5 transition-colors hover:bg-current/6',
       edited && 'shadow-[inset_2px_0_0_var(--edit)]')}>
       <span role="button" tabIndex={0} onClick={onEdit} onKeyDown={(e) => e.key === 'Enter' && onEdit()}
         className="block cursor-text pr-14 outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]/40" title="Click to edit">

@@ -1,0 +1,6 @@
+{
+  "name": "Academic",
+  "description": "Serif with centred headings, and education ahead of experience.",
+  "margins": { "x": 0.5, "y": 0.5 },
+  "first": ["EDUCATION & CERTIFICATIONS"]
+}

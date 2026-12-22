@@ -1,7 +1,7 @@
 """Where a job's application form is, and the resume file to upload there (offline)."""
 from backend.apply import files
 from backend.apply.locate import resolve_apply_url
-from tools.generate import PdfUnavailable
+from backend.pdf import PdfUnavailable
 
 
 def job(*urls, apply_url=""):
@@ -116,6 +116,6 @@ def test_resume_file_formats(tmp_path, monkeypatch):
     assert word.suffix == ".docx" and word.read_bytes() == b"PK"
 
     def no_office(resume):
-        raise PdfUnavailable("LibreOffice is not installed")
+        raise PdfUnavailable("Chrome is not installed")
     monkeypatch.setattr(files, "to_pdf", no_office)
     assert files.resume_file(version, job(), "", tmp_path).suffix == ".docx"

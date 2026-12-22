@@ -1,5 +1,5 @@
 // The resume as the workspace shows it while something is being previewed (an edit, shortened text).
-import type { Bullet, JobView, Resume } from '@/api/types'
+import type { Bullet, JobView, Resume, Theme } from '@/api/types'
 
 export interface PreviewItem { slot: string; label: string; text: string }
 
@@ -21,6 +21,9 @@ export function withPreview(resume: Resume, items: PreviewItem[]): Resume {
     })),
   }
 }
+
+/** The resume's theme; the default (the first) when it has none, or one that is gone. */
+export const themeOf = (resume: Resume, themes: Theme[]) => themes.find((t) => t.id === resume.theme) ?? themes[0]
 
 /** Whether the resume still has this slot (the summary or a bullet). */
 export const hasSlot = (resume: Resume, slot: string) =>

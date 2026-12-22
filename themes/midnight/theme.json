@@ -1,0 +1,6 @@
+{
+  "name": "Midnight",
+  "description": "A dark navy side column on every page, with amber headings. Some hiring systems misread two columns.",
+  "margins": { "x": 0.55, "y": 0.55 },
+  "side": ["CONTACT", "SKILLS", "EDUCATION & CERTIFICATIONS"]
+}

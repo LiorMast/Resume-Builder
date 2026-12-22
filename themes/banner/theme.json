@@ -1,0 +1,5 @@
+{
+  "name": "Banner",
+  "description": "A dark navy band across the top with a bright teal title, and teal headings.",
+  "margins": { "x": 0.7, "y": 0.55 }
+}

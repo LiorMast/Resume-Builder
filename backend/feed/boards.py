@@ -467,19 +467,34 @@ def workday_site(board: str) -> tuple[str, str, str, str]:
             country.strip() or "Israel")
 
 
-def workday_facet(facets: list, country: str) -> dict | None:
-    """{facet parameter: [id]} for the facet value named `country` (facets nest), or None when there is none."""
+def _facet_values(facets: list) -> list[tuple[str, str, str]]:
+    """(parameter, id, name) of every facet value, nested ones included."""
+    out = []
     for facet in facets or []:
         for value in facet.get("values") or []:
             if "values" in value:
-                found = workday_facet([value], country)
-            elif (value.get("descriptor") or "").strip().lower() == country.lower():
-                found = {facet["facetParameter"]: [value["id"]]}
-            else:
-                continue
-            if found:
-                return found
-    return None
+                out += _facet_values([value])
+            elif value.get("id"):
+                out.append((facet.get("facetParameter", ""), value["id"], (value.get("descriptor") or "").strip()))
+    return out
+
+
+def workday_facet(facets: list, country: str) -> dict | None:
+    """{facet parameter: [ids]} picking the country: its own value when a facet lists countries, else every place
+    naming it ("Israel, Haifa", "Office - Israel - Tel Aviv") in the facet naming it most. None when nothing does."""
+    values = _facet_values(facets)
+    for param, vid, name in values:
+        if name.lower() == country.lower():
+            return {param: [vid]}
+    word = re.compile(rf"\b{re.escape(country)}\b", re.I)
+    by_param: dict[str, list[str]] = {}
+    for param, vid, name in values:
+        if word.search(name):
+            by_param.setdefault(param, []).append(vid)
+    if not by_param:
+        return None
+    param = max(by_param, key=lambda p: len(by_param[p]))
+    return {param: by_param[param]}
 
 
 def parse_workday_list(data, site_url: str) -> list[dict]:

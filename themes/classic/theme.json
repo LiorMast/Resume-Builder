@@ -1,0 +1,5 @@
+{
+  "name": "Classic",
+  "description": "Centred header and ruled headings. The Word download always looks like this.",
+  "margins": { "x": 0.7, "y": 0.6 }
+}

@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { toast } from 'sonner'
 import { api } from './client'
 import { isActive } from '@/lib/apply'
-import type { Application, ApplicationList, ApplySettings, BankField, Facets, FeedCompanies, FeedFetchStatus, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Recipes, Settings, VersionSummary } from './types'
+import type { Application, ApplicationList, ApplySettings, BankField, Facets, FeedCompanies, FeedFetchStatus, FeedProfile, FeedSearch, FeedShow, FeedSort, JobSummary, JobView, Meta, Recipes, Settings, Theme, VersionSummary } from './types'
 
 export const keys = {
   meta: ['meta'] as const,
@@ -11,6 +11,7 @@ export const keys = {
   job: (id: number) => ['job', id] as const,
   versions: ['versions'] as const,
   settings: ['settings'] as const,
+  themes: ['themes'] as const,
   feed: ['feed'] as const,
   feedProfile: ['feed', 'profile'] as const,
   feedCompanies: ['feed', 'companies'] as const,
@@ -35,6 +36,9 @@ export const useVersions = (jobId?: number) =>
     queryFn: () => api<VersionSummary[]>(`/versions${jobId ? `?job=${jobId}` : ''}`),
   })
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => api<Settings>('/settings') })
+
+/** The resume themes, the default first. */
+export const useThemes = () => useQuery({ queryKey: keys.themes, queryFn: () => api<Theme[]>('/themes') })
 
 export interface FeedQuery { facets: Facets; show: FeedShow; sort: FeedSort; page: number }
 /** One page of the job feed; the last answer stays on screen while the next one loads. */

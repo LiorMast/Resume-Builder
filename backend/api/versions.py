@@ -8,8 +8,9 @@ from flask import jsonify, request, send_file
 from backend import store
 from backend.api import ApiError, body, bp, found
 from backend.api.jobs import get_job, job_resume
+from backend.pdf import PdfUnavailable, to_pdf
 from backend.resumes import download_stem
-from tools.generate import PdfUnavailable, to_docx, to_markdown, to_pdf
+from tools.generate import to_docx, to_markdown
 from tools.repository import make_record
 
 # format: (mimetype, renderer)

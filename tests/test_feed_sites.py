@@ -106,6 +106,15 @@ def test_workday_finds_the_country_facet_and_reads_new_jobs():
     assert not any("QA-Lead" in url for url, _ in asked)                  # known: its page is not read again
 
 
+def test_workday_without_a_country_facet_takes_every_place_naming_it():
+    facets = [{"facetParameter": "jobFamilyGroup", "values": [{"descriptor": "Israel Sales", "id": "f1"}]},
+              {"facetParameter": "locationMainGroup", "values": [{"facetParameter": "locations", "values": [
+                  {"descriptor": "Israel, Haifa", "id": "a"}, {"descriptor": "Office - Israel - Tel Aviv", "id": "b"},
+                  {"descriptor": "US, Israelville", "id": "c"}, {"descriptor": "Germany, Munich", "id": "d"}]}]}]
+    assert B.workday_facet(facets, "Israel") == {"locations": ["a", "b"]}  # the facet naming it most, whole words
+    assert B.workday_facet(facets, "France") is None
+
+
 def test_workday_country_without_jobs_gives_none_and_bad_boards_are_refused():
     fetch, _ = serve_workday({(0, "{}"): WD_FACETS}, {})
     assert B.fetch_company({"ats": "workday", "board": "acme.wd5.myworkdayjobs.com/Careers:France"}, fetch) == []

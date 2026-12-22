@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from backend.pdf import PdfUnavailable, to_pdf
 from backend.resumes import download_stem
-from tools.generate import PdfUnavailable, to_docx, to_pdf
+from tools.generate import to_docx
 
 _WORD = {".doc", ".docx", "application/msword"}
 

@@ -2,6 +2,13 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource/carlito/400.css";
 @import "@fontsource/carlito/700.css";
+@import "@fontsource/source-sans-3/400.css";
+@import "@fontsource/source-sans-3/600.css";
+@import "@fontsource/source-sans-3/700.css";
+@import "@fontsource/source-serif-4/400.css";
+@import "@fontsource/source-serif-4/600.css";
+@import "@fontsource/source-serif-4/700.css";
+@import "./components/paper.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -60,7 +67,6 @@
 
 @theme inline {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-paper: Carlito, Calibri, "Segoe UI", sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -119,42 +125,9 @@
   }
 }
 
-/* The resume sheet: looks like the .docx it downloads as, white in both themes. */
-.paper {
-  background: #fff;
-  color: #1a1a1a;
-  font-family: var(--font-paper);
-  font-size: 14px;
-  line-height: 1.45;
-  border-radius: 2px;
-  padding: 48px 56px 56px;
-  box-shadow: 0 1px 2px rgb(15 17 21 / 0.06), 0 18px 40px -18px rgb(15 17 21 / 0.28);
-}
-.dark .paper {
-  /* The sheet is white in both themes, so it keeps the light status colours. */
-  --ok: #15803d;
-  --warn: #b45309;
-  --bad: #b91c1c;
-  --edit: #7c3aed;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 40px -12px rgb(0 0 0 / 0.7);
-}
-.paper h2 {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  border-bottom: 1px solid #444;
-  padding: 14px 0 3px;
-  margin-bottom: 6px;
-}
-@media (max-width: 720px) {
-  .paper {
-    padding: 24px 20px 28px;
-  }
-}
-
 /* A keyword marked on the paper, like a highlighter on a printout. */
 mark.kw {
-  color: inherit;
+  color: #1a1a1a; /* dark on the marker's yellow, whatever the text around it */
   background: linear-gradient(100deg, transparent 0 2%, var(--mark) 2% 98%, transparent 98%);
   border-radius: 2px;
   padding: 0 1px;

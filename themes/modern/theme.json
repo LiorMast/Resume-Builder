@@ -1,0 +1,5 @@
+{
+  "name": "Modern",
+  "description": "Blue name and headings on the left, with the dates in a column of their own.",
+  "margins": { "x": 0.7, "y": 0.65 }
+}

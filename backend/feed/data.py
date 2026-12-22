@@ -17,7 +17,8 @@ from backend.feed.pool import Job, iso, job_from_dict, merge, now_utc, prune
 from tools.keywords import tag_keywords
 
 # Companies hiring in Israel whose public job board answered when the list was made (December 2026): Israeli companies,
-# and others with at least 5% of their open jobs in Israel.
+# and others with at least 5% of their open jobs in Israel. Workday boards are read in Israel only, so a company there is
+# listed for its number of jobs in Israel (7 or more), whatever their share.
 DEFAULT_COMPANIES = Path(__file__).with_name("companies.json")
 log = logging.getLogger(__name__)
 
