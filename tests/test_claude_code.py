@@ -64,3 +64,13 @@ def test_a_request_claude_cannot_answer_fails(run, says):
 def test_signed_out_or_out_of_usage_stops_the_run(says):
     with pytest.raises(LLMStop):
         ask(Run(result(is_error=True, subtype="success", result=says)))
+
+
+def test_pictures_go_along_with_the_text():
+    run = Run(result(structured_output={"points": []}))
+    ClaudeCodeClient(run=run).complete_json(system="Look.", user="What is wrong?", schema=SCHEMA, max_tokens=100,
+                                            images=[b"\x89PNG one", b"\xff\xd8 two"])
+    content = json.loads(run.calls[0][1]["input"])["message"]["content"]
+    assert [c["type"] for c in content] == ["text", "image", "image"]
+    assert content[1]["source"] == {"type": "base64", "media_type": "image/png", "data": "iVBORyBvbmU="}
+    assert content[2]["source"]["media_type"] == "image/jpeg"

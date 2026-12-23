@@ -492,10 +492,34 @@ export interface ApplicationSummary {
   heartbeat_at: string | null
 }
 
+/** One try to repair a failed application: the kind of fix, what it did, and the status it led to (or 'refused'). */
+export interface FixTry {
+  kind: 'steps' | 'code'
+  what: string
+  /** 'ready': not run yet, Retry uses it. */
+  result: ApplicationStatus | 'refused' | 'ready'
+  message: string
+}
+
+/** What a failed application's self-repair found and tried; the whole report is in `folder`. */
+export interface Diagnosis {
+  folder: string
+  cause: string
+  sent: '' | 'yes' | 'no' | 'unknown'
+  permanent_fix: string
+  /** The status it ended with; '' while it is still at it. */
+  result: ApplicationStatus | ''
+  note: string
+  tries: FixTry[]
+}
+
 export interface Application extends ApplicationSummary {
   questions: Question[]
   answers: Answer[]
   events: ApplyEvent[]
+  diagnosis: Diagnosis | null
+  /** Claude is looking into a failure you reported. */
+  diagnosing: boolean
 }
 
 export interface ApplicationList {
@@ -523,6 +547,10 @@ export interface BankField {
 export interface ApplySettings {
   mode: ApplyMode
   show_browser: boolean
+  /** How often a failed application is tried again with a fix (0: only diagnosed)… */
+  fix_tries: number
+  /** …and how many of those, the last ones, with the recipe's code rewritten. */
+  code_tries: number
 }
 
 /** A built-in recipe; `trusted` once a submission with it was approved (Automatic may then send without review). */

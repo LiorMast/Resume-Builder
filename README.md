@@ -19,8 +19,10 @@ This repository holds the code, tests, docs and keyword dictionary only. Your pr
 saved resumes live in a Postgres database in a Docker volume outside the repository; the source resumes stay in
 `reference material/`. `.gitignore` keeps all of them, `.env` and any exports out. The app answers on 127.0.0.1 only
 unless you start it with `scripts/serve-lan.sh`, which lets other devices in with an access key. The auto-apply data
-(field bank, recorded macros, applications) is never exported to files, and the browser that sends applications keeps
-its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` moves it), outside the repository.
+(field bank, recorded macros, applications) is not part of any export. Outside the repository, the browser that sends
+applications keeps its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` moves it), and each
+failed application leaves a report in `~/.local/share/resume-builder/diagnoses` (`APPLY_DIAGNOSES_DIR` moves it). A
+report holds personal data (your answers, screenshots, the CV) in plain files, readable only by you, until you delete it.
 
 ## Setup
 
@@ -96,7 +98,8 @@ score), the number of repeated bullets, which headlines were picked, and the key
 backs. Use those as a list of what to learn or add to the profile.
 
 To try a job's application form without sending anything (it prints each answer and where it came from, and saves a
-screenshot of the filled form):
+screenshot of the filled form; a form it can't fill is diagnosed and repaired as a real send would be, see
+**Applications** below):
 
 ```bash
 .venv/bin/flask --app backend apply-dry-run JOB_ID
@@ -138,22 +141,34 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   recorded macro. LinkedIn Easy Apply is left out (its terms forbid automation). A box that signs you up for marketing,
   newsletters or a talent pool is never ticked.
   Answers come from the field bank, an answer you approved before, or the AI (it maps a question to a bank field,
-  picks an option or drafts free text; your contact details and sensitive values are never sent to it). In **Automatic** mode an
+  picks an option or drafts free text; your contact details and sensitive values are never sent to it for this). In **Automatic** mode an
   application is sent unless something is new: an AI answer, an unconfirmed default, a missing required answer, or a
   site with no approved submission yet. In **Review** mode (Settings, or per send from the button's menu) every one
   stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit
   any answer, choose **Save to bank** or **This job only** for each new one, and **Approve & send** (the form is filled
   again and sent). A captcha's check box ("I'm not a robot", hCaptcha's, Cloudflare's) is clicked for you, and a
   picture puzzle behind it is solved with a vision model: NVIDIA's Nemotron Omni (`NVIDIA_API_KEY`), Claude through
-  Claude Code (`claude -p`, signed in as you are there) or Gemini (`GEMINI_API_KEY`), which see only the puzzle. A puzzle they can't solve, an emailed code or a sign-in prompt sets
+  Claude Code (`claude -p`, signed in as you are there) or Gemini (`GEMINI_API_KEY`), which see only the puzzle. When a site asks you to sign in, the app
+  presses Sign in once with the password Chrome has saved for that site in the app's browser: Chrome fills it in, and the
+  app never reads it. A puzzle they can't solve, an emailed code, or a sign-in with no saved password (or a refused one) sets
   an application aside under **Needs you** without holding up the rest; **I'm here: run it now** runs it again with the window shown, so you can solve it or
   type the code in the app. A send with no confirmation becomes **Unsure**, and you choose **Mark as sent** or
   **Submit again**: nothing is sent twice on its own. **Dry run** fills a form without sending it.
+  An application that fails is diagnosed and repaired: the app saves a report, asks Claude (`claude -p`) for the cause
+  and a fix, and applies again with the fix, up to 3 times (Settings changes that). The first tries add steps to what
+  the app does on the page; the last one runs its code for that site rewritten. Claude sees everything here, your contact
+  details included. An application that may have been sent is only diagnosed, and a fix that changes an answer waits for
+  your review. The application shows the cause, each try and the folder with the report, which also suggests how to fix
+  the code for good.
+  When an application shown as sent (or **Check if sent**) didn't get through after all, press **It failed…** on it and
+  say what went wrong. It becomes failed, the job is no longer marked as sent, and Claude looks into it with your words.
+  Nothing is sent again until you press **Retry**, which uses the fix Claude prepared, if it found one.
   - **Field bank**: what forms are filled with: your profile's details plus fields such as notice period, salary
     expectation or ID number, each with the wordings it has matched (they grow as you approve answers) and a
     sensitive flag. A seeded default is used without asking only once you **Confirm** it; **Missing only** lists what
     is still empty.
-  - **Site macros**: **Sign in to a site** opens the app's browser so it keeps you signed in. **Record a macro** opens
+  - **Site macros**: **Sign in to a site** opens the app's browser so it keeps you signed in; let Chrome save the password
+    there, and the app can sign in again by itself. **Record a macro** opens
     Playwright's recorder: apply once by hand and close it, then tie the values you typed to bank fields, pick the
     step that sends, and say which addresses it's for. The recording is only read, never run, and password steps are
     left out. **Test** fills a job's form with it without sending.
@@ -190,8 +205,8 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   phone and profile links are removed first, claims you rejected are skipped, and suggested facts start unconfirmed).
   Changes save on their own, deletions can be undone, and the history keeps a version at least every ten minutes of
   editing; any of them can be restored. The whole profile can also be edited as JSON.
-- **Settings**: resume defaults, the AI provider (Claude unless you choose another), how Send application works (Automatic or Review, and whether the
-  browser shows while applying), rebuild, and the keyword dictionary and status rules as JSON.
+- **Settings**: resume defaults, the AI provider (Claude unless you choose another), how Send application works (Automatic or Review, whether the browser
+  shows while applying, and how a failed application is repaired), rebuild, and the keyword dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
 documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)).
@@ -212,6 +227,6 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
 | `themes/` | resume themes, one folder each: `theme.json` (name, margins, structure) and `theme.css` (the look) |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker, `timing.py` the log of where the time goes), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker, `timing.py` the log of where the time goes, `healing.py` the repair of failed applications), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

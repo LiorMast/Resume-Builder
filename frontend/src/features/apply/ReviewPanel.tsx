@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ExternalLink, Play, RotateCcw, X } from 'lucide-react'
+import { Check, ExternalLink, Loader2, Play, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -12,15 +12,17 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AnswerRow } from '@/features/apply/AnswerRow'
-import { type AnswerEdits, approvalPayload, canApprove, isActive, siteLabel, STATUS_LABEL, statusTone } from '@/lib/apply'
+import { DiagnosisDetails } from '@/features/apply/DiagnosisDetails'
+import { MarkFailed } from '@/features/apply/MarkFailed'
+import { type AnswerEdits, approvalPayload, canApprove, isActive, isSent, siteLabel, STATUS_LABEL, statusTone } from '@/lib/apply'
 import { dateTime } from '@/lib/format'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section className="space-y-2"><h3 className="text-[13px] font-medium">{title}</h3>{children}</section>
 }
 
-/** One application: what it needs from you, its answers (editable while it waits for review), the resume it sends,
- * the newest screenshot and its log. */
+/** One application: what it needs from you, why it failed and what was tried, its answers (editable while it waits for
+ * review), the resume it sends, the newest screenshot and its log. */
 export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }) {
   const { data: app } = useApplication(id)
   const { data: recipes } = useRecipes()
@@ -32,8 +34,8 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
   const act = useMutation({
     mutationFn: ({ path, json }: { path: string; json?: object; done: string }) =>
       api<Application>(`/applications/${id}/${path}`, { json: json ?? {} }),
-    onSuccess: (_, { done }) => {
-      for (const key of [keys.application(id), keys.applications, keys.jobs]) qc.invalidateQueries({ queryKey: key })
+    onSuccess: ({ job_id }, { done }) => {
+      for (const key of [keys.application(id), keys.applications, keys.jobs, keys.job(job_id)]) qc.invalidateQueries({ queryKey: key })
       toast.success(done)
     },
     onError: toastError,
@@ -73,7 +75,7 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
               </Button>
             )}
             {(app.status === 'failed' || app.status === 'cancelled') && (
-              <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => run('retry', 'Back in the queue')}>
+              <Button size="sm" variant="outline" disabled={act.isPending || app.diagnosing} onClick={() => run('retry', 'Back in the queue')}>
                 <RotateCcw />Retry
               </Button>
             )}
@@ -88,6 +90,9 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
                   onConfirm={() => run('submit-again', 'Submitting again')} />
               </>
             )}
+            {isSent(app.status) && (
+              <MarkFailed key={id} onConfirm={(details) => run('mark-failed', 'Marked as failed', { details })} />
+            )}
             {isActive(app.status) && app.status !== 'submitting' && (
               <Button size="sm" variant="ghost" disabled={act.isPending} onClick={() => run('cancel', 'Cancelled')}><X />Cancel</Button>
             )}
@@ -99,6 +104,14 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
               <Button size="sm" type="submit" disabled={!code.trim() || act.isPending}>Send code</Button>
             </form>
           )}
+
+          {app.diagnosing ? (
+            <Section title="Diagnosis">
+              <p className="text-muted-foreground flex items-center gap-2 text-[13px]">
+                <Loader2 className="size-4 animate-spin" />Claude is looking into why. If it finds a fix, Retry will use it.
+              </p>
+            </Section>
+          ) : app.diagnosis && <Section title="Diagnosis"><DiagnosisDetails diagnosis={app.diagnosis} /></Section>}
 
           <Section title="Answers">
             {app.questions.length ? (

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Answer, ApplicationStatus, BankField, MacroStep, Question } from '@/api/types'
 import { ApplicationChip } from '@/features/apply/ApplicationChip'
 import { ACTIVE_STATUSES, addField, approvalPayload, bucket, canApprove, canDelete, defaultPattern, fieldKey, isNew, lastClick,
-  targetText, valueParts, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone } from './apply'
+  targetText, valueParts, PROVENANCE_LABEL, provenanceTone, siteLabel, STATUS_LABEL, statusTone, triesText } from './apply'
 
 const ALL: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'submitted', 'unsure',
   'needs_you', 'filled', 'failed', 'cancelled']
@@ -37,6 +37,15 @@ describe('application statuses', () => {
   })
   it('knows the statuses still in progress, as the server does', () => {
     expect(ACTIVE_STATUSES).toEqual(['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you'])
+  })
+})
+
+describe('triesText', () => {
+  it('says what a failed application goes through', () => {
+    expect([[3, 1], [2, 1], [1, 1], [3, 0], [0, 0]].map(([all, code]) => triesText(all, code))).toEqual([
+      '2 tries with repair steps, then 1 with rewritten code.', '1 try with repair steps, then 1 with rewritten code.',
+      '1 try with rewritten code.', '3 tries with repair steps.', 'A failed application is diagnosed, but not tried again.',
+    ])
   })
 })
 

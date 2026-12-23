@@ -2,18 +2,25 @@
 
 The browser is behind the Driver/Session protocols (Playwright in driver.py, a script in the tests). Status changes
 go through store.update_application and store.add_event only.
+
+`attempt` goes through the form once and returns what went wrong, if anything, without giving up on the application;
+`run` hands that to the self-repair (Context.recover, see healing.py) and writes what is left of it.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
-from dataclasses import dataclass
+import traceback
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
 from backend import store
 from backend.apply import ai, bank, browser, sites, timing
 from backend.apply.answers import CHOICES, normalize, resolve, unknown
+from backend.apply.evidence import Evidence, OpenFailed
 from backend.apply.files import resume_file
+from backend.apply.fixes import unexplained
 from backend.apply.locate import resolve_apply_url
 from backend.apply.model import settings
 from humanbrowser import StartFailed
@@ -26,13 +33,18 @@ NO_FORM = "No application form was found on the page: check the form link, or re
 UNTRUSTED = "This site has no approved submission yet"
 FORM_ERROR = "The form shows an error after Submit: see the screenshot and the log."
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
+SENT_EARLY = "The page says thank you before Submit: the fix may have sent it. Check whether it was sent."
 TIMED_OUT = "Nobody answered in 10 minutes."
 WENT_HIDDEN = "The browser window would not open (is the desktop locked or disconnected?): going on with it hidden."
 NEEDS_YOU = {
     "captcha": "A captcha appeared: press I'm here and solve it in the browser window.",
     "code": "The site sent a verification code to your email: press I'm here and type it in.",
-    "login": "The site asks you to sign in: use Sign in to a site, then I'm here.",
+    "login": "The site asks you to sign in, and the browser has no password saved for it: use Sign in to a site and let "
+             "Chrome save the password, then I'm here.",
 }
+SIGNED_IN = "Signed in with the password saved in the browser."
+SIGN_IN_REFUSED = ("Signing in with the password saved in the browser didn't work: use Sign in to a site, then I'm "
+                   "here.")
 WAITING = {
     "captcha": "Solve the captcha in the browser window.",
     "code": "Type the verification code the site emailed you.",
@@ -51,13 +63,32 @@ class Session(Protocol):
     def outcome(self) -> str: ...       # the same, looked at again (after a code or a captcha)
     def challenge(self) -> str: ...     # WAITING value
     def solve_captcha(self) -> str: ...  # clear the captcha (its box, its puzzle): what did it, or ""
+    def sign_in(self) -> str: ...       # with the password saved in the browser: "signed in" | "refused" | "" (none)
     def enter_code(self, code: str) -> None: ...
+    def evidence(self) -> Evidence: ...  # what the page shows and said, for a report on a failure
+    def values(self) -> list[dict]: ...  # what the form holds now (browser.read_values)
+    def already_sent(self) -> bool: ...  # the page thanks you for applying (asked before Submit, when a fix is in use)
     def close(self) -> None: ...
 
 
 class Driver(Protocol):
     no_window: bool                     # a window is known not to open now (the desktop is locked)
-    def open(self, recipe_key: str, url: str, *, headed: bool) -> Session: ...
+    def open(self, recipe_key: str, url: str, *, headed: bool, fix: dict | None = None) -> Session: ...
+
+
+@dataclass
+class Failure:
+    """A run that didn't get through: what the application becomes unless it is repaired, and what is known about it."""
+    status: str                       # "failed" | "review" (the form refused it) | "unsure" (it may have been sent)
+    message: str                      # what happened, for the log
+    fields: dict                      # what is written with the status: its error, or what it needs from you
+    repairable: bool = False          # the page opened and nothing was sent: it can be tried again with a fix
+    explained: bool = False           # the message says it all (no link, nobody answered): nothing to diagnose
+    trace: str = ""
+    shot: bytes | None = None
+    evidence: Evidence | None = None
+    questions: list[dict] = field(default_factory=list)  # as far as the run got
+    answers: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -66,17 +97,28 @@ class Context:
     client: Callable[[], object | None]                   # the AI client, or None when not set up
     wait: Callable[[int, str, float], str | None]         # (app_id, what, seconds) -> "code:<digits>" | "cancel" | None
     folder: Path                                          # scratch folder for the rendered file
+    recover: Callable[[dict, Context, Failure], Failure | None] | None = None  # self-repair: what is left of a failure
 
 
 class _Ended(Exception):
     """The application reached a state where this run stops (its status is already written)."""
 
 
-class _Cancelled(Exception):
+class _Failed(Exception):
+    def __init__(self, failure: Failure):
+        super().__init__(failure.message)
+        self.failure = failure
+
+
+class Stopped(Exception):
+    """You took the application out of the run's hands, in the app."""
+
+
+class _Cancelled(Stopped):
     pass
 
 
-class _Superseded(Exception):
+class _Superseded(Stopped):
     """The application was put back in the queue (tried again, or I'm here) while this run was still busy: the
     next run owns it, so this one stops without writing anything."""
 
@@ -109,41 +151,77 @@ def _page_of(qid: str) -> int:
     return int(head[1:]) if sep and head[:1] == "p" and head[1:].isdigit() else 1
 
 
-def _shot(app_id: int, session: Session | None, kind: str, message: str) -> None:
-    shot = None
-    if session is not None:
-        try:
-            shot = session.screenshot()
-        except Exception:  # a screenshot is a nice-to-have; the event still records what happened
-            shot = None
-    store.add_event(app_id, kind, message, shot)
+def _picture(session: Session | None) -> bytes | None:
+    try:
+        return session.screenshot() if session is not None else None
+    except Exception:  # a screenshot is a nice-to-have; the event still records what happened
+        return None
 
 
-def _end(app_id: int, session: Session | None, status: str, kind: str, message: str, **fields) -> None:
-    store.update_application(app_id, status=status, **fields)
-    timing.log.info("now %s", status)
-    _shot(app_id, session, kind, message)
-    raise _Ended
+def still_wanted(app_id: int) -> None:
+    """Stop if the application was cancelled, or put back in the queue, in the app while its run was busy."""
+    status = (store.get_application(app_id) or {}).get("status")
+    if status == "cancelled":
+        raise _Cancelled
+    if status not in ("preparing", "submitting"):
+        raise _Superseded
 
 
 class _Run:
-    def __init__(self, app: dict, ctx: Context):
+    def __init__(self, app: dict, ctx: Context, fix: dict | None = None):
         self.app, self.ctx, self.id = app, ctx, app["id"]
+        self.fix = copy.deepcopy(fix)
         self.session: Session | None = None
+        self.asked: list[dict] = []    # the questions read and the answers given so far
+        self.given: list[dict] = []
+        self.tried_sign_in = False
         self.clicked = False   # Submit was clicked: from here on nothing may be sent again on its own
         self.job = self.version = self.recipe = None
         self.profile = store.data().profile or {}
         self.fields = bank.load()
+
+    # ---- ends
+    def end(self, status: str, kind: str, message: str, **fields) -> None:
+        """Stop here with the application where it should be; the fix it ran with, if any, stays with it."""
+        store.update_application(self.id, status=status, fix=self.fix, **fields)
+        timing.log.info("now %s", status)
+        store.add_event(self.id, kind, message, _picture(self.session))
+        raise _Ended
+
+    def failure(self, status: str, message: str, *, explained: bool = False, trace: str = "", evidence=None,
+                **fields) -> Failure:
+        opened = self.session is not None or evidence is not None
+        if evidence is None and self.session is not None and not explained:
+            evidence = self.session.evidence()
+        return Failure(status, message, fields, repairable=opened and status != "unsure" and not explained,
+                       explained=explained, trace=trace, evidence=evidence,
+                       shot=evidence.form_shot if evidence else _picture(self.session), questions=self.asked,
+                       answers=self.given)
+
+    def fail(self, status: str, message: str, **more) -> None:
+        raise _Failed(self.failure(status, message, **more))
+
+    def broke(self, e: Exception) -> Failure:
+        """What anything the page or the code throws (or nobody answering) makes of the application."""
+        error, trace = str(e) or type(e).__name__, "".join(traceback.format_exception(e))
+        explained = isinstance(e, _TimedOut)
+        if explained:
+            error = TIMED_OUT
+        if self.clicked and not isinstance(e, browser.NotSent):  # it may have been sent: never failed (Retry resends)
+            return self.failure("unsure", f"{NO_CONFIRMATION} {error}", error=error, needs=NO_CONFIRMATION,
+                                explained=explained, trace=trace)
+        return self.failure("failed", error, error=error, needs="", explained=explained, trace=trace,
+                            evidence=e.evidence if isinstance(e, OpenFailed) else None)
 
     # ---- steps
     def start(self) -> None:
         self.job = store.get_job(self.app["job_id"])
         self.version = store.get_version(self.app["version_id"]) if self.app["version_id"] else None
         if self.job is None or self.version is None:
-            _end(self.id, None, "failed", "failed", GONE, error=GONE)
+            self.fail("failed", GONE, error=GONE, explained=True)
         url = self.app["apply_url"] or resolve_apply_url(self.job, store.load_feed())
         if not url:
-            _end(self.id, None, "failed", "failed", NO_LINK, error=NO_LINK)
+            self.fail("failed", NO_LINK, error=NO_LINK, explained=True)
         self.recipes = sites.load()
         self.recipe = sites.pick_recipe(url, self.recipes["recorded"], forced=self.app["recipe"])
         store.update_application(self.id, recipe=self.recipe.key, apply_url=url)
@@ -151,12 +229,12 @@ class _Run:
             self.app["attended"] or (settings()["show_browser"] and not self.ctx.driver.no_window))
         store.add_event(self.id, "opened", f"{self.recipe.name or self.recipe.key}: {url}")
         try:
-            self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed)
+            self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed, fix=self.fix)
         except StartFailed:
             if not headed or self.app["attended"]:  # you are watching: the window is the point
                 raise
             store.add_event(self.id, "opened", WENT_HIDDEN)
-            self.session = self.ctx.driver.open(self.recipe.key, url, headed=False)
+            self.session = self.ctx.driver.open(self.recipe.key, url, headed=False, fix=self.fix)
         if kind := self.session.challenge():
             self.clear(kind)
 
@@ -180,7 +258,7 @@ class _Run:
         with timing.step("read questions"):
             questions = self.session.questions()
         if not questions and page == 1 and self.recipe.reads_form:
-            _end(self.id, self.session, "failed", "failed", NO_FORM, error=NO_FORM)
+            self.fail("failed", NO_FORM, error=NO_FORM)
         return questions if page == 1 else [dict(q, id=f"p{page}:{q['id']}") for q in questions]
 
     def needs(self, answers: list[dict], notes: list[str]) -> str:
@@ -228,13 +306,15 @@ class _Run:
                 notes.append(note)
                 needs = self.needs(answers + got, notes) if unknown(got) else ""
                 unseen = unseen or bool(asked)
+            if self.change(got):
+                needs = self.needs(answers + got, [*notes, needs])
             questions, answers = questions + asked, answers + got
-            self.fill(asked, got)
+            self.asked, self.given = questions, answers
+            if odd := self.fill(asked, got):
+                needs = " ".join([*filter(None, [needs]), f"The fix filled in {', '.join(odd)}: check it."])
             if needs:
                 self.stop(questions, answers, needs)
-            with timing.step("next page"):
-                more = self.session.next_page()
-            if not more:
+            if not self.next_page():
                 break
             page += 1
         trusted = sites.is_trusted(self.recipe.key, self.recipes)
@@ -242,16 +322,17 @@ class _Run:
             self.stop(questions, answers, self.needs(answers, notes))
         self.send(questions, answers)
 
-    def still_wanted(self) -> None:
-        """Stop if the application was cancelled, or put back in the queue, in the app while this run was busy."""
-        status = (store.get_application(self.id) or {}).get("status")
-        if status == "cancelled":
-            raise _Cancelled
-        if status not in ("preparing", "submitting"):
-            raise _Superseded
+    def change(self, answers: list[dict]) -> bool:
+        """Put the fix's answers in place of these, as new ones for you to check. True when it changed any."""
+        values = {a["qid"]: a["value"] for a in (self.fix or {}).get("answers", [])}
+        changed = [a for a in answers if a["qid"] in values and a["value"] != values[a["qid"]]]
+        for a in changed:
+            a.update(value=values[a["qid"]], source="ai_option", known=False, save="")
+        return bool(changed)
 
-    def fill(self, questions: list[dict], answers: list[dict]) -> None:
-        self.still_wanted()
+    def fill(self, questions: list[dict], answers: list[dict]) -> list[str]:
+        """Fill the page. With a fix in use, returns what it put on the form that is none of the answers."""
+        still_wanted(self.id)
         by_id = {q["id"]: q for q in questions}
         files = {}
         upload = next((a for a in answers if a["value"] == "{{resume}}"), None)
@@ -259,17 +340,44 @@ class _Run:
             accept = by_id.get(upload["qid"], {}).get("accept", "")
             with timing.step("resume file"):
                 files["{{resume}}"] = resume_file(self.version, self.job, accept, self.ctx.folder)
-        with timing.step("fill"):
-            self.session.fill(questions, answers, files)
+        if not self.fix:
+            with timing.step("fill"):
+                self.session.fill(questions, answers, files)
+            return []
+        before = self.session.values()
+        try:
+            with timing.step("fill"):
+                self.session.fill(questions, answers, files)
+        finally:
+            self.check_not_sent()
+        seen = self.fix.get("seen", [])
+        odd = [o for o in unexplained(before, self.session.values(), questions, answers) if o not in seen]
+        if odd:  # you are shown them now: they don't stop the next run
+            self.fix["seen"] = seen + odd
+        return odd
+
+    def next_page(self) -> bool:
+        try:
+            with timing.step("next page"):
+                return self.session.next_page()
+        finally:
+            self.check_not_sent()
+
+    def check_not_sent(self) -> None:
+        """Only Submit may send. A fix that sent the form on its way there leaves it for you to check."""
+        if self.fix and self.session.already_sent():
+            self.fail("unsure", SENT_EARLY, needs=SENT_EARLY)
 
     def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
         """End with the form filled but not sent, waiting for you (or end a dry run)."""
         status = "filled" if self.app["dry_run"] else "review"
-        _end(self.id, self.session, status, "filled", needs or "Filled, not sent.", questions=questions,
-             answers=answers, needs=needs)
+        if self.fix:  # you are shown the answers it changed: from here on, what you approve counts
+            shown = {a["qid"] for a in answers}
+            self.fix["answers"] = [a for a in self.fix["answers"] if a["qid"] not in shown]
+        self.end(status, "filled", needs or "Filled, not sent.", questions=questions, answers=answers, needs=needs)
 
     def send(self, questions: list[dict], answers: list[dict]) -> None:
-        self.still_wanted()
+        still_wanted(self.id)
         store.update_application(self.id, status="submitting", questions=questions, answers=answers, needs="")
         self.clicked = True
         with timing.step("submit"):
@@ -281,32 +389,43 @@ class _Run:
             if result == "confirmed":
                 now = dt.datetime.now(dt.UTC)
                 store.update_job(self.job["id"], sent_version_id=self.version["id"], sent_at=now)
-                sites.trust(self.recipe.key)
-                _end(self.id, self.session, "submitted", "submitted", "Sent.", submitted_at=now, needs="")
+                if not self.fix:  # a repaired run says nothing for the recipe on its own
+                    sites.trust(self.recipe.key)
+                self.end("submitted", "submitted", "Sent.", submitted_at=now, needs="")
             said = f" The form says: {'; '.join(self.session.errors)}" if self.session.errors else ""
             if result == "error":
-                _end(self.id, self.session, "review", "error", FORM_ERROR + said, needs=FORM_ERROR)
+                self.fail("review", FORM_ERROR + said, needs=FORM_ERROR)
             kind = self.session.challenge()
             if not kind or kind == "login":  # after Submit, a password box is more often "make an account" than a gate
-                _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
+                self.fail("unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
             self.clear(kind)
             with timing.step("submit"):
                 result = self.session.outcome()
 
     def clear(self, kind: str) -> None:
-        """Clear a challenge: a captcha is cleared by the app first (its box clicked, its picture puzzle solved); if
-        that isn't enough, a person clears it (unattended runs stop for them; attended ones wait up to 10 minutes)."""
+        """Clear a challenge: the app tries first (a captcha's box clicked, its picture puzzle solved; a sign-in with the
+        password saved in the browser). If that isn't enough, a person clears it (unattended runs stop for them;
+        attended ones wait up to 10 minutes)."""
+        needs = NEEDS_YOU[kind]
+        cleared = ""
         if kind == "captcha":
             with timing.step("captcha"):
                 cleared = self.session.solve_captcha()
-            if cleared and not self.session.challenge():
-                store.add_event(self.id, "challenge", cleared)
-                return
+        if kind == "login" and not self.tried_sign_in:  # once a run: wrong passwords can lock the account
+            self.tried_sign_in = True
+            with timing.step("sign in"):
+                result = self.session.sign_in()
+            cleared = SIGNED_IN if result == "signed in" else ""
+            needs = SIGN_IN_REFUSED if result == "refused" else needs
+        if cleared and (left := self.session.challenge()) != kind:
+            store.add_event(self.id, "challenge", cleared)
+            if left and not self.clicked:  # a captcha after signing in, say (after Submit, after_submit looks again)
+                self.clear(left)
+            return
         if not self.app["attended"]:
-            _end(self.id, self.session, "needs_you", "challenge", NEEDS_YOU[kind], waiting_for=kind,
-                 needs=NEEDS_YOU[kind])
+            self.end("needs_you", "challenge", needs, waiting_for=kind, needs=needs)
         store.update_application(self.id, waiting_for=kind, needs=WAITING[kind])
-        _shot(self.id, self.session, "challenge", WAITING[kind])
+        store.add_event(self.id, "challenge", WAITING[kind], _picture(self.session))
         try:
             if kind == "code":
                 with timing.step("waiting for you", kind):
@@ -328,33 +447,51 @@ class _Run:
             store.update_application(self.id, waiting_for="", needs="")
 
 
-def run(app: dict, ctx: Context) -> None:
-    """Take a claimed application (status preparing or submitting) as far as it can go."""
-    work = _Run(app, ctx)
-    superseded = False
+def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool) -> Failure | None:
+    """Go through the form once, repaired by `fix` when given: None when the application got where it should (its
+    status is written), else what went wrong (nothing is written yet)."""
+    work = _Run(app, ctx, fix)
     try:
-        with timing.run(app["id"]):
-            work.start()
-            work.walk(approving=app["status"] == "submitting")
+        work.start()
+        work.walk(approving)
     except _Ended:
         pass
-    except _Superseded:
-        superseded = True
-    except _Cancelled:
-        store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
-        store.add_event(app["id"], "cancelled", "Cancelled.")
-    except browser.BrowserBusy:  # the worker puts the application back and stops
+    except _Failed as e:
+        return e.failure
+    except (Stopped, browser.BrowserBusy):
         raise
-    except Exception as e:  # anything the page or the code throws (or nobody answering): record it
-        error = TIMED_OUT if isinstance(e, _TimedOut) else str(e) or type(e).__name__
-        if work.clicked and not isinstance(e, browser.NotSent):  # it may have been sent: never failed (Retry resends)
-            store.update_application(app["id"], status="unsure", error=error, waiting_for="", needs=NO_CONFIRMATION)
-            _shot(app["id"], work.session, "unsure", f"{NO_CONFIRMATION} {error}")
-        else:
-            store.update_application(app["id"], status="failed", error=error, waiting_for="", needs="")
-            _shot(app["id"], work.session, "failed", error)
+    except Exception as e:  # anything the page or the code throws
+        return work.broke(e)
     finally:
         if work.session is not None:
             work.session.close()
-        if not superseded:
-            store.update_application(app["id"], attended=False)
+    return None
+
+
+def settle(app_id: int, failure: Failure) -> None:
+    """Write what became of an application that didn't get through; a fix it ran with didn't help, so it goes."""
+    store.update_application(app_id, status=failure.status, waiting_for="", fix=None, **failure.fields)
+    timing.log.info("now %s", failure.status)
+    kind = "error" if failure.status == "review" else failure.status
+    store.add_event(app_id, kind, failure.message, failure.shot)
+
+
+def run(app: dict, ctx: Context) -> None:
+    """Take a claimed application (status preparing or submitting) as far as it can go. A busy browser raises
+    BrowserBusy: the worker puts the application back and stops."""
+    try:
+        with timing.run(app["id"]):
+            failure = attempt(app, ctx, app["fix"], approving=app["status"] == "submitting")
+            if failure and ctx.recover and not failure.explained:
+                failure = ctx.recover(app, ctx, failure)
+            if failure:
+                settle(app["id"], failure)
+    except _Superseded:
+        return
+    except _Cancelled:
+        store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
+        store.add_event(app["id"], "cancelled", "Cancelled.")
+    except browser.BrowserBusy:
+        store.update_application(app["id"], attended=False)
+        raise
+    store.update_application(app["id"], attended=False)

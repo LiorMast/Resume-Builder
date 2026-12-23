@@ -24,7 +24,7 @@ from backend.apply.browser import BrowserBusy, FillError
 from humanbrowser import chrome, human
 
 __all__ = ["PASSWORD_WARNING", "FillError", "RecorderUnavailable", "bind_values", "clean_steps", "parse_codegen",
-           "recording", "run_steps", "start_recording", "start_sign_in"]
+           "recording", "run_steps", "step_target", "start_recording", "start_sign_in"]
 
 PASSWORD_WARNING = "A password step was left out: use Sign in to a site instead."
 NO_DISPLAY = "Recording needs the desktop: start the app from your desktop session."
@@ -395,7 +395,8 @@ def _fill_in(text: str, values: dict[str, str | list[str]]) -> str:
     return PLACEHOLDER.sub(value, text)
 
 
-def _target(page: Page, step: dict):
+def step_target(page: Page, step: dict):
+    """The locator of what a step acts on."""
     scope = page
     for css in step["frames"]:
         scope = scope.frame_locator(css)
@@ -424,7 +425,7 @@ def _act(page: Page, step: dict, values: dict, files: dict[str, Path]) -> None:
     if action == "goto":
         page.goto(text, wait_until="domcontentloaded")
         return
-    target = _target(page, step)
+    target = step_target(page, step)
     if action == "wait":
         target.wait_for(state="visible", timeout=WAIT_MS)
     elif action == "click":

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Join Oddco</title>
+<style>.tree li ul { display: none } .tree li.open > ul { display: block } label { display: block }</style></head>
+<body>
+<h1>Backend Developer at Oddco</h1>
+<form id="odd" action="/apply" method="post">
+  <label for="first_name">First name *</label><input id="first_name" name="first_name" required>
+  <label for="email">Email *</label><input id="email" name="email" type="email" required>
+  <!-- hidden: a password box that shows is a sign-in, which stops the app -->
+  <input id="secret" type="password" value="hunter2" hidden>
+  <span id="src_label">How did you hear about us?</span>
+  <div id="src" role="combobox" tabindex="0" aria-labelledby="src_label">Choose…</div>
+  <ul class="tree" id="tree" hidden>
+    <li id="web"><span class="branch">Websites</span>
+      <ul><li><span class="leaf">Corporate website</span></li><li><span class="leaf">Job board</span></li></ul></li>
+    <li id="people"><span class="branch">People</span><ul><li><span class="leaf">Friend</span></li></ul></li>
+  </ul>
+  <div class="fancy-button" id="go" tabindex="0">Launch my candidacy</div>
+</form>
+<oddco-note></oddco-note>
+<script>
+  console.warn("form widget loaded late");
+  const note = document.querySelector("oddco-note").attachShadow({mode: "open"});
+  note.innerHTML = "<p>Shadow note</p>";
+  const src = document.getElementById("src"), tree = document.getElementById("tree");
+  src.addEventListener("click", () => { tree.hidden = false; });
+  for (const b of document.querySelectorAll(".branch")) b.addEventListener("click", () => b.parentElement.classList.toggle("open"));
+  for (const l of document.querySelectorAll(".leaf")) l.addEventListener("click", () => { src.textContent = l.textContent; tree.hidden = true; });
+  document.getElementById("go").addEventListener("click", async () => {
+    const data = new URLSearchParams(new FormData(document.getElementById("odd")));
+    data.set("source", src.textContent);
+    const r = await fetch("/apply", {method: "POST", body: data}).catch(() => null);
+    if (r && !r.ok) {
+      const alert = document.createElement("div");
+      alert.setAttribute("role", "alert"); alert.textContent = await r.text();
+      document.body.prepend(alert);
+    } else document.body.innerHTML = "<h1>Thank you for applying!</h1>";
+  });
+</script>
+</body>
+</html>

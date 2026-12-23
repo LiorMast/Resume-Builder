@@ -700,6 +700,25 @@ def test_workday_opens_the_email_sign_in_so_you_are_asked_to_sign_in(page):
     assert browser.detect_challenge(page) == "login"
 
 
+# some companies' "Sign in with email" opens on making an account, with signing in behind a link
+WD_CREATE = """<div data-automation-id=applyFlowPage><div id=step><button data-automation-id=SignInWithEmailButton>Sign in with email</button>
+</div></div><script>
+  const step = document.getElementById("step");
+  step.firstElementChild.addEventListener("click", () => {
+    step.innerHTML = '<input type=password id=p><input type=password id=v><button data-automation-id=signInLink>Sign In</button>';
+    step.lastElementChild.addEventListener("click", () => { step.innerHTML = '<input type=password id=p>'; });
+  });
+</script>"""
+
+
+def test_workday_goes_from_making_an_account_to_signing_in(page):
+    from backend.apply.sites import workday
+    _workday(page, WD_CREATE)
+    recipe = workday.Workday()
+    recipe.open(page, recipe.form_url(WD_JOB))
+    assert browser.detect_challenge(page) == "login" and page.locator("input[type=password]").count() == 1
+
+
 def test_workday_signed_in_goes_straight_to_the_form(page):
     from backend.apply.sites import workday
     _workday(page, WD_SIGNED_IN)

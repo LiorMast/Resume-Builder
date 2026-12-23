@@ -5,6 +5,10 @@ matching built-in → the generic recipe.
 """
 from __future__ import annotations
 
+import inspect
+import json
+from pathlib import Path
+
 from backend import store
 from backend.apply.sites.ashby import Ashby
 from backend.apply.sites.comeet import Comeet
@@ -21,8 +25,8 @@ from backend.apply.sites.smartrecruiters import SmartRecruiters
 from backend.apply.sites.successfactors import SuccessFactors
 from backend.apply.sites.workday import Workday
 
-__all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "is_trusted", "load", "pick_recipe", "save_recorded",
-           "trust"]
+__all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_trusted", "load", "pick_recipe", "save_recorded",
+           "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
                          SmartRecruiters(), Jobvite(), Workday(), SuccessFactors()]
@@ -45,6 +49,13 @@ def pick_recipe(url: str, recorded: list[dict], forced: str = "") -> Recipe:
     return next((recipe for recipe in candidates if recipe.matches(url)), GENERIC)
 
 
+def source(recipe: Recipe) -> tuple[str, str]:
+    """A recipe as it is written, with a name for its file: Python for a built-in one, its steps for a macro."""
+    if isinstance(recipe, Recorded):
+        return "macro.json", json.dumps(recipe.entry, indent=2, ensure_ascii=False)
+    return "recipe.py", Path(inspect.getfile(type(recipe))).read_text(encoding="utf-8")
+
+
 def is_trusted(key: str, recipes_doc: dict | None) -> bool:
     """A site may submit in Automatic mode once one submission there was approved; the generic recipe never may."""
     return key != GENERIC.key and (recipes_doc or {}).get("trusted", {}).get(key, 0) >= 1
@@ -54,6 +65,13 @@ def trust(key: str) -> None:
     """Count one approved submission with this recipe."""
     doc = load()
     doc["trusted"][key] = doc["trusted"].get(key, 0) + 1
+    store.put_doc("recipes", doc)
+
+
+def distrust(key: str) -> None:
+    """Take one back: that submission failed after all."""
+    doc = load()
+    doc["trusted"][key] = max(0, doc["trusted"].get(key, 0) - 1)
     store.put_doc("recipes", doc)
 
 

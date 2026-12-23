@@ -303,6 +303,68 @@ def read_blocks(frame: Frame, *, block: str, title: str, required: str, key: str
     return out
 
 
+_VALUES_JS = "() => {" + _JS_HELPERS + r"""
+const out = [];
+// a search box keeps its pick beside it, not in it: the nearest text around it that isn't its label
+const besides = (el, label) => {
+  for (let node = el.parentElement, i = 0; node && i < 4; node = node.parentElement, i++) {
+    const t = textOf(node);
+    if (t) return t === label ? "" : t.slice(0, 200);
+  }
+  return "";
+};
+const CONTROLS = "input, select, textarea, [role=combobox], button[aria-haspopup=listbox], "
+  + "[aria-pressed=true], [aria-checked=true], [data-automation-id=selectedItem]";
+for (const el of deepAll(document, CONTROLS)) {
+  const tag = el.tagName.toLowerCase(), type = (el.getAttribute("type") || "").toLowerCase();
+  if (["hidden", "submit", "button", "image", "reset", "password"].includes(type) && tag === "input") continue;
+  if (!shown(el)) continue;
+  let label = labelOf(el), value = "", ticked = false;
+  if (tag === "input" && type === "checkbox") { ticked = el.checked; value = ticked ? "Yes" : ""; }
+  else if (tag === "input" && type === "radio") {
+    if (!el.checked) continue;
+    const set = el.closest("fieldset");
+    value = label || el.value;
+    label = (set && textOf(set.querySelector("legend"))) || preceding(el.closest("label") || el);
+  } else if (tag === "input" && type === "file") value = [...el.files].map((f) => f.name).join(", ");
+  else if (tag === "select") value = [...el.selectedOptions].filter((o) => o.value).map((o) => clean(o.text)).join(", ");
+  else if (tag === "input" || tag === "textarea") {
+    value = el.value || (el.getAttribute("role") === "combobox" ? besides(el, label) : "");
+  } else if (el.matches("[aria-pressed=true], [aria-checked=true]")) { ticked = true; value = "Yes"; label = textOf(el) || label; }
+  else value = textOf(el);
+  if (value) out.push({qid: el.getAttribute("data-rb-q") || "", label, value, ticked});
+}
+return out;
+}"""
+
+
+def read_values(frame: Frame) -> list[dict]:
+    """What the frame's visible controls hold: {qid (its question, once read), label, value, ticked}. Empty ones and
+    password boxes are left out; a ticked box says "Yes"."""
+    return frame.evaluate(_VALUES_JS)
+
+
+_HTML_JS = r"""() => {
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const dump = (n) => {
+  if (n.nodeType === 3) return /^(SCRIPT|STYLE)$/.test(n.parentNode?.nodeName) ? n.data : esc(n.data);
+  if (n.nodeType !== 1) return "";
+  const tag = n.localName, secret = tag === "input" && n.type === "password";
+  const attrs = [...n.attributes].filter((a) => !(secret && a.name === "value")).map((a) => ` ${a.name}="${esc(a.value)}"`);
+  const shadow = n.shadowRoot
+    ? `<template shadowrootmode="open">${[...n.shadowRoot.childNodes].map(dump).join("")}</template>` : "";
+  return `<${tag}${attrs.join("")}>` + (VOID.test(tag) ? "" : `${shadow}${[...n.childNodes].map(dump).join("")}</${tag}>`);
+};
+return "<!DOCTYPE html>\n" + dump(document.documentElement);
+}"""
+
+
+def page_html(frame: Frame) -> str:
+    """The frame's page as it is now, web components' shadow roots included, without what password boxes hold."""
+    return frame.evaluate(_HTML_JS)
+
+
 def best_frame(page: Page) -> Frame:
     """The frame holding the form: the one with the most questions, the main document on ties."""
     best, most = page.main_frame, -1
@@ -466,7 +528,7 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
 
 
 def detect_challenge(page: Page) -> str:
-    """"login" (a password is asked for: the app never signs in or makes an account for you, and a captcha beside it
+    """"login" (a password is asked for: see signin.py; the app never makes an account for you, and a captcha beside it
     is part of that), "captcha" (a picture puzzle, or a captcha box not ticked yet), "code" (an emailed code is asked
     for), or "" when none shows."""
     found = set()

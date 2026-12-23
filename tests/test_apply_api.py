@@ -2,7 +2,7 @@
 import pytest
 
 from backend import store
-from backend.apply import bank, worker
+from backend.apply import bank, sites, worker
 from tests.test_api import _job, client  # noqa: F401  (the app with a profile, parts and keywords)
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -152,6 +152,49 @@ def test_mark_sent_marks_the_job(client):  # noqa: F811
     assert (r.json["status"], r.json["attended"]) == ("approved", True)
 
 
+def _mark_failed(client, app_id, details="They never got it."):  # noqa: F811
+    return client.post(f"/api/applications/{app_id}/mark-failed", json={"details": details})
+
+
+def test_marking_a_sent_application_as_failed(client, monkeypatch):  # noqa: F811
+    asked = []
+    monkeypatch.setattr(worker, "look_into", lambda app, details: asked.append((app["status"], details)))
+    job_id, app = _send(client)
+    assert _mark_failed(client, app["id"]).status_code == 409  # still in the queue
+    store.update_application(app["id"], status="unsure", recipe="greenhouse")
+    client.post(f"/api/applications/{app['id']}/mark-sent")
+    assert _mark_failed(client, app["id"], "  ").status_code == 400
+    assert store.get_application(app["id"])["status"] == "submitted" and not asked
+    r = _mark_failed(client, app["id"], " They never got it. ")
+    assert r.status_code == 200 and (r.json["status"], r.json["submitted_at"]) == ("failed", None)
+    assert "They never got it." in r.json["error"] and asked == [("submitted", "They never got it.")]
+    job = store.get_job(job_id)
+    assert (job["sent_version_id"], job["sent_at"]) == (None, None)
+    assert not sites.is_trusted("greenhouse", sites.load())  # its one good submission wasn't one
+    assert "They never got it." in store.list_events(app["id"])[-1]["message"]
+    assert client.post(f"/api/applications/{app['id']}/retry").status_code == 200
+
+
+def test_marking_an_unsure_application_as_failed_leaves_the_rest_alone(client):  # noqa: F811
+    job_id, app = _send(client)
+    sites.trust("greenhouse")
+    other = store.save_version(job_id, {**store.get_version(app["version_id"]), "title": "Another"})["id"]
+    store.update_job(job_id, sent_version_id=other)  # sent by hand, with another version
+    store.update_application(app["id"], status="unsure", recipe="greenhouse", needs="Check whether it was sent.",
+                             fix={"kind": "steps", "answers": []})
+    r = _mark_failed(client, app["id"])
+    assert (r.json["status"], r.json["needs"], r.json["fix"]) == ("failed", "", None)
+    assert store.get_job(job_id)["sent_version_id"] == other and sites.is_trusted("greenhouse", sites.load())
+
+
+def test_an_application_says_while_claude_looks_into_it(client, monkeypatch):  # noqa: F811
+    _, app = _send(client)
+    url = f"/api/applications/{app['id']}"
+    assert client.get(url).json["diagnosing"] is False
+    monkeypatch.setattr(worker, "is_looking_into", lambda app_id: app_id == app["id"])
+    assert client.get(url).json["diagnosing"] is True
+
+
 def test_input_only_while_waiting_for_code(client, monkeypatch):  # noqa: F811
     sent = []
     monkeypatch.setattr(worker, "send", lambda *args: sent.append(args))
@@ -165,14 +208,43 @@ def test_input_only_while_waiting_for_code(client, monkeypatch):  # noqa: F811
     assert r.status_code == 200 and sent == [(app["id"], "code", "A1b2C3")]
 
 
+SETTINGS = {"mode": "auto", "show_browser": True, "fix_tries": 3, "code_tries": 1}
+
+
 def test_settings_validation(client):  # noqa: F811
-    assert client.get("/api/apply/settings").json == {"mode": "auto", "show_browser": True}
+    assert client.get("/api/apply/settings").json == SETTINGS
     r = client.put("/api/apply/settings", json={"mode": "review"})
-    assert r.status_code == 200 and r.json == {"mode": "review", "show_browser": True}
+    assert r.status_code == 200 and r.json == {**SETTINGS, "mode": "review"}
     assert client.put("/api/apply/settings", json={"mode": "sometimes"}).status_code == 400
     assert client.put("/api/apply/settings", json={"show_browser": "yes"}).status_code == 400
-    assert client.put("/api/apply/settings", json={"show_browser": False}).json == {"mode": "review",
+    assert client.put("/api/apply/settings", json={"show_browser": False}).json == {**SETTINGS, "mode": "review",
                                                                                    "show_browser": False}
+
+
+def test_repair_limits_stay_in_range_and_code_tries_within_all_tries(client):  # noqa: F811
+    def put(**json):
+        r = client.put("/api/apply/settings", json=json)
+        return (r.json["fix_tries"], r.json["code_tries"]) if r.status_code == 200 else r.status_code
+    assert put(fix_tries=5, code_tries=4) == (5, 4)
+    assert put(fix_tries=2) == (2, 2)                    # fewer tries than the code ones: those go down too
+    assert put(code_tries=9) == (2, 2) and put(code_tries=0) == (2, 0) and put(fix_tries=0) == (0, 0)
+    for bad in (-1, 11, "3", True, 2.5):
+        assert put(fix_tries=bad) == 400 and put(code_tries=bad) == 400
+
+
+def test_marking_a_repaired_application_as_sent_does_not_trust_its_recipe(client):  # noqa: F811
+    _, app = _send(client)
+    for fix, trusted in (({"kind": "steps", "answers": []}, False), (None, True)):
+        store.update_application(app["id"], status="unsure", recipe="greenhouse", fix=fix)
+        assert client.post(f"/api/applications/{app['id']}/mark-sent").status_code == 200
+        assert sites.is_trusted("greenhouse", sites.load()) is trusted
+
+
+def test_an_application_comes_with_its_diagnosis_and_the_list_without(client):  # noqa: F811
+    _, app = _send(client)
+    store.update_application(app["id"], diagnosis={"folder": "/x", "cause": "The button is a div.", "tries": []})
+    assert client.get(f"/api/applications/{app['id']}").json["diagnosis"]["cause"] == "The button is a div."
+    assert "diagnosis" not in client.get("/api/applications").json["applications"][0]
 
 
 def test_shot_is_png(client):  # noqa: F811

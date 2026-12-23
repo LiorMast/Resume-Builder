@@ -188,6 +188,9 @@ def apply_dry_run(job_id: int, *, echo=print) -> None:
     for line in (got["needs"], got["error"] and f"Error: {got['error']}"):
         if line:
             echo(line)
+    if found := got["diagnosis"]:
+        echo(f"Diagnosis: {found['cause'] or found['note']}")
+        echo(f"Report: {found['folder']}")
     shots = [e for e in store.list_events(got["id"]) if e["has_shot"]]
     if shots:
         path = Path(tempfile.gettempdir()) / f"resume-builder-apply-{got['id']}.png"

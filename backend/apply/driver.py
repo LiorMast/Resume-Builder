@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page
 
-from backend.apply import browser, sites
+from backend.apply import browser, evidence, fixes, signin, sites
 from backend.apply.browser import Browser
 from backend.apply.sites import Recipe
 from backend.apply.timing import step
@@ -25,12 +25,14 @@ def solve_captcha(page: Page) -> str:
 
 
 class PlaywrightSession:
-    def __init__(self, recipe: Recipe, page: Page, url: str):
+    def __init__(self, recipe: Recipe, page: Page, url: str, watcher: evidence.Watcher | None = None):
         self.recipe, self.page, self.url = recipe, page, url
+        self.watcher = watcher or evidence.Watcher(page)
         self.recipe_key = recipe.key
         self.errors: list[str] = []
         self._before = ""
         self.frame = recipe.open(page, recipe.form_url(url))
+        self._opened = browser.page_text(page)
 
     def questions(self) -> list[dict]:
         return self.recipe.questions(self.frame, self.url)
@@ -75,8 +77,22 @@ class PlaywrightSession:
     def solve_captcha(self) -> str:
         return solve_captcha(self.page)
 
+    def sign_in(self) -> str:
+        with self.watcher.off_record():
+            return signin.sign_in(self.page)
+
     def enter_code(self, code: str) -> None:
         self.recipe.enter_code(self.page, code)
+
+    def evidence(self) -> evidence.Evidence:
+        return evidence.capture(self.page, self.frame, self.watcher)
+
+    def values(self) -> list[dict]:
+        return browser.read_values(self.frame)
+
+    def already_sent(self) -> bool:
+        """Whether the page thanks you for applying in words that weren't there when the form opened."""
+        return self.recipe.outcome(self.page, self._opened) == "confirmed"
 
     def close(self) -> None:
         try:
@@ -93,13 +109,15 @@ class PlaywrightDriver:
     def no_window(self) -> bool:
         return self.browser.no_window
 
-    def open(self, recipe_key: str, url: str, *, headed: bool) -> PlaywrightSession:
-        recipe = sites.pick_recipe(url, sites.load()["recorded"], forced=recipe_key)
+    def open(self, recipe_key: str, url: str, *, headed: bool, fix: dict | None = None) -> PlaywrightSession:
+        recipe = fixes.repaired(sites.pick_recipe(url, sites.load()["recorded"], forced=recipe_key), fix, url)
         with step("start Chrome", "shown" if headed else "hidden"):
             page = self.browser.page(headed=headed)
+        watcher = evidence.Watcher(page)
         try:
             with step("load page", recipe.key):
-                return PlaywrightSession(recipe, page, url)
-        except Exception:
+                return PlaywrightSession(recipe, page, url, watcher)
+        except Exception as e:
+            seen = evidence.capture(page, browser.best_frame(page), watcher)
             page.close()
-            raise
+            raise evidence.OpenFailed(str(e) or type(e).__name__, seen) from e

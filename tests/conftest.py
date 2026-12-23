@@ -19,6 +19,12 @@ def no_apply_worker(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_diagnoses(monkeypatch, tmp_path_factory):
+    """Reports of failed applications never land in your own folder."""
+    monkeypatch.setenv("APPLY_DIAGNOSES_DIR", str(tmp_path_factory.getbasetemp() / "diagnoses"))
+
+
+@pytest.fixture(autouse=True)
 def no_real_apply_log(monkeypatch, tmp_path_factory):
     """The apply log of a test never lands in your own."""
     monkeypatch.setenv("APPLY_LOG_DIR", str(tmp_path_factory.getbasetemp() / "logs"))

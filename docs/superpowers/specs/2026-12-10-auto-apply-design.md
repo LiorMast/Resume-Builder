@@ -44,6 +44,8 @@ to or where it can't go on.
   - An answer you never approved is submitted in Automatic mode.
   - A job is submitted twice.
   - Contact details or ID numbers are sent to an AI provider.
+  - (Changed on 2026-12-23: the rule above holds for the form's questions. A failed application is diagnosed by Claude,
+    which sees all of it, uncovered; see 2026-12-23-apply-diagnosis-design.md.)
   - Passwords are stored in recorded macros.
   - (Changed on 2026-12-16, replacing "Captchas are solved or bot checks are dodged by trickery": the browser now
     passes bot checks as a person's would, clicks captcha check boxes and solves picture puzzles with a vision model,
@@ -92,6 +94,16 @@ any state before submitting → failed (error + screenshot; Retry) or cancelled
 - **review → approved**: you can edit any answer and choose, for each new one, **Save to bank** or **This job only**.
   On approval the worker opens the page again, fills it, and submits. No browser tab waits for you, and a restart
   loses nothing.
+- **A sign-in is tried with the saved password first** (added 2026-12-23, in place of "the app never signs in for you";
+  it still never makes an account):
+  - Chrome's own password manager, in the app's browser, fills in the sign-in form. The app only presses its Sign in
+    button (`signin.py`): it never reads, types or keeps the password, and Chrome fills it only on the site it was saved
+    for.
+  - Only a form with one password box, which Chrome filled in, and a button that says "sign in" and nothing else: never
+    one that makes an account or could send an application. Never after Submit.
+  - Once a run, since wrong passwords can lock an account. With no saved password, or a refused one, it becomes
+    `needs_you` as before, and says which it was.
+  - What is sent while signing in is left out of failure reports.
 - **needs_you doesn't hold up the queue:**
   1. When a captcha, an email code or a login prompt appears, the worker saves a screenshot and a message, closes the
      tab, and moves on to the next application.

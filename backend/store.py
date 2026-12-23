@@ -410,7 +410,7 @@ def delete_version(version_id: int) -> None:
 
 # ---------------------------------------------------------------- applications (auto-apply)
 APP_FIELDS = tuple(c.name for c in applications.columns if c.name not in ("id", "job_id", "created_at"))
-_APP_LIST = tuple(c for c in applications.columns if c.name not in ("questions", "answers"))
+_APP_LIST = tuple(c for c in applications.columns if c.name not in ("questions", "answers", "diagnosis", "fix"))
 
 
 class ApplicationActive(Exception):
@@ -467,7 +467,7 @@ def get_application(app_id: int) -> dict | None:
 
 
 def list_applications() -> list[dict]:
-    """Every application, newest first, without its questions and answers."""
+    """Every application, newest first, without its questions, answers, diagnosis and fix."""
     with engine().connect() as c:
         return [_plain(r._mapping) for r in c.execute(_with_job(select(*_APP_LIST)).order_by(applications.c.id.desc()))]
 
@@ -512,7 +512,7 @@ def repair_stale(max_age: dt.timedelta) -> int:
     stale = applications.c.heartbeat_at < func.now() - max_age
     with engine().begin() as c:
         n = c.execute(update(applications).where(applications.c.status == "preparing", stale)
-                      .values(status="queued", waiting_for="", updated_at=func.now())).rowcount
+                      .values(status="queued", waiting_for="", needs="", updated_at=func.now())).rowcount
         n += c.execute(update(applications).where(applications.c.status == "submitting", stale)
                        .values(status="unsure", waiting_for="", updated_at=func.now(),
                                needs="The app stopped while sending. Check whether it was sent.")).rowcount

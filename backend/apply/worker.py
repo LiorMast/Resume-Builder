@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from backend import store
-from backend.apply import runner
+from backend.apply import healing, runner
 from backend.apply.browser import BUSY, Browser, BrowserBusy
 from backend.apply.driver import PlaywrightDriver
 
@@ -35,6 +35,7 @@ _thread: threading.Thread | None = None
 _current: int | None = None
 _paused = threading.Event()     # the recorder wants the browser profile
 _released = threading.Event()   # ... and the worker has closed the browser
+_looking: set[int] = set()      # applications you marked as failed, while Claude looks into why
 
 
 def send(app_id: int, command: str, value: str = "") -> None:
@@ -68,9 +69,10 @@ def _client():
 
 
 def context() -> runner.Context:
-    """The real context: Playwright over the shared browser, the configured AI, the command queue, a scratch folder."""
+    """The real context: Playwright over the shared browser, the configured AI, the command queue, a scratch folder,
+    and the self-repair."""
     return runner.Context(driver=PlaywrightDriver(_browser), client=_client, wait=_wait,
-                          folder=Path(tempfile.mkdtemp(prefix="resume-builder-apply-")))
+                          folder=Path(tempfile.mkdtemp(prefix="resume-builder-apply-")), recover=healing.recover)
 
 
 def run_once(ctx: runner.Context) -> bool:
@@ -164,6 +166,24 @@ def kick() -> None:
         if _thread is None or not _thread.is_alive():
             _thread = threading.Thread(target=_loop, name="apply-worker", daemon=True)
             _thread.start()
+
+
+def look_into(app: dict, details: str) -> None:
+    """Have Claude look into an application you marked as failed, without holding up the queue: it needs no browser."""
+    if os.environ.get("APPLY_WORKER") == "0":
+        return
+
+    def work() -> None:
+        try:
+            healing.reported(app, details)
+        finally:
+            _looking.discard(app["id"])
+    _looking.add(app["id"])
+    threading.Thread(target=work, name="apply-diagnosis", daemon=True).start()
+
+
+def is_looking_into(app_id: int) -> bool:
+    return app_id in _looking
 
 
 def release_browser(timeout: float = 30) -> bool:

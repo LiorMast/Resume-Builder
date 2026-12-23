@@ -12,7 +12,7 @@ from backend.api.jobs import get_job, job_resume
 from backend.api.versions import _save
 from backend.apply import bank, recorder, sites, worker
 from backend.apply.answers import CHOICES
-from backend.apply.model import ACTIVE, MODES, SENT, settings, slug
+from backend.apply.model import ACTIVE, MAX_FIX_TRIES, MODES, SENT, settings, slug
 
 IN_PROGRESS = "This job already has an application in progress."
 ALREADY_SENT = "This job's application was already sent."
@@ -86,7 +86,7 @@ def list_applications():
 
 @bp.get("/applications/<int:app_id>")
 def get_application(app_id: int):
-    return jsonify({**_app(app_id), "events": store.list_events(app_id)})
+    return jsonify({**_app(app_id), "events": store.list_events(app_id), "diagnosing": worker.is_looking_into(app_id)})
 
 
 @bp.get("/applications/<int:app_id>/events/<int:event_id>/shot")
@@ -192,9 +192,30 @@ def mark_sent(app_id: int):
     now = dt.datetime.now(dt.UTC)
     store.update_application(app_id, status="submitted", submitted_at=now, needs="", error="")
     store.update_job(app["job_id"], sent_version_id=app["version_id"], sent_at=now)
-    if app["recipe"]:
+    if app["recipe"] and not app["fix"]:  # a repaired run says nothing for the recipe on its own
         sites.trust(app["recipe"])
     store.add_event(app_id, "submitted", "Marked as sent.")
+    return jsonify(_app(app_id))
+
+
+@bp.post("/applications/<int:app_id>/mark-failed")
+def mark_failed(app_id: int):
+    """You checked: it failed, whatever the app made of it. The job is no longer marked as sent, and Claude looks into
+    it with what you say went wrong. Nothing is sent again until you press Retry."""
+    app = _app(app_id)
+    _wrong_state(app, SENT, "Only an application that was sent, or may have been, can be marked as failed.")
+    details = text_field(body(), "details")
+    if not details:
+        raise ApiError(400, "Say what went wrong.")
+    message = f"You marked it as failed: {details}"
+    store.update_application(app_id, status="failed", error=message, needs="", submitted_at=None, fix=None)
+    if app["status"] == "submitted":  # take back what sending it did
+        if store.get_job(app["job_id"])["sent_version_id"] == app["version_id"]:
+            store.update_job(app["job_id"], sent_version_id=None, sent_at=None)
+        if not app["fix"]:
+            sites.distrust(app["recipe"])
+    store.add_event(app_id, "failed", message)
+    worker.look_into(app, details)
     return jsonify(_app(app_id))
 
 
@@ -225,6 +246,12 @@ def put_apply_settings():
         if not isinstance(data["show_browser"], bool):
             raise ApiError(400, "show_browser must be true or false.")
         current["show_browser"] = data["show_browser"]
+    for name in ("fix_tries", "code_tries"):
+        if name in data:
+            if type(data[name]) is not int or not 0 <= data[name] <= MAX_FIX_TRIES:
+                raise ApiError(400, f"{name} must be a whole number from 0 to {MAX_FIX_TRIES}.")
+            current[name] = data[name]
+    current["code_tries"] = min(current["code_tries"], current["fix_tries"])
     store.put_doc("apply_settings", current)
     return jsonify(current)
 

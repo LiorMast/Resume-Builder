@@ -1,7 +1,7 @@
 """Workday (<company>.wd<n>.myworkdayjobs.com/<site>/job/...): applying takes an account on the company's Workday. The
 recipe goes to the job's "Apply Manually" and signs in with Google when the site offers it (the app's browser keeps
-your Google sign-in); otherwise it picks "Sign in with email", so the password box shows and the run asks you to sign
-in (Sign in to a site keeps you signed in after).
+your Google sign-in); otherwise it picks "Sign in with email" and goes to that sign-in form, for the run to sign in with
+the password saved in the browser, or to ask you to.
 
 The application is a few steps (My Information, My Experience, Application Questions, Voluntary Disclosures), each
 gone through with "Save and Continue", then Review, whose same footer button is Submit. Workday saves each step as a
@@ -33,6 +33,7 @@ FLOW = "[data-automation-id=applyFlowPage]"
 FIELD = "[data-automation-id^=formField-]"
 SIGN_IN_WITH_GOOGLE = "[data-automation-id=GoogleSignInButton]"
 SIGN_IN_WITH_EMAIL = "[data-automation-id=SignInWithEmailButton]"
+SIGN_IN_LINK = "[data-automation-id=signInLink]"  # on the form for making an account, which may show first
 STEP = "[data-automation-id=progressBarActiveStep]"
 FOOTER_NEXT = "[data-automation-id=pageFooterNextButton]"
 ERRORS = "[data-automation-id=errorHeading], [data-automation-id=errorMessage]"
@@ -159,6 +160,9 @@ class Workday(Generic):
         email = page.locator(SIGN_IN_WITH_EMAIL).filter(visible=True)
         if email.count():
             browser.open_with(page, email, "input[type=password]", SIGN_IN_WAIT_MS)
+        link = page.locator(SIGN_IN_LINK).filter(visible=True)
+        if link.count():
+            human.click(link.first)
         return page.main_frame
 
     @staticmethod

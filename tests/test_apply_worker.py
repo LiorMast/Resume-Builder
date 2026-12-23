@@ -1,5 +1,7 @@
 """The worker: claiming and running applications, commands from the API, and the off switch (needs Postgres)."""
 import shutil
+import threading
+import time
 
 import pytest
 
@@ -35,7 +37,7 @@ def test_run_once_returns_false_when_idle(tmp_path):
 
 
 class BusyDriver:
-    def open(self, recipe_key, url, *, headed):
+    def open(self, recipe_key, url, *, headed, fix=None):
         raise BrowserBusy(BUSY)
 
 
@@ -84,3 +86,29 @@ def test_the_ai_client_for_applying_gives_up_quickly(monkeypatch):
     assert made["provider"] == "claude"  # nothing chosen in Settings
     store.put_doc("llm_provider", "groq")
     assert worker._client() == "c" and made["provider"] == "groq"
+
+
+def test_looking_into_a_reported_failure_runs_in_the_background(monkeypatch):
+    monkeypatch.setenv("APPLY_WORKER", "1")
+    began, go, asked = threading.Event(), threading.Event(), []
+
+    def reported(app, details):
+        asked.append((app, details))
+        began.set()
+        go.wait(5)
+        raise RuntimeError("odd")  # whatever happens, it is over
+    monkeypatch.setattr(worker.healing, "reported", reported)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    worker.look_into({"id": 7}, "No email came.")
+    assert began.wait(5) and worker.is_looking_into(7) and not worker.is_looking_into(8)
+    go.set()
+    deadline = time.monotonic() + 5
+    while worker.is_looking_into(7) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not worker.is_looking_into(7) and asked == [({"id": 7}, "No email came.")]
+
+
+def test_nothing_is_looked_into_when_the_worker_is_off(monkeypatch):
+    monkeypatch.setattr(worker.healing, "reported", lambda *a: pytest.fail("asked Claude"))
+    worker.look_into({"id": 7}, "No email came.")
+    assert not worker.is_looking_into(7)

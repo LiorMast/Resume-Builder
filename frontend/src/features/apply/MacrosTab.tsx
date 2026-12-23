@@ -97,7 +97,7 @@ function SignInDialog({ onClose }: { onClose: () => void }) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Sign in to a site</DialogTitle>
-          <DialogDescription>The app's browser keeps you signed in, so applications and recordings need no password.</DialogDescription>
+          <DialogDescription>The app's browser keeps you signed in. Let Chrome save the password too: the app signs in with it when the site asks again.</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); open.mutate() }}>
           <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.example.co.il/login"

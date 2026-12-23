@@ -9,12 +9,13 @@ import { ChoiceSelect } from '@/components/ChoiceSelect'
 import { JsonEditor } from '@/components/JsonEditor'
 import { PageHeader } from '@/components/PageHeader'
 import { Segmented } from '@/components/Segmented'
+import { SliderField } from '@/components/SliderField'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { MODE_LABEL } from '@/lib/apply'
+import { MAX_FIX_TRIES, MODE_LABEL, triesText } from '@/lib/apply'
 import { dateTime } from '@/lib/format'
 import { OPTION_NUMBERS, PROVIDER_LABELS, PROVIDERS, STATUSES } from '@/lib/labels'
 
@@ -91,6 +92,8 @@ function Applying() {
     onError: toastError,
   })
   if (!data) return null
+  const shown = save.isPending ? { ...data, ...save.variables } : data  // a slider stays where it was let go
+  const codeTries = Math.min(shown.code_tries, shown.fix_tries)
   return (
     <div className="space-y-3 text-[13px]">
       <div className="flex">
@@ -102,6 +105,16 @@ function Applying() {
         Show the browser while applying
       </label>
       <p className="text-muted-foreground text-xs">Hidden, the browser runs on an invisible screen, and sites' bot checks see it as they would a shown one (without Xvfb installed it runs headless, and they stop applications more often). A captcha puzzle the app can't solve waits for you: “I'm here: run it now” opens it for that application.</p>
+      <div className="space-y-2 pt-2">
+        <SliderField label="Tries to fix a failed application" value={shown.fix_tries} max={MAX_FIX_TRIES}
+          onChange={(fix_tries) => save.mutate({ fix_tries })} />
+        {shown.fix_tries > 0 && (
+          <SliderField label="Of those, with rewritten code" value={codeTries} max={shown.fix_tries}
+            onChange={(code_tries) => save.mutate({ code_tries })} />
+        )}
+        <p>{triesText(shown.fix_tries, codeTries)}</p>
+        <p className="text-muted-foreground text-xs">To find out what went wrong, Claude (<code>claude -p</code>) gets everything about the failed application: the page, screenshots, your answers and contact details, nothing covered. Rewritten code runs on this computer without you seeing it first; it is checked, but not in a sandbox. An application that may have been sent is never sent again, and a changed answer always waits for your review.</p>
+      </div>
     </div>
   )
 }

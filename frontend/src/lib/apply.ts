@@ -1,6 +1,6 @@
 // Words and groups for applications (values from backend/apply/model.py).
 import type { Tone } from '@/components/Pill'
-import type { Answer, ApplicationStatus, ApplyMode, BankField, MacroStep, Provenance, Question, QuestionKind, Recipes, SaveChoice, TargetPart } from '@/api/types'
+import type { Answer, ApplicationStatus, ApplyMode, BankField, FixTry, MacroStep, Provenance, Question, QuestionKind, Recipes, SaveChoice, TargetPart } from '@/api/types'
 
 /** Statuses of an application still under way: a job has at most one. */
 export const ACTIVE_STATUSES: ApplicationStatus[] = ['queued', 'preparing', 'review', 'approved', 'submitting', 'needs_you']
@@ -88,6 +88,20 @@ export function siteLabel(recipe: string, recipes?: Recipes): string {
 export const MODE_LABEL: Record<ApplyMode, string> = {
   auto: 'Automatic: send unless something is new',
   review: 'Review: stop before every send',
+}
+
+/** The two kinds of fix a failed application is tried again with. */
+export const FIX_LABEL: Record<FixTry['kind'], string> = { steps: 'Repair steps', code: 'Rewritten code' }
+
+/** The most tries Settings takes (MAX_FIX_TRIES in backend/apply/model.py). */
+export const MAX_FIX_TRIES = 10
+
+/** What a failed application goes through: `all` tries, the last `code` of them with the recipe rewritten. */
+export function triesText(all: number, code: number): string {
+  if (!all) return 'A failed application is diagnosed, but not tried again.'
+  const parts = [[all - code, 'with repair steps'], [code, 'with rewritten code']] as const
+  const [first, ...then] = parts.filter(([n]) => n > 0)
+  return [`${first[0]} ${first[0] === 1 ? 'try' : 'tries'} ${first[1]}`, ...then.map(([n, how]) => `then ${n} ${how}`)].join(', ') + '.'
 }
 
 /** What a bank field holds, in plain words. */

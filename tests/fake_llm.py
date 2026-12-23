@@ -17,8 +17,10 @@ class FakeClient:
         self.replies = list(replies)
         self.calls = []
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
-        call = {"system": system, "user": user, "schema": schema, "max_tokens": max_tokens}
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
+                      images=()) -> tuple[dict, dict]:
+        call = {"system": system, "user": user, "schema": schema, "max_tokens": max_tokens,
+                **({"images": list(images)} if images else {})}
         self.calls.append(call)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):

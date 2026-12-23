@@ -56,10 +56,10 @@ export const useFeedPresets = () => useQuery({ queryKey: keys.feedPresets, query
 export const useApplications = () =>
   useQuery({ queryKey: keys.applications, queryFn: () => api<ApplicationList>('/applications'),
     refetchInterval: (q) => (q.state.data?.applications.some((a) => isActive(a.status)) ? 3000 : false) })
-/** One application with its answers and log; asked again every 2 s while in progress. */
+/** One application with its answers and log; asked again every 2 s while in progress or being diagnosed. */
 export const useApplication = (id: number | null) =>
   useQuery({ queryKey: keys.application(id ?? 0), queryFn: () => api<Application>(`/applications/${id}`), enabled: id !== null,
-    refetchInterval: (q) => (q.state.data && isActive(q.state.data.status) ? 2000 : false) })
+    refetchInterval: (q) => (q.state.data && (isActive(q.state.data.status) || q.state.data.diagnosing) ? 2000 : false) })
 export const useFieldBank = () => useQuery({ queryKey: keys.fieldBank, queryFn: () => api<{ fields: BankField[] }>('/field-bank') })
 export const useApplySettings = () => useQuery({ queryKey: keys.applySettings, queryFn: () => api<ApplySettings>('/apply/settings') })
 export const useRecipes = () => useQuery({ queryKey: keys.recipes, queryFn: () => api<Recipes>('/recipes') })

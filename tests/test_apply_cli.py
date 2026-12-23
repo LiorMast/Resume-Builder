@@ -28,3 +28,14 @@ def test_apply_dry_run_prints_answers_and_saves_a_screenshot(client, tmp_path, m
     app = store.list_applications()[0]
     assert (app["status"], app["dry_run"]) == ("filled", True) and not (tmp_path / "scratch").exists()
     shutil.os.remove(shot)
+
+
+def test_a_failed_dry_run_says_why_and_where_the_report_is(client, tmp_path, monkeypatch):  # noqa: F811
+    def fails(app_id):
+        store.update_application(app_id, status="failed", error="No form was found.",
+                                 diagnosis={"cause": "The job is closed.", "note": "", "folder": "/reports/app1"})
+    monkeypatch.setattr(worker, "run_in_foreground", fails)
+    job_id = store.create_job(title="Backend Dev", company="Acme", posting="Python and Kubernetes.",
+                              apply_url="https://jobs.example.com/apply/1")
+    output = client.application.test_cli_runner().invoke(args=["apply-dry-run", str(job_id)]).output
+    assert "Diagnosis: The job is closed." in output and "Report: /reports/app1" in output

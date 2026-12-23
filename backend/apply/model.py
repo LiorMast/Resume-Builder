@@ -18,7 +18,10 @@ PROVENANCE = ("bank", "profile", "file", "guessed", "ai_mapped", "ai_option", "a
 WAITING = ("", "code", "captcha", "login")
 MODES = ("auto", "review")
 
-DEFAULT_SETTINGS = {"mode": "auto", "show_browser": True}
+# fix_tries: how often a failed application is tried again with a fix (0: it is only diagnosed); code_tries: how many of
+# those, the last ones, run the recipe rewritten rather than with steps added
+DEFAULT_SETTINGS = {"mode": "auto", "show_browser": True, "fix_tries": 3, "code_tries": 1}
+MAX_FIX_TRIES = 10
 
 
 def settings() -> dict:

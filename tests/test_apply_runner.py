@@ -4,6 +4,7 @@ import pytest
 from backend import store
 from backend.apply import bank, browser, files, runner, sites
 from backend.apply.ai import NOT_SET_UP
+from backend.apply.evidence import Evidence, OpenFailed
 from backend.apply.sites import Recipe
 from tests.fake_browser import FakeDriver, FakeSession
 from humanbrowser import StartFailed
@@ -276,7 +277,7 @@ def test_retry_does_not_reuse_an_answer_whose_option_is_gone(tmp_path):
 def test_password_box_after_submit_is_unsure_never_run_again(tmp_path):
     """A password box after Submit is often an offer to make an account: it may have been sent already."""
     app = new_app()
-    session = FakeSession(KNOWN, submit_result="", challenges=["", "login"])
+    session = FakeSession(KNOWN, submit_result="", challenges=["", "login"], signs_in="signed in")
     runner.run(app, ctx(tmp_path, session))
     got = store.get_application(app["id"])
     assert got["status"] == "unsure" and session.submitted
@@ -326,6 +327,37 @@ def test_a_captcha_the_app_cannot_clear_still_needs_you(tmp_path):
     runner.run(app, ctx(tmp_path, session))
     got = store.get_application(app["id"])
     assert (got["status"], got["waiting_for"], session.captcha_tries) == ("needs_you", "captcha", 1)
+
+
+@pytest.mark.parametrize("attended", [False, True])
+def test_a_sign_in_with_the_saved_password_lets_the_run_go_on(tmp_path, attended):
+    app = new_app(attended=attended)
+    session = FakeSession(KNOWN, challenges=["login", ""], signs_in="signed in")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"], session.sign_ins) == ("submitted", "", 1)
+    assert runner.SIGNED_IN in [e["message"] for e in store.list_events(app["id"])]
+
+
+@pytest.mark.parametrize("result, says", [("", "no password saved"), ("refused", "didn't work")])
+def test_a_sign_in_that_cannot_be_done_needs_you_and_says_why(tmp_path, result, says):
+    app = new_app()
+    session = FakeSession(KNOWN, challenges=["login"] * 5, signs_in=result)
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"], session.sign_ins) == ("needs_you", "login", 1) and says in got["needs"]
+
+
+def test_a_captcha_after_signing_in_is_cleared_and_the_password_never_tried_twice(tmp_path):
+    session = FakeSession(KNOWN, challenges=["login", "captcha", ""], signs_in="signed in", solves="Clicked the box.")
+    app = new_app()
+    runner.run(app, ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "submitted" and session.captcha_tries == 1
+    app = new_app()
+    session = FakeSession(KNOWN, challenges=["login", "captcha", "login"], signs_in="signed in", solves="Clicked the box.")
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert (got["status"], got["waiting_for"], session.sign_ins) == ("needs_you", "login", 1)
 
 
 def test_attended_code_is_entered_then_confirmed(tmp_path):
@@ -503,3 +535,150 @@ def test_crash_after_the_submit_click_is_unsure_never_failed(tmp_path):
     got = store.get_application(app["id"])
     assert got["status"] == "unsure" and got["needs"].startswith("No confirmation came after Submit")
     assert "the page broke during submit" in got["error"]
+
+
+# ---------------------------------------------------------------- failures handed over, and runs with a fix
+class Recover:
+    """Stands in for the self-repair: keeps the failures it is handed and gives each back unrepaired (or `leaves`)."""
+
+    def __init__(self, leaves="same"):
+        self.failures, self.leaves = [], leaves
+
+    def __call__(self, app, ctx, failure):
+        self.failures.append(failure)
+        return failure if self.leaves == "same" else self.leaves
+
+
+def failing(tmp_path, session, **app_fields):
+    app, recover = new_app(**app_fields), Recover()
+    context = ctx(tmp_path, session)
+    context.recover = recover
+    runner.run(app, context)
+    return store.get_application(app["id"]), recover.failures
+
+
+def test_a_failure_is_handed_over_with_its_evidence_before_the_page_closes(tmp_path):
+    got, failures = failing(tmp_path, FakeSession(KNOWN, fail_on="fill"))
+    [failure] = failures
+    assert (failure.status, failure.message, failure.repairable) == ("failed", "the page broke during fill", True)
+    assert failure.evidence.title == "Apply" and failure.shot and "RuntimeError" in failure.trace
+    assert [x["id"] for x in failure.questions] == ["first_name", "email", "resume"]
+    assert failure.answers[0]["value"] == "Dana"
+    assert got["status"] == "failed" and got["error"] == "the page broke during fill"  # nothing repaired it
+
+
+@pytest.mark.parametrize("session, status, repairable", [
+    (dict(not_sent="No submit button was found on the form."), "failed", True),
+    (dict(submit_result="error", errors=["Phone"]), "review", True),
+    (dict(submit_result=""), "unsure", False),
+    (dict(fail_on="submit"), "unsure", False),   # a crash after the click: it may have been sent
+])
+def test_only_a_failure_that_sent_nothing_is_repairable(tmp_path, session, status, repairable):
+    got, [failure] = failing(tmp_path, FakeSession(KNOWN, **session))
+    assert (failure.status, failure.repairable, got["status"]) == (status, repairable, status)
+
+
+def test_a_browser_that_will_not_start_is_handed_over_as_not_repairable(tmp_path):
+    got, [failure] = failing(tmp_path, StartFailed(NO_WINDOW))
+    assert (failure.repairable, failure.evidence, got["error"]) == (False, None, NO_WINDOW)
+
+
+def test_a_page_that_did_not_open_is_handed_over_with_what_the_driver_saw(tmp_path):
+    seen = Evidence(url=URL, title="Closed", form_shot=b"\x89PNG closed")
+    got, [failure] = failing(tmp_path, OpenFailed("Workday's application did not open.", seen))
+    assert failure.repairable and failure.evidence is seen and failure.shot == b"\x89PNG closed"
+    assert got["error"] == "Workday's application did not open."
+
+
+def test_what_needs_a_person_is_not_handed_over(tmp_path):
+    assert failing(tmp_path, FakeSession(KNOWN, challenges=["captcha"]))[1] == []
+    got, failures = failing(tmp_path, FakeSession(KNOWN, challenges=["captcha"] * 400), attended=True)
+    assert (got["error"], failures) == (runner.TIMED_OUT, [])
+    app, recover = new_app(), Recover()
+    store.update_job(app["job_id"], apply_url="")
+    store.update_application(app["id"], apply_url="")
+    context = ctx(tmp_path, FakeSession(KNOWN))
+    context.recover = recover
+    runner.run(store.get_application(app["id"]), context)
+    assert store.get_application(app["id"])["error"] == runner.NO_LINK and recover.failures == []
+
+
+def test_a_repaired_failure_leaves_what_the_repair_wrote(tmp_path):
+    app = new_app()
+    context = ctx(tmp_path, FakeSession(KNOWN, fail_on="fill"))
+    context.recover = lambda app, ctx, failure: store.update_application(app["id"], status="submitted")
+    runner.run(app, context)
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == ("submitted", "")
+
+
+STEPS = {"kind": "steps", "answers": []}
+
+
+def fixed_run(tmp_path, session, fix, **app_fields):
+    app = new_app(**app_fields)
+    store.update_application(app["id"], fix=fix)
+    context = ctx(tmp_path, session)
+    runner.run(store.get_application(app["id"]), context)
+    return store.get_application(app["id"]), context
+
+
+def test_a_kept_fix_is_used_and_does_not_count_as_trust_in_the_recipe(tmp_path):
+    got, context = fixed_run(tmp_path, FakeSession(KNOWN), STEPS)
+    assert got["status"] == "submitted" and context.driver.fixes == [STEPS]
+    assert sites.load()["trusted"]["greenhouse"] == 1
+
+
+def test_a_fix_that_changes_an_answer_stops_for_review_once_then_is_sent(tmp_path):
+    fix = {"kind": "steps", "answers": [{"qid": "first_name", "value": "Dana Rose"}]}
+    session = FakeSession(KNOWN)
+    got, _ = fixed_run(tmp_path, session, fix)
+    assert got["status"] == "review" and not session.submitted
+    changed = got["answers"][0]
+    assert (changed["value"], changed["known"]) == ("Dana Rose", False)
+    assert session.filled_with[0]["value"] == "Dana Rose" and "1 new answer to check" in got["needs"]
+    assert got["fix"] == STEPS  # shown to you: from here on your own answer counts
+    store.update_application(got["id"], status="submitting", answers=[dict(a, known=True) for a in got["answers"]])
+    again = FakeSession(KNOWN)
+    runner.run(store.get_application(got["id"]), ctx(tmp_path, again))
+    assert store.get_application(got["id"])["status"] == "submitted"
+    assert again.filled_with[0]["value"] == "Dana Rose"
+
+
+def test_a_fix_can_change_an_answer_you_approved_but_you_see_it_first(tmp_path):
+    approved = [{"qid": x["id"], "value": v, "field": x["id"], "source": "bank", "known": True, "save": ""}
+                for x, v in zip(KNOWN, ["Dana", "dana@example.com", "{{resume}}"])]
+    fix = {"kind": "steps", "answers": [{"qid": "email", "value": "other@example.com"}]}
+    session = FakeSession(KNOWN)
+    got, _ = fixed_run(tmp_path, session, fix, approved=approved, asked=KNOWN)
+    assert got["status"] == "review" and not session.submitted
+    assert [a["known"] for a in got["answers"]] == [True, False, True]
+
+
+def test_a_value_the_fix_put_in_on_its_own_stops_for_review_once(tmp_path):
+    held = [[], [{"qid": "first_name", "label": "First Name", "value": "Dana", "ticked": False},
+                 {"qid": "source", "label": "How did you hear", "value": "Friend", "ticked": False}]]
+    session = FakeSession(KNOWN, values=held)
+    got, _ = fixed_run(tmp_path, session, STEPS)
+    assert got["status"] == "review" and not session.submitted
+    assert "“Friend” in “How did you hear”" in got["needs"]
+    store.update_application(got["id"], status="submitting", answers=[dict(a, known=True) for a in got["answers"]])
+    runner.run(store.get_application(got["id"]), ctx(tmp_path, FakeSession(KNOWN, values=held)))
+    assert store.get_application(got["id"])["status"] == "submitted"  # you have seen it
+
+
+def test_a_fix_whose_page_already_thanks_you_is_unsure_and_never_run_again(tmp_path):
+    session = FakeSession(KNOWN, sent_early=True)
+    got, _ = fixed_run(tmp_path, session, STEPS)
+    assert got["status"] == "unsure" and not session.submitted
+
+
+def test_a_failed_run_forgets_its_fix(tmp_path):
+    got, _ = fixed_run(tmp_path, FakeSession(KNOWN, fail_on="fill"), STEPS)
+    assert (got["status"], got["fix"]) == ("failed", None)
+
+
+def test_a_fix_is_kept_when_a_captcha_stops_the_run(tmp_path):
+    fix = {"kind": "steps", "answers": [{"qid": "email", "value": "other@example.com"}]}
+    got, _ = fixed_run(tmp_path, FakeSession(KNOWN, challenges=["captcha"]), fix)
+    assert (got["status"], got["fix"]) == ("needs_you", fix)

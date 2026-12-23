@@ -1,6 +1,7 @@
 """LLM clients (Gemini, Groq, NVIDIA, Claude through Claude Code), append-only JSONL cache, structured calls, curation and classification."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -14,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 from tools.keywords import CATEGORIES
@@ -390,8 +392,11 @@ class ClaudeCodeClient:
         self.command, self.timeout, self.run = command, timeout, run
         self.model, self.effort, self.fallback_model = model, effort, fallback_model
 
-    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int) -> tuple[dict, dict]:
-        message = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": user}]}}
+    def complete_json(self, *, system: str, user: str, schema: dict, max_tokens: int,
+                      images: Iterable[bytes] = ()) -> tuple[dict, dict]:
+        """A structured reply to `user`, with pictures (PNG or JPEG) when given: only this client takes them."""
+        content = [{"type": "text", "text": user}, *map(_picture, images)]
+        message = {"type": "user", "message": {"role": "user", "content": content}}
         command = [self.command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                    "--json-schema", json.dumps(schema), "--system-prompt", system, "--tools", "",
                    "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
@@ -415,6 +420,12 @@ class ClaudeCodeClient:
         return reply, {**{k: int(usage.get(k, 0) or 0) for k in
                           ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")},
                        "model": self.model}
+
+
+def _picture(data: bytes) -> dict:
+    kind = "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"
+    return {"type": "image", "source": {"type": "base64", "media_type": kind,
+                                        "data": base64.b64encode(data).decode("ascii")}}
 
 
 def _json_or_none(line: str):

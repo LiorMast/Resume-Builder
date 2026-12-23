@@ -125,7 +125,9 @@ feed_postings = Table(
 
 # Applications sent (or being sent) by the auto-apply worker: one row per attempt. `questions` and `answers` are the
 # form as read and what was (or will be) filled in; `needs` says what the user must do, `waiting_for` what a run is
-# waiting for right now ('', 'code', 'captcha', 'login'). See backend/apply/model.py for the shapes and statuses.
+# waiting for right now ('', 'code', 'captcha', 'login'). `diagnosis` is what the self-repair found after a failure
+# (backend/apply/healing.py), `fix` the repair its runs use (backend/apply/fixes.py). See backend/apply/model.py for
+# the shapes and statuses.
 applications = Table(
     "applications", metadata,
     Column("id", Integer, primary_key=True),
@@ -137,6 +139,7 @@ applications = Table(
         "recipe", "apply_url", "needs", "waiting_for", "error")),
     *(Column(c, Boolean, nullable=False, server_default=text("false")) for c in ("dry_run", "attended")),
     *(Column(c, JSONB, nullable=False, server_default=text("'[]'::jsonb")) for c in ("questions", "answers")),
+    *(Column(c, JSONB(none_as_null=True)) for c in ("diagnosis", "fix")),
     _now("created_at"),
     _now("updated_at"),
     Column("submitted_at", DateTime(timezone=True)),
