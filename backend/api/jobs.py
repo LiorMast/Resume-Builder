@@ -11,7 +11,7 @@ from backend import resumes, store
 from backend.api import ApiError, body, bp, found, llm_call, text_field
 from backend.postings import PostingError, normalize_url
 from tools.generate import (BULLET_SECTIONS, ENTITY_KINDS, SUMMARY_SECTIONS, alternatives, bullet_text, by_source,
-                            find_entity, resume_slots, slot_id)
+                            find_entity, profile_entries, resume_entities, resume_slots, slot_id)
 from tools.keywords import tag_keywords
 from tools.library import add_part, new_part, replace_part
 from tools.llm import SHORTEN_INSTRUCTION, rewrite_part, write_summary
@@ -329,28 +329,70 @@ def revert_slot(job_id: int, slot: str):
 
 @bp.post("/jobs/<int:job_id>/slots/<slot>/remove")
 def remove_slot(job_id: int, slot: str):
+    """Take a bullet off the resume. One added by hand stays in `added`, so taking it out of `removed` undoes this."""
     job = get_job(job_id)
-    added = [a for a in job["added"] if slot_id(a["entity"], a["source"]) != slot]
-    removed = job["removed"] if len(added) < len(job["added"]) or slot in job["removed"] else [*job["removed"], slot]
-    store.update_job(job_id, added=added, removed=removed,
-                     edits={k: v for k, v in job["edits"].items() if k != slot})
+    removed = job["removed"] if slot in job["removed"] else [*job["removed"], slot]
+    store.update_job(job_id, removed=removed, edits={k: v for k, v in job["edits"].items() if k != slot})
     return _view(job_id)
+
+
+@bp.get("/jobs/<int:job_id>/profile-entries")
+def list_profile_entries(job_id: int):
+    """The profile's jobs, projects and services with their facts, and which of them this resume has."""
+    resume = job_resume(get_job(job_id))
+    d = store.data()
+    return jsonify(profile_entries(resume, d.profile, d.rows, d.keywords))
+
+
+def _with_entry(job: dict, entity: str) -> dict:
+    """The job with a profile entry on its resume: put back when it was removed, added when it was left out."""
+    job = {**job, "removed": [r for r in job["removed"] if r != entity]}
+    if entity not in resume_entities(job_resume(job)):
+        job["added"] = [*job["added"], {"entity": entity}]
+    return job
+
+
+@bp.post("/jobs/<int:job_id>/entries")
+def add_entry(job_id: int):
+    """Add a whole job, project or service from the profile."""
+    job = get_job(job_id)
+    entity = text_field(body(), "entity")
+    if find_entity(store.data().profile or {}, entity)[0] not in ENTITY_KINDS:
+        raise ApiError(404, "That entry is not in your profile.")
+    job = _with_entry(job, entity)
+    store.update_job(job_id, added=job["added"], removed=job["removed"])
+    return _view(job_id)
+
+
+def _fact_bullet(fact_id: str) -> dict:
+    """A profile fact as a bullet of its entry."""
+    for kind in ENTITY_KINDS:
+        for e in (store.data().profile or {}).get(kind, []):
+            for f in e.get("facts", []):
+                if f["id"] == fact_id:
+                    return {"entity": e["id"], "label": "", "text": f["text"], "source": f"fact:{f['id']}",
+                            "status": f["status"]}
+    raise ApiError(404, "That fact is not in your profile.")
 
 
 @bp.post("/jobs/<int:job_id>/bullets")
 def add_bullet(job_id: int):
-    """Add a library part to an entry of the resume."""
+    """Add a library part to an entry of the resume, or a profile fact to its own entry (brought in when missing)."""
     job = get_job(job_id)
     data = body()
-    row = found(store.data().by_id.get(text_field(data, "part_id")), "That part")
-    entity = text_field(data, "entity") or row["entity"]
-    resume = job_resume(job)
-    if entity not in {e.get("entity") for sec in resume["sections"] for e in sec["entries"]}:
-        raise ApiError(400, "That entry is not in this resume.")
-    bullet = {"entity": entity, "label": row["label"], "text": row["text"], "source": f"part:{row['part_id']}",
-              "status": row["status"]}
-    slot = slot_id(entity, bullet["source"])
-    store.update_job(job_id, added=[*job["added"], bullet], removed=[r for r in job["removed"] if r != slot])
+    if "fact_id" in data:
+        bullet = _fact_bullet(text_field(data, "fact_id"))
+        job = _with_entry(job, bullet["entity"])
+    else:
+        row = found(store.data().by_id.get(text_field(data, "part_id")), "That part")
+        entity = text_field(data, "entity") or row["entity"]
+        if entity not in resume_entities(job_resume(job)):
+            raise ApiError(400, "That entry is not in this resume.")
+        bullet = {"entity": entity, "label": row["label"], "text": row["text"], "source": f"part:{row['part_id']}",
+                  "status": row["status"]}
+    slot = slot_id(bullet["entity"], bullet["source"])
+    others = [a for a in job["added"] if (a["entity"], a.get("source")) != (bullet["entity"], bullet["source"])]
+    store.update_job(job_id, added=[*others, bullet], removed=[r for r in job["removed"] if r != slot])
     return _view(job_id)
 
 

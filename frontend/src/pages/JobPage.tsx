@@ -21,6 +21,7 @@ import { EditPanel } from '@/features/workspace/EditPanel'
 import { LibraryPanel, type LibraryFilter } from '@/features/workspace/LibraryPanel'
 import { OptionsPopover } from '@/features/workspace/OptionsPopover'
 import { PostingSheet } from '@/features/workspace/PostingSheet'
+import { ProfilePopover } from '@/features/workspace/ProfilePopover'
 import { RemovableRow } from '@/features/workspace/RemovableRow'
 import { ShortenPanel } from '@/features/workspace/ShortenPanel'
 import { SimilarPanel } from '@/features/workspace/SimilarPanel'
@@ -99,6 +100,7 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
             <PostingSheet view={view} />
             <ThemePicker resume={shown} themes={themes} value={theme.id} onPick={(id) => patch({ options: { ...view.options, theme: id } })} />
             <OptionsPopover view={view} />
+            <ProfilePopover view={view} trigger={<Button variant="outline" size="sm" className="bg-card"><Plus />Add from profile</Button>} />
             <VersionsMenu view={view} />
             <Button variant="outline" size="sm" className="bg-card" onClick={() =>
               api(`/jobs/${job.id}/versions`, { json: { short: fit.used } }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
@@ -177,10 +179,11 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
             <RemovableRow label={`Remove ${label} from the resume`} onRemove={() => hide(`skills:${label}`, `Removed ${label}`)}>{content}</RemovableRow>
           )}
           renderEntryEnd={(entity) => (
-            <button type="button" onClick={() => library({ entity })}
-              className="mt-0.5 ml-5 flex items-center gap-1 font-sans text-xs text-[#2563eb] opacity-70 hover:opacity-100">
-              <Plus className="size-3" />Add a bullet
-            </button>
+            <ProfilePopover view={view} entity={entity} onLibrary={() => library({ entity })} trigger={
+              <button type="button" className="mt-0.5 ml-5 flex items-center gap-1 font-sans text-xs text-[#2563eb] opacity-70 hover:opacity-100">
+                <Plus className="size-3" />Add a bullet
+              </button>
+            } />
           )}
         />
 

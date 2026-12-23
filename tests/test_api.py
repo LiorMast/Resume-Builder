@@ -186,6 +186,82 @@ def test_remove_and_add_bullets(client):
     assert {p["part_id"] for p in whole_entry} == {"EXB-dell-1", "EXB-dell-2"}  # no keyword match needed
 
 
+def _add_projects(client):
+    """Four projects, so the generator leaves one (birch) out. Returns the profile's work fact to add."""
+    saved = client.get("/api/profile").json
+    profile = saved["data"]
+    profile["projects"] = [{"id": pid, "name": pid.title(), "type": "", "facts": [
+        {"id": f"{pid}.fact1", "text": text, "status": "verified"},
+        {"id": f"{pid}.fact2", "text": f"Presented {pid} to a jury.", "status": "unconfirmed"}]}
+        for pid, text in (("orchid", "Wrote a Python crawler."), ("maple", "Tuned SQL queries."),
+                          ("cedar", "Packed services with Docker."), ("birch", "Surveyed forty hikers."))]
+    r = client.put("/api/profile", json={"data": profile, "base_version_id": saved["version_id"]})
+    assert r.status_code == 200, r.json
+
+
+def _projects(view):
+    return [e["entity"] for s in view["resume"]["sections"] if s["heading"] == "PROJECTS" for e in s["entries"]]
+
+
+def test_add_a_profile_fact(client):
+    _add_projects(client)
+    jid = _job(client)["job"]["id"]
+    entries = {e["entity"]: e for e in client.get(f"/api/jobs/{jid}/profile-entries").json}
+    assert not entries["dell"]["facts"][-1]["in_resume"] and not entries["birch"]["in_resume"]
+    r = client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "dell.sap"})
+    [sap] = [b for b in _bullets(r.json) if b["slot"] == "dell|fact:dell.sap"]
+    assert (sap["text"], sap["status"], sap["added"]) == ("Worked with SAP.", "unconfirmed", True)
+    again = client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "dell.sap"})
+    assert again.json["job"]["added"] == r.json["job"]["added"]
+    assert client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "nope"}).status_code == 404
+
+
+def test_undo_brings_back_a_removed_hand_added_bullet(client):
+    jid = _job(client)["job"]["id"]
+    slot = "dell|fact:dell.sap"
+    before = client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "dell.sap"}).json["job"]["removed"]
+    r = client.post(f"/api/jobs/{jid}/slots/{slot}/remove", json={})
+    assert slot not in {b["slot"] for b in _bullets(r.json)}
+    r = client.patch(f"/api/jobs/{jid}", json={"removed": before})  # what the toast's Undo sends
+    assert slot in {b["slot"] for b in _bullets(r.json)}
+
+
+def test_add_a_left_out_project(client):
+    _add_projects(client)
+    view = _job(client)
+    jid = view["job"]["id"]
+    assert _projects(view) == ["orchid", "maple", "cedar"]
+    r = client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch"})
+    assert _projects(r.json) == ["orchid", "maple", "cedar", "birch"]
+    assert "Surveyed forty hikers." in {b["text"] for b in _bullets(r.json)}
+
+    client.patch(f"/api/jobs/{jid}", json={"removed": ["birch", "maple"]})
+    client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch"})
+    r = client.post(f"/api/jobs/{jid}/entries", json={"entity": "maple"})  # adding a removed entry puts it back
+    assert _projects(r.json) == ["orchid", "maple", "cedar", "birch"]
+    assert r.json["job"]["removed"] == [] and r.json["job"]["added"] == [{"entity": "birch"}]
+    assert client.post(f"/api/jobs/{jid}/entries", json={"entity": "nope"}).status_code == 404
+
+
+def test_adding_a_fact_brings_its_left_out_project(client):
+    _add_projects(client)
+    jid = _job(client)["job"]["id"]
+    r = client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "birch.fact2"})
+    assert _projects(r.json)[-1] == "birch"
+    assert {"birch|fact:birch.fact1", "birch|fact:birch.fact2"} <= {b["slot"] for b in _bullets(r.json)}
+
+
+def test_add_from_the_profile_to_a_resume_started_from_a_saved_version(client):
+    _add_projects(client)
+    jid = _job(client)["job"]["id"]
+    saved = client.post(f"/api/jobs/{jid}/versions").json
+    client.post(f"/api/jobs/{jid}/base", json={"version_id": saved["id"]})
+    client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch"})
+    r = client.post(f"/api/jobs/{jid}/bullets", json={"fact_id": "dell.sap"})
+    assert _projects(r.json)[-1] == "birch"
+    assert "dell|fact:dell.sap" in {b["slot"] for b in _bullets(r.json)}
+
+
 def test_versions_sent_downloads_similar_and_base(client):
     a = _job(client)["job"]["id"]
     saved = client.post(f"/api/jobs/{a}/versions").json

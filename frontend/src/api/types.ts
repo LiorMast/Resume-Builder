@@ -197,6 +197,26 @@ export interface RankedPart extends Part {
   action: 'add' | 'summary' | 'copy'
 }
 
+/** A profile fact, and whether the job's resume has it: as a bullet, or said by a library sentence (`covered`). */
+export interface ProfileFact {
+  id: string
+  text: string
+  status: Status
+  matched: string[]
+  in_resume: boolean
+  covered: boolean
+}
+
+/** A job, project or service of the profile, to add to a resume by hand. */
+export interface ProfileEntry {
+  entity: string
+  kind: 'work' | 'projects' | 'military'
+  title: string
+  dates: string
+  in_resume: boolean
+  facts: ProfileFact[]
+}
+
 export interface VersionSummary {
   id: number
   job_id: number

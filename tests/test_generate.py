@@ -251,3 +251,73 @@ def test_only_relevant_skill_categories_up_to_the_limit_and_languages_always():
                                                    "Languages"]
     assert skills("Python, Go, SQL and Linux", max_skill_categories=1) == ["Programming Languages", "Languages"]
     assert skills("Nothing we know.") == ["Languages"]                         # spoken languages are always listed
+
+
+from tools.generate import add_entries, profile_entries  # noqa: E402
+
+
+def _entry(eid, name, *texts, **kw):
+    return {"id": eid, "name": name, "facts": [{"id": f"{eid}.fact{i}", "text": t, "status": "verified"}
+                                               for i, t in enumerate(texts, 1)], **kw}
+
+
+def _with_projects():
+    p = _profile()
+    p["projects"] = [_entry("orchid", "Orchid", "Tuned Linux kernels.", type="Course project"),
+                     _entry("maple", "Maple", "Drew wireframes in a notebook.", "Interviewed twelve growers.")]
+    return p
+
+
+def _headings(resume):
+    return [s["heading"] for s in resume["sections"]]
+
+
+def _entities(resume, heading):
+    return [e.get("entity") for s in resume["sections"] if s["heading"] == heading for e in s["entries"]]
+
+
+def test_add_entries_puts_a_left_out_project_last_with_its_bullets():
+    p = _with_projects()
+    r = generate_resume("Linux admin", p, ROWS, KWS)
+    assert _entities(r, "PROJECTS") == ["orchid"]
+    add_entries(r, p, ROWS, KWS, ["maple", "orchid", "gone"])  # one already there, one not in the profile
+    assert _entities(r, "PROJECTS") == ["orchid", "maple"]
+    maple = next(s for s in r["sections"] if s["heading"] == "PROJECTS")["entries"][1]
+    assert maple["title"] == "Maple"
+    assert [b["slot"] for b in maple["bullets"]] == ["maple|fact:maple.fact1", "maple|fact:maple.fact2"]
+
+
+def test_add_entries_does_not_repeat_a_sentence_of_the_resume():
+    p = _with_projects()
+    p["projects"][1]["facts"][0]["text"] = "Tuned Linux kernels."
+    r = generate_resume("Linux admin", p, ROWS, KWS, max_projects=1)
+    add_entries(r, p, ROWS, KWS, ["maple"])
+    assert to_markdown(r).count("Tuned Linux kernels.") == 1
+
+
+def test_add_entries_keeps_jobs_in_profile_order_and_sections_in_theirs():
+    p = _with_projects()
+    p["work"].append({**_entry("acme", "Acme", "Sold garden tools."), "position": "Clerk"})
+    r = generate_resume("Linux admin", p, ROWS, KWS)
+    r["sections"] = [s for s in r["sections"] if s["heading"] != "PROJECTS"]
+    r["sections"][0]["entries"] = r["sections"][0]["entries"][1:]  # a saved resume without the first job
+    add_entries(r, p, ROWS, KWS, ["dell", "orchid"])
+    assert _entities(r, "PROFESSIONAL EXPERIENCE") == ["dell", "acme"]
+    assert _headings(r) == ["PROFESSIONAL EXPERIENCE", "PROJECTS", "SKILLS"]
+
+
+def test_profile_entries_say_what_the_resume_already_has():
+    p = _with_projects()
+    r = generate_resume("Linux admin", p, ROWS, KWS)
+    slot = "dell|fact:dell.docs"
+    apply_changes(r, KWS, edits={slot: {"text": "Wrote the runbook.", "source": "edited", "status": "edited"}})
+    entries = {e["entity"]: e for e in profile_entries(r, p, ROWS, KWS)}
+    assert list(entries) == ["dell", "orchid", "maple"]
+    assert entries["dell"]["title"] == "Technical Support Specialist — Dell Technologies"
+    assert (entries["dell"]["kind"], entries["dell"]["dates"]) == ("work", "2019–2020")
+    assert [entries[e]["in_resume"] for e in entries] == [True, True, False]
+    dell = {f["id"]: f for f in entries["dell"]["facts"]}
+    assert dell["dell.docs"]["in_resume"]  # its bullet was edited, but it is still that fact's place
+    assert dell["dell.linux"]["covered"] and not dell["dell.linux"]["in_resume"]  # EXB-1 says it
+    assert dell["dell.linux"]["matched"] == ["Linux"] and entries["dell"]["facts"][0]["id"] == "dell.linux"
+    assert dell["dell.sap"]["status"] == "unconfirmed" and not dell["dell.sap"]["covered"]

@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 
 from backend import store, themes
-from tools.generate import SKILLS_KEY, apply_changes, bullet_text, find_entity, generate_resume, rescore, resume_slots
+from tools.generate import (SKILLS_KEY, add_entries, apply_changes, bullet_text, find_entity, generate_resume, rescore,
+                            resume_slots)
 from tools.keywords import tag_keywords
 from tools.repository import retarget
 
@@ -68,7 +69,11 @@ def job_resume(job: dict, short=()) -> dict:
     else:
         resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options)
     resume["theme"] = options["theme"]
-    resume = apply_changes(resume, d.keywords, edits=job["edits"], added=job["added"], removed=job["removed"])
+    # `added` holds bullets, and whole entries as just {entity}.
+    add_entries(resume, d.profile, d.rows, d.keywords, [a["entity"] for a in job["added"] if "source" not in a],
+                statuses=allowed_statuses(options), max_bullets=options["max_bullets"])
+    resume = apply_changes(resume, d.keywords, edits=job["edits"], added=[a for a in job["added"] if "source" in a],
+                           removed=job["removed"])
     if not short:
         return resume
     return use_shorts(resume, [s for s in shorts_for(job, resume) if s["slot"] in set(short)], d.keywords)

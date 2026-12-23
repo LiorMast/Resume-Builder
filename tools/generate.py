@@ -16,6 +16,9 @@ SKILL_LABELS = {"Languages": "Programming Languages"}  # "Languages" is reserved
 
 H_SUMMARY, H_EXPERIENCE, H_PROJECTS = "PROFESSIONAL SUMMARY", "PROFESSIONAL EXPERIENCE", "PROJECTS"
 H_EDUCATION, H_MILITARY, H_SKILLS = "EDUCATION & CERTIFICATIONS", "MILITARY SERVICE", "SKILLS"
+SECTION_ORDER = (H_EXPERIENCE, H_PROJECTS, H_EDUCATION, H_MILITARY, H_SKILLS)
+# Profile sections whose entries hold bullets: the resume heading, a cap on bullets of its own, and the fewest shown.
+ENTRY_RULES = {"work": (H_EXPERIENCE, None, 3), "projects": (H_PROJECTS, None, 2), "military": (H_MILITARY, 3, 2)}
 
 
 def _dates(start, end) -> str:
@@ -74,6 +77,20 @@ def _pick(cands, wanted, limit, minimum, seen: list[set[str]] | None = None) -> 
         facts |= c["facts"]
         seen.append(words)
     return picked
+
+
+def _entry_head(kind: str, e: dict) -> dict:
+    """The title and dates of a job, project or service as the resume prints them."""
+    title = e["name"] if kind == "projects" else f"{e['position']} — {e['name' if kind == 'work' else 'unit']}"
+    return {"title": title, "dates": _dates(e.get("startDate"), e.get("endDate"))}
+
+
+def _entry(kind: str, e: dict, cands: list[dict], wanted, max_bullets: int, seen: list[set[str]]) -> dict:
+    """A job, project or service on the resume, with the best of its candidate bullets."""
+    _, cap, minimum = ENTRY_RULES[kind]
+    sub = ", ".join(x for x in (e.get("type", ""), " / ".join(e.get("roles", []))) if x) if kind == "projects" else ""
+    return {**_entry_head(kind, e), "lines": [sub] if sub else [], "entity": e["id"],
+            "bullets": _slotted(e["id"], _pick(cands, wanted, cap or max_bullets, minimum, seen))}
 
 
 def _best_part(rows, sections, wanted, statuses):
@@ -148,7 +165,7 @@ def _skills(profile, wanted, per_category, max_categories, extra: dict[str, str]
 
 
 def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, statuses=frozenset({"verified"}),
-                    max_bullets: int = 5, min_bullets: int = 3, max_projects: int = 3,
+                    max_bullets: int = 5, max_projects: int = 3,
                     skills_per_category: int = 8, max_skill_categories: int = 5, job_title: str = "") -> dict:
     """`job_title` (the posting's title) counts toward the wanted keywords and picks the resume's headline. Spoken
     languages are always listed, on a line of their own that `max_skill_categories` does not count."""
@@ -166,33 +183,25 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
         summary = {"text": basics.get("summary", ""), "source": "profile:basics.summary", "status": "verified"}
     summary.update(label="", slot=SUMMARY_SLOT, entity="")
 
+    def candidates(e: dict) -> list[dict]:
+        return _candidates(e["id"], e.get("facts"), rows, keywords, statuses)
+
     sections = []
-    jobs = []
-    for w in profile.get("work", []):
-        bullets = _pick(_candidates(w["id"], w.get("facts"), rows, keywords, statuses), wanted, max_bullets,
-                        min_bullets, seen)
-        jobs.append({"title": f"{w['position']} — {w['name']}", "dates": _dates(w.get("startDate"), w.get("endDate")),
-                     "lines": [], "bullets": _slotted(w["id"], bullets), "entity": w["id"]})
+    jobs = [_entry("work", w, candidates(w), wanted, max_bullets, seen) for w in profile.get("work", [])]
     if jobs:
         sections.append({"heading": H_EXPERIENCE, "entries": jobs})
 
     projects = []
     for i, p in enumerate(profile.get("projects", [])):
-        cands = _candidates(p["id"], p.get("facts"), rows, keywords, statuses)
+        cands = candidates(p)
         relevance = len(wanted & set().union(*(c["keywords"] for c in cands),
                                              tag_keywords(f"{p['name']} {p.get('description', '')}", keywords)))
         projects.append((relevance, i, p, cands))
     if projects:
         relevant = [x for x in projects if x[0] > 0]
         chosen = sorted(relevant, key=lambda x: (-x[0], x[1])) if relevant else projects
-        entries = []
-        for _, _, p, cands in chosen[:max_projects]:
-            sub = ", ".join(x for x in (p.get("type", ""), " / ".join(p.get("roles", []))) if x)
-            entries.append({"title": p["name"], "dates": _dates(p.get("startDate"), p.get("endDate")),
-                            "lines": [sub] if sub else [],
-                            "bullets": _slotted(p["id"], _pick(cands, wanted, max_bullets, 2, seen)),
-                            "entity": p["id"]})
-        sections.append({"heading": H_PROJECTS, "entries": entries})
+        sections.append({"heading": H_PROJECTS, "entries": [_entry("projects", p, cands, wanted, max_bullets, seen)
+                                                            for _, _, p, cands in chosen[:max_projects]]})
 
     edu = []
     for e in profile.get("education", []):
@@ -213,11 +222,7 @@ def generate_resume(posting: str, profile: dict, rows: list[dict], keywords, *, 
     if edu:
         sections.append({"heading": H_EDUCATION, "entries": edu})
 
-    mil = []
-    for m in profile.get("military", []):
-        bullets = _pick(_candidates(m["id"], m.get("facts"), rows, keywords, statuses), wanted, 3, 2, seen)
-        mil.append({"title": f"{m['position']} — {m['unit']}", "dates": _dates(m.get("startDate"), m.get("endDate")),
-                    "lines": [], "bullets": _slotted(m["id"], bullets), "entity": m["id"]})
+    mil = [_entry("military", m, candidates(m), wanted, max_bullets, seen) for m in profile.get("military", [])]
     if mil:
         sections.append({"heading": H_MILITARY, "entries": mil})
 
@@ -346,6 +351,59 @@ def apply_changes(resume: dict, keywords, *, edits: dict | None = None, added=()
             sec["entries"] = [e for e in sec["entries"] if e["lines"]]
     resume["sections"] = [sec for sec in resume["sections"] if sec["entries"]]
     return apply_edits(resume, edits or {}, keywords)
+
+
+def add_entries(resume: dict, profile: dict, rows: list[dict], keywords, ids, *, statuses=frozenset({"verified"}),
+                max_bullets: int = 5) -> dict:
+    """Put whole profile entries (jobs, projects, services) on the resume in place, each with the bullets the
+    generator would pick. A project goes last in its section; a job or service keeps the profile's order. Ids already
+    on the resume or gone from the profile are skipped."""
+    wanted = set(resume["wanted"])
+    seen = [_words(s["item"]["text"]) for s in resume_slots(resume) if s["kind"] == "bullet"]
+    for eid in ids:
+        kind, e = find_entity(profile, eid)
+        if kind not in ENTRY_RULES or eid in resume_entities(resume):
+            continue
+        heading = ENTRY_RULES[kind][0]
+        section = next((s for s in resume["sections"] if s["heading"] == heading), None)
+        if section is None:
+            section = {"heading": heading, "entries": []}
+            after = SECTION_ORDER[SECTION_ORDER.index(heading):]
+            at = next((i for i, s in enumerate(resume["sections"]) if s["heading"] in after), len(resume["sections"]))
+            resume["sections"].insert(at, section)
+        entries = section["entries"]
+        order = [x["id"] for x in profile[kind]]
+        later = set() if kind == "projects" else set(order[order.index(eid):])
+        at = next((i for i, x in enumerate(entries) if x.get("entity") in later), len(entries))
+        cands = _candidates(eid, e.get("facts"), rows, keywords, set(statuses))
+        entries.insert(at, _entry(kind, e, cands, wanted, max_bullets, seen))
+    return resume
+
+
+def resume_entities(resume: dict) -> set[str]:
+    """The ids of the jobs, projects and services on the resume."""
+    return {e["entity"] for sec in resume["sections"] for e in sec["entries"] if e.get("entity")}
+
+
+def profile_entries(resume: dict, profile: dict, rows: list[dict], keywords) -> list[dict]:
+    """The profile's jobs, projects and services with their facts, to pick from by hand. Each says what the resume
+    has: the entry, the fact itself (`in_resume`), or a library sentence that says it (`covered`). The facts with the
+    most posting keywords come first."""
+    wanted, here = set(resume["wanted"]), resume_entities(resume)
+    slots = resume_slots(resume)
+    places = {s["slot"] for s in slots}
+    sources = {s["item"]["source"] for s in slots}
+    said = {f for r in rows if f"part:{r['part_id']}" in sources for f in r["profile_facts"]}
+
+    def fact(entity: str, f: dict) -> dict:
+        source = f"fact:{f['id']}"
+        return {"id": f["id"], "text": f["text"], "status": f["status"],
+                "matched": sorted(wanted & set(tag_keywords(f["text"], keywords))),
+                "in_resume": source in sources or slot_id(entity, source) in places, "covered": f["id"] in said}
+
+    return [{"entity": e["id"], "kind": kind, **_entry_head(kind, e), "in_resume": e["id"] in here,
+             "facts": sorted((fact(e["id"], f) for f in e.get("facts", [])), key=lambda f: -len(f["matched"]))}
+            for kind in ENTRY_RULES for e in profile.get(kind, [])]
 
 
 def _similarity(a: set[str], b: set[str]) -> float:
