@@ -2,5 +2,6 @@
 
 model (shared names) · bank (the field bank) · answers / ai (answers to the form's questions) · locate / files (where
 the form is, what to upload) · browser / sites / driver (Playwright and the per-site recipes) · runner (one
-application's states) · worker (the background thread) · recorder (recorded macros).
+application's states) · worker (the background thread) · timing (the log of where the time goes) · recorder (recorded
+macros).
 """

@@ -18,6 +18,12 @@ def no_apply_worker(monkeypatch):
     monkeypatch.setenv("APPLY_WORKER", "0")
 
 
+@pytest.fixture(autouse=True)
+def no_real_apply_log(monkeypatch, tmp_path_factory):
+    """The apply log of a test never lands in your own."""
+    monkeypatch.setenv("APPLY_LOG_DIR", str(tmp_path_factory.getbasetemp() / "logs"))
+
+
 TEST_DATABASE_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_test"
 
 

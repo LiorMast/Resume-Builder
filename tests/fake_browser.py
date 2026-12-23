@@ -84,6 +84,7 @@ class FakeDriver:
     def __init__(self, sessions):
         self.sessions = list(sessions)
         self.opened = []
+        self.no_window = False  # the desktop is known to show no window
 
     def open(self, recipe_key, url, *, headed):
         self.opened.append((recipe_key, url, headed))

@@ -198,7 +198,9 @@ Further rules:
 
   Approving a new answer adds its wording as an alias or a past question, so it is known the next time.
 - **LLM plumbing:** AI calls go through `tools.llm.call_json`, with the provider chosen in Settings (the `llm_provider`
-  document). They are not cached, because each question belongs to one job.
+  document; Claude when nothing is chosen). They are not cached, because each question belongs to one job. Nothing is
+  filled in while the AI is asked, so it gets 45 s per try and at most one retry (Claude: none); after that its
+  questions are left for you.
 
 ### Recipes (macros)
 
@@ -278,7 +280,12 @@ document.
     makes the application `needs_you`, and I'm here runs it with the window shown.
   - The app runs in your desktop session. If no display is found (for example, started over SSH), the browser runs
     hidden and Record and Sign in say they need the desktop.
+  - A window that won't open (a locked desktop) takes 15 s to find out. It is then remembered until the browser closes:
+    later runs go straight to hidden, except the ones you watch (I'm here).
 - **One at a time:** one application at a time, with short pauses between them.
+- **Where the time goes:** `timing.py` logs each step's seconds, and what a whole run spent them on, to
+  `~/.local/share/resume-builder/logs/apply.log` (`APPLY_LOG_DIR` overrides the folder). "other" in a run's last line is
+  time no step accounts for. The log never holds questions, answers or an error's text from the page.
 
 ### Data (an Alembic migration)
 

@@ -64,6 +64,7 @@ class Browser:
         self._playwright = None  # kept across launches
         self._session = None     # humanbrowser's Chrome with Playwright attached, holding the profile
         self._headed = None
+        self.no_window = False   # the desktop shows no window (it is locked): finding out took 15 s, so it is kept
 
     def page(self, *, headed: bool) -> Page:
         if self._session is not None and (self._headed != headed or not self._session.alive()):
@@ -77,6 +78,10 @@ class Browser:
                                               playwright=self._playwright)
             except humanbrowser.ProfileBusy as e:
                 raise BrowserBusy(BUSY) from e
+            except humanbrowser.StartFailed:
+                self.no_window = self.no_window or headed
+                raise
+            self.no_window = self.no_window and not headed
             try:
                 session.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "deny"})
             except PlaywrightError:
@@ -91,6 +96,7 @@ class Browser:
         if self._playwright is not None:
             self._playwright.stop()
         self._playwright = self._session = self._headed = None
+        self.no_window = False
 
 
 # Shared by the scripts below: visibility, text, and a control's label as a person reads it.

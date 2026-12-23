@@ -282,6 +282,18 @@ def test_profile_draft_from_text(client, monkeypatch):
     assert client.post("/api/profile/draft", json={"text": "x" * 20001}).status_code == 400
 
 
+def test_claude_answers_until_another_provider_is_chosen(client, monkeypatch):
+    import backend.api as api
+    asked = []
+    monkeypatch.setattr(api, "make_client", lambda provider: asked.append(provider) or FakeClient([
+        {"facts": [], "entries": [], "skills": []}]))
+    assert client.get("/api/settings").json["llm_provider"] == "claude"
+    client.post("/api/profile/draft", json={"text": "Wrote a guide."})
+    client.put("/api/settings", json={"llm_provider": "groq"})
+    client.post("/api/profile/draft", json={"text": "Wrote another guide."})
+    assert asked == ["claude", "groq"]
+
+
 def test_settings_documents_meta_and_rebuild(client, monkeypatch):
     s = client.put("/api/settings", json={"generate_defaults": {"max_bullets": 0, "per_cat": 4},
                                           "llm_provider": "groq"}).json

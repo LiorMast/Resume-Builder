@@ -58,7 +58,7 @@ def meta():
 @bp.get("/settings")
 def get_settings():
     return jsonify({"generate_defaults": resumes.clean_options(store.get_doc("generate_defaults")),
-                    "llm_provider": store.get_doc("llm_provider", "gemini")})
+                    "llm_provider": store.get_doc("llm_provider", llm.DEFAULT_PROVIDER)})
 
 
 @bp.put("/settings")

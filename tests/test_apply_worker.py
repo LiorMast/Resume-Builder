@@ -80,4 +80,7 @@ def test_the_ai_client_for_applying_gives_up_quickly(monkeypatch):
     made = {}
     monkeypatch.setattr("tools.llm.make_client", lambda provider, **kw: made.update(provider=provider, **kw) or "c")
     assert worker._client() == "c"
-    assert made["timeout"] == worker.AI_TIMEOUT and made["max_retries"] == 1
+    assert made["timeout"] == worker.AI_TIMEOUT == 45 and made["max_retries"] == 1
+    assert made["provider"] == "claude"  # nothing chosen in Settings
+    store.put_doc("llm_provider", "groq")
+    assert worker._client() == "c" and made["provider"] == "groq"

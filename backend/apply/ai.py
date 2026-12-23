@@ -13,7 +13,8 @@ import json
 
 from backend.apply.answers import CHOICES, match_option
 from backend.apply.bank import value_of
-from tools.llm import call_json, strip_contacts, verified_facts_sheet
+from backend.apply.timing import step
+from tools.llm import call_json, client_model, strip_contacts, verified_facts_sheet
 
 NOT_SET_UP = "The AI provider is not set up, so new questions were left for you."
 
@@ -41,8 +42,9 @@ have done. For a question with options, return one option exactly as written.
 When the facts do not support an answer about the candidate, return an empty string."""
 
 
-def _call(client, system: str, user: str, key: str, value: str) -> dict[str, str]:
-    reply, _usage = call_json(client, system=system, user=user, schema=_schema(key, value), max_tokens=4000)
+def _call(client, what: str, count: int, system: str, user: str, key: str, value: str) -> dict[str, str]:
+    with step(what, f"{count} question{'' if count == 1 else 's'}, {client_model(client)}"):
+        reply, _usage = call_json(client, system=system, user=user, schema=_schema(key, value), max_tokens=4000)
     return {item["qid"]: item[value] for item in reply.get(key) or [] if isinstance(item, dict) and "qid" in item}
 
 
@@ -96,8 +98,8 @@ def complete(client, questions: list[dict], answers: list[dict], fields: list[di
             bank_lines = _lines([{"key": f["key"], "label": f["label"], "kind": f["kind"]} for f in fields])
             question_lines = _lines([{"qid": a["qid"], "label": qs[a["qid"]]["label"], "kind": qs[a["qid"]]["kind"],
                                       "options": qs[a["qid"]].get("options") or []} for a in todo])
-            matches = _call(client, _MAP_SYSTEM, f"BANK FIELDS:\n{bank_lines}\n\nQUESTIONS:\n{question_lines}",
-                            "matches", "field")
+            matches = _call(client, "AI match", len(todo), _MAP_SYSTEM,
+                            f"BANK FIELDS:\n{bank_lines}\n\nQUESTIONS:\n{question_lines}", "matches", "field")
             for a in todo:
                 if matches.get(a["qid"]) in by_key:
                     _take_field(a, qs[a["qid"]], by_key[matches[a["qid"]]], profile)
@@ -105,7 +107,7 @@ def complete(client, questions: list[dict], answers: list[dict], fields: list[di
         if todo := to_pick():
             items = [{"qid": a["qid"], "label": qs[a["qid"]]["label"], "answer": value_of(by_key[a["field"]], profile),
                       "options": qs[a["qid"]]["options"]} for a in todo]
-            picks = _call(client, _PICK_SYSTEM, f"QUESTIONS:\n{_lines(items)}", "picks", "option")
+            picks = _call(client, "AI pick", len(todo), _PICK_SYSTEM, f"QUESTIONS:\n{_lines(items)}", "picks", "option")
             for a in todo:
                 if picks.get(a["qid"]) in qs[a["qid"]]["options"]:
                     a.update(value=picks[a["qid"]], source="ai_option")
@@ -118,7 +120,7 @@ def complete(client, questions: list[dict], answers: list[dict], fields: list[di
                      f"VERIFIED FACTS:\n{strip_contacts(profile, verified_facts_sheet(profile))}"]
             if any(d["kind"] == "long_text" for d in drafts):
                 parts.append(f"JOB POSTING:\n{strip_contacts(profile, job.get('posting', ''))}")
-            written = _call(client, _DRAFT_SYSTEM, "\n\n".join(parts), "answers", "value")
+            written = _call(client, "AI draft", len(todo), _DRAFT_SYSTEM, "\n\n".join(parts), "answers", "value")
             for a in todo:
                 q, value = qs[a["qid"]], (written.get(a["qid"]) or "").strip()
                 if value and (not _choice(q) or value in q["options"]):

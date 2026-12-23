@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from backend import store
-from backend.apply import ai, bank, browser, sites
+from backend.apply import ai, bank, browser, sites, timing
 from backend.apply.answers import CHOICES, normalize, resolve, unknown
 from backend.apply.files import resume_file
 from backend.apply.locate import resolve_apply_url
@@ -56,6 +56,7 @@ class Session(Protocol):
 
 
 class Driver(Protocol):
+    no_window: bool                     # a window is known not to open now (the desktop is locked)
     def open(self, recipe_key: str, url: str, *, headed: bool) -> Session: ...
 
 
@@ -90,9 +91,11 @@ def _plural(n: int, one: str, many: str) -> str:
 
 def _still_fits(answer: dict, before: dict | None, now: dict) -> bool:
     """An approved answer still applies to the question as the form asks it now: the same kind of control and, for a
-    choice, options that still include the approved one."""
+    choice, options that still include the approved one. One left blank fits while the question is optional."""
     if before is not None and before.get("kind") != now.get("kind"):
         return False
+    if answer["value"] in ("", []):
+        return not now.get("required")
     options = {normalize(o) for o in now.get("options") or []}
     if now.get("kind") not in CHOICES or not options:
         return True
@@ -118,6 +121,7 @@ def _shot(app_id: int, session: Session | None, kind: str, message: str) -> None
 
 def _end(app_id: int, session: Session | None, status: str, kind: str, message: str, **fields) -> None:
     store.update_application(app_id, status=status, **fields)
+    timing.log.info("now %s", status)
     _shot(app_id, session, kind, message)
     raise _Ended
 
@@ -143,7 +147,8 @@ class _Run:
         self.recipes = sites.load()
         self.recipe = sites.pick_recipe(url, self.recipes["recorded"], forced=self.app["recipe"])
         store.update_application(self.id, recipe=self.recipe.key, apply_url=url)
-        headed = bool(self.app["attended"] or settings()["show_browser"]) and browser.has_display()
+        headed = browser.has_display() and bool(
+            self.app["attended"] or (settings()["show_browser"] and not self.ctx.driver.no_window))
         store.add_event(self.id, "opened", f"{self.recipe.name or self.recipe.key}: {url}")
         try:
             self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed)
@@ -172,7 +177,8 @@ class _Run:
     def questions(self, page: int) -> list[dict]:
         """The questions on the form's page showing. Ids on page 2 onwards carry "p<n>:", so an answer you approved
         can't land on another page's field."""
-        questions = self.session.questions()
+        with timing.step("read questions"):
+            questions = self.session.questions()
         if not questions and page == 1 and self.recipe.reads_form:
             _end(self.id, self.session, "failed", "failed", NO_FORM, error=NO_FORM)
         return questions if page == 1 else [dict(q, id=f"p{page}:{q['id']}") for q in questions]
@@ -226,7 +232,9 @@ class _Run:
             self.fill(asked, got)
             if needs:
                 self.stop(questions, answers, needs)
-            if not self.session.next_page():
+            with timing.step("next page"):
+                more = self.session.next_page()
+            if not more:
                 break
             page += 1
         trusted = sites.is_trusted(self.recipe.key, self.recipes)
@@ -249,8 +257,10 @@ class _Run:
         upload = next((a for a in answers if a["value"] == "{{resume}}"), None)
         if upload is not None:
             accept = by_id.get(upload["qid"], {}).get("accept", "")
-            files["{{resume}}"] = resume_file(self.version, self.job, accept, self.ctx.folder)
-        self.session.fill(questions, answers, files)
+            with timing.step("resume file"):
+                files["{{resume}}"] = resume_file(self.version, self.job, accept, self.ctx.folder)
+        with timing.step("fill"):
+            self.session.fill(questions, answers, files)
 
     def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
         """End with the form filled but not sent, waiting for you (or end a dry run)."""
@@ -262,7 +272,9 @@ class _Run:
         self.still_wanted()
         store.update_application(self.id, status="submitting", questions=questions, answers=answers, needs="")
         self.clicked = True
-        self.after_submit(self.session.submit())
+        with timing.step("submit"):
+            result = self.session.submit()
+        self.after_submit(result)
 
     def after_submit(self, result: str) -> None:
         while True:
@@ -278,14 +290,18 @@ class _Run:
             if not kind or kind == "login":  # after Submit, a password box is more often "make an account" than a gate
                 _end(self.id, self.session, "unsure", "unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
             self.clear(kind)
-            result = self.session.outcome()
+            with timing.step("submit"):
+                result = self.session.outcome()
 
     def clear(self, kind: str) -> None:
         """Clear a challenge: a captcha is cleared by the app first (its box clicked, its picture puzzle solved); if
         that isn't enough, a person clears it (unattended runs stop for them; attended ones wait up to 10 minutes)."""
-        if kind == "captcha" and (cleared := self.session.solve_captcha()) and not self.session.challenge():
-            store.add_event(self.id, "challenge", cleared)
-            return
+        if kind == "captcha":
+            with timing.step("captcha"):
+                cleared = self.session.solve_captcha()
+            if cleared and not self.session.challenge():
+                store.add_event(self.id, "challenge", cleared)
+                return
         if not self.app["attended"]:
             _end(self.id, self.session, "needs_you", "challenge", NEEDS_YOU[kind], waiting_for=kind,
                  needs=NEEDS_YOU[kind])
@@ -293,19 +309,21 @@ class _Run:
         _shot(self.id, self.session, "challenge", WAITING[kind])
         try:
             if kind == "code":
-                reply = self.ctx.wait(self.id, "code", CHALLENGE_WAIT)
+                with timing.step("waiting for you", kind):
+                    reply = self.ctx.wait(self.id, "code", CHALLENGE_WAIT)
                 if reply == "cancel":
                     raise _Cancelled
                 if not (reply or "").startswith("code:"):
                     raise _TimedOut
                 self.session.enter_code(reply.removeprefix("code:"))
                 return
-            for _ in range(CHALLENGE_WAIT // POLL):
-                if self.ctx.wait(self.id, kind, POLL) == "cancel":
-                    raise _Cancelled
-                if not self.session.challenge():
-                    return
-            raise _TimedOut
+            with timing.step("waiting for you", kind):
+                for _ in range(CHALLENGE_WAIT // POLL):
+                    if self.ctx.wait(self.id, kind, POLL) == "cancel":
+                        raise _Cancelled
+                    if not self.session.challenge():
+                        return
+                raise _TimedOut
         finally:
             store.update_application(self.id, waiting_for="", needs="")
 
@@ -315,8 +333,9 @@ def run(app: dict, ctx: Context) -> None:
     work = _Run(app, ctx)
     superseded = False
     try:
-        work.start()
-        work.walk(approving=app["status"] == "submitting")
+        with timing.run(app["id"]):
+            work.start()
+            work.walk(approving=app["status"] == "submitting")
     except _Ended:
         pass
     except _Superseded:

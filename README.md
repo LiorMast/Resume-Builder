@@ -30,7 +30,7 @@ python3 -m venv .venv
 npm --prefix frontend install
 .venv/bin/playwright install chrome     # Google Chrome: fills and sends applications, and makes the PDFs (asks for sudo)
 sudo apt install xvfb             # an invisible screen for the hidden browser (without it, it runs headless)
-cp .env.example .env              # then add a GEMINI_API_KEY, GROQ_API_KEY and/or NVIDIA_API_KEY
+cp .env.example .env              # Claude Code, installed and signed in, needs no key; for others add their API key
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
 .venv/bin/flask --app backend import-files    # one time: components/ and profile/ into the database
 sudo apt install tesseract-ocr tesseract-ocr-heb   # reading screenshots (Hebrew needs the -heb pack)
@@ -100,6 +100,14 @@ screenshot of the filled form):
 
 ```bash
 .venv/bin/flask --app backend apply-dry-run JOB_ID
+```
+
+Where an application's time goes is in `~/.local/share/resume-builder/logs/apply.log` (`APPLY_LOG_DIR` moves it): each
+step as it starts and ends, every AI request that got no reply, and one line per application that adds it up. It holds
+no questions or answers. To watch it live:
+
+```bash
+tail -f ~/.local/share/resume-builder/logs/apply.log
 ```
 
 ### The app
@@ -182,7 +190,7 @@ screenshot of the filled form):
   phone and profile links are removed first, claims you rejected are skipped, and suggested facts start unconfirmed).
   Changes save on their own, deletions can be undone, and the history keeps a version at least every ten minutes of
   editing; any of them can be restored. The whole profile can also be edited as JSON.
-- **Settings**: resume defaults, the AI provider, how Send application works (Automatic or Review, and whether the
+- **Settings**: resume defaults, the AI provider (Claude unless you choose another), how Send application works (Automatic or Review, and whether the
   browser shows while applying), rebuild, and the keyword dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
@@ -204,6 +212,6 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
 | `themes/` | resume themes, one folder each: `theme.json` (name, margins, structure) and `theme.css` (the look) |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker, `timing.py` the log of where the time goes), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

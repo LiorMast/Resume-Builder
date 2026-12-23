@@ -333,6 +333,58 @@ def test_profile_dir_is_private(tmp_path, monkeypatch):
     assert folder == tmp_path / "browser" and folder.is_dir() and folder.stat().st_mode & 0o777 == 0o700
 
 
+class NoChrome:
+    """Stands in for humanbrowser's session: a Chrome that is there, without starting one."""
+    def __init__(self):
+        self.browser = self
+
+    def new_browser_cdp_session(self):
+        return self
+
+    def send(self, *args):
+        pass
+
+    def alive(self):
+        return True
+
+    def new_page(self):
+        return "page"
+
+    def close(self):
+        pass
+
+    def stop(self):  # as Playwright's
+        pass
+
+
+def test_a_window_that_would_not_open_is_remembered_until_the_browser_closes(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    locked = [True]
+
+    def launch(profile, *, headed, **kw):
+        if headed and locked[0]:
+            raise StartFailed("Chrome did not open its DevTools port in 15 seconds.")
+        return NoChrome()
+    monkeypatch.setattr(browser.humanbrowser, "launch", launch)
+    shared = browser.Browser()
+    shared._playwright = NoChrome()
+    assert not shared.no_window
+    with pytest.raises(StartFailed):
+        shared.page(headed=True)
+    assert shared.no_window
+    shared.page(headed=False)
+    assert shared.no_window  # a hidden one says nothing about the desktop
+    locked[0] = False
+    shared.page(headed=True)
+    assert not shared.no_window  # you unlocked it, and watched
+    locked[0] = True
+    shared._session = None
+    with pytest.raises(StartFailed):
+        shared.page(headed=True)
+    shared.close()
+    assert not shared.no_window
+
+
 def test_second_browser_on_one_profile_is_busy(tmp_path, monkeypatch, chromium):
     """Each Browser lives in its own thread, as in the worker; headless Chromium alone doesn't lock a profile."""
     monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))

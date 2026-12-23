@@ -244,6 +244,23 @@ def test_option_renamed_after_approval_goes_back_to_review(tmp_path):
     assert got["answers"][3]["value"] != "Yes"
 
 
+@pytest.mark.parametrize("kind, options", [("choice", ["Yes", "No"]), ("text", [])])
+@pytest.mark.parametrize("required, status", [(False, "submitted"), (True, "review")])
+def test_an_answer_approved_as_blank_fits_while_the_question_is_optional(tmp_path, kind, options, required, status):
+    """Leaving an optional question blank is an answer too: the form didn't change, so you aren't asked again."""
+    before = KNOWN + [q("extra", "Anything you'd like to add", kind, False, options)]
+    approved = [{"qid": x["id"], "value": v, "field": "", "source": "bank", "known": True, "save": ""}
+                for x, v in zip(before, ["Dana", "dana@example.com", "{{resume}}", ""])]
+    app = new_app(approved=approved, asked=before)
+    asked_ai = []
+    session = FakeSession(KNOWN + [q("extra", "Anything you'd like to add", kind, required, options)])
+    context = ctx(tmp_path, session)
+    context.client = lambda: asked_ai.append(1)
+    runner.run(app, context)
+    assert store.get_application(app["id"])["status"] == status and session.submitted is (not required)
+    assert bool(asked_ai) is required
+
+
 def test_retry_does_not_reuse_an_answer_whose_option_is_gone(tmp_path):
     before = [q("auth", AUTHORIZED, "choice", options=["Yes", "No"])]
     app = new_app(asked=before)
@@ -419,6 +436,17 @@ def test_a_window_that_will_not_open_goes_on_hidden(tmp_path, monkeypatch):
     assert [headed for _, _, headed in context.driver.opened] == [True, False]
     assert store.get_application(app["id"])["status"] == "submitted"
     assert any("hidden" in e["message"] for e in store.list_events(app["id"]))
+
+
+@pytest.mark.parametrize("attended", [False, True])
+def test_a_window_known_not_to_open_is_only_tried_again_when_you_are_watching(tmp_path, monkeypatch, attended):
+    monkeypatch.setattr(browser, "has_display", lambda: True)
+    app = new_app(attended=attended)
+    context = ctx(tmp_path, FakeSession(KNOWN))
+    context.driver.no_window = True
+    runner.run(app, context)
+    assert [headed for _, _, headed in context.driver.opened] == [attended]
+    assert store.get_application(app["id"])["status"] == "submitted"
 
 
 def test_a_window_that_will_not_open_fails_a_run_you_are_watching(tmp_path, monkeypatch):

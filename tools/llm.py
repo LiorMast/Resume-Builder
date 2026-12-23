@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,9 @@ from pathlib import Path
 from tools.keywords import CATEGORIES
 from tools.pace import Pacer
 
+log = logging.getLogger(__name__)
+
+DEFAULT_PROVIDER = "claude"         # until another one is chosen in Settings
 MODEL = "claude-opus-5-5"           # through Claude Code (`claude -p`), on the Claude plan it is signed in with
 GEMINI_MODEL = "gemini-3.5-flash"  # Pro models have no free-tier quota on Lior's key (2026-11-18)
 FALLBACK_MODEL = "claude-opus-4-8"  # when the main model is overloaded
@@ -96,6 +100,7 @@ class GeminiClient:
                 with self.opener(req, timeout=self.timeout) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError as e:
+                log.info("Gemini %s: HTTP %s", model, e.code)
                 full = e.read().decode("utf-8", "replace")
                 detail = full[:400]
                 if e.code == 429 and re.search(r"per\s?day", full, re.I):
@@ -111,6 +116,7 @@ class GeminiClient:
                         raise _DailyQuota(f"{model}: HTTP {e.code} after retries: {detail}") from None
                     raise LLMRequestError(f"Gemini HTTP {e.code} after retries: {detail}") from None
             except (urllib.error.URLError, TimeoutError) as e:
+                log.info("Gemini %s: %s", model, e)
                 if attempt == self.max_retries:
                     if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
                         raise _NoReply(f"{model}: no reply in {self.timeout} s") from None
@@ -232,6 +238,7 @@ class GroqClient:
                 with self.opener(req, timeout=self.timeout) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError as e:
+                log.info("%s %s: HTTP %s", self.NAME, body["model"], e.code)
                 full = e.read().decode("utf-8", "replace")
                 detail = full[:400]
                 if e.code == 429:
@@ -255,6 +262,7 @@ class GroqClient:
                 if e.code < 500 or attempts >= self.max_retries:
                     raise LLMRequestError(f"{self.NAME} HTTP {e.code}: {detail}") from None
             except (urllib.error.URLError, TimeoutError) as e:
+                log.info("%s %s: %s", self.NAME, body["model"], e)
                 if attempts >= self.max_retries:
                     raise LLMRequestError(f"{self.NAME} connection failed: {e}") from None
             attempts += 1
@@ -423,7 +431,7 @@ def gemini_models() -> list[str]:
         [first] + [m for m in GEMINI_FREE_MODELS if m != first]
 
 
-def make_client(provider: str = "claude", *, timeout: int | None = None, max_retries: int | None = None):
+def make_client(provider: str = DEFAULT_PROVIDER, *, timeout: int | None = None, max_retries: int | None = None):
     """The client for a provider. timeout (seconds a request may take) and max_retries, when given, replace the
     client's own patient defaults: for callers someone is waiting on."""
     limits = {k: v for k, v in (("timeout", timeout), ("max_retries", max_retries)) if v is not None}

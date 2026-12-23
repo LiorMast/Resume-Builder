@@ -10,6 +10,7 @@ from playwright.sync_api import Page
 from backend.apply import browser, sites
 from backend.apply.browser import Browser
 from backend.apply.sites import Recipe
+from backend.apply.timing import step
 from humanbrowser import captchas, vision
 from tools import llm
 
@@ -88,11 +89,17 @@ class PlaywrightDriver:
     def __init__(self, shared: Browser):
         self.browser = shared
 
+    @property
+    def no_window(self) -> bool:
+        return self.browser.no_window
+
     def open(self, recipe_key: str, url: str, *, headed: bool) -> PlaywrightSession:
         recipe = sites.pick_recipe(url, sites.load()["recorded"], forced=recipe_key)
-        page = self.browser.page(headed=headed)
+        with step("start Chrome", "shown" if headed else "hidden"):
+            page = self.browser.page(headed=headed)
         try:
-            return PlaywrightSession(recipe, page, url)
+            with step("load page", recipe.key):
+                return PlaywrightSession(recipe, page, url)
         except Exception:
             page.close()
             raise

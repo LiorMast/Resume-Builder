@@ -4,7 +4,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from backend import store
-from tools.llm import LLMUnavailable, make_client
+from tools.llm import DEFAULT_PROVIDER, LLMUnavailable, make_client
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -42,7 +42,7 @@ def found(value, what: str = "That item"):
 def llm_call(provider: str, call):
     """Run `call(client)` with the chosen (or default) AI provider; failures become messages for the user."""
     try:
-        return call(make_client(provider or store.get_doc("llm_provider", "gemini")))
+        return call(make_client(provider or store.get_doc("llm_provider", DEFAULT_PROVIDER)))
     except LLMUnavailable as e:
         raise ApiError(400, f"The AI provider is not set up: {e}") from None
     except Exception as e:  # network, quota, malformed reply
