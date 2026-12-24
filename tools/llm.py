@@ -57,7 +57,7 @@ class LLMRequestError(RuntimeError):
 
 
 class _DailyQuota(LLMStop):
-    """One model's (daily) free-tier quota is used up; the client may rotate to its next model."""
+    """One model's (daily) free-tier quota is used up, or the model is gone; the client may rotate to its next model."""
 
 
 class _NoReply(LLMRequestError):
@@ -198,8 +198,9 @@ def _error_reason(full: str) -> str:
 class GroqClient:
     """Minimal Groq (OpenAI-compatible) chat-completions client, stdlib only, with strict JSON-schema output.
 
-    Requests alternate between `models` (each has its own per-minute limit); a model whose daily limit is reached is
-    dropped for the rest of the run. Subclasses point it at another OpenAI-compatible endpoint (see NvidiaClient)."""
+    Requests alternate between `models` (each has its own per-minute limit); one that has reached its daily limit, is
+    gone or doesn't answer is dropped for the rest of the run, while another is left. Subclasses point it at another
+    OpenAI-compatible endpoint (see NvidiaClient)."""
 
     NAME = "Groq"
     URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -224,12 +225,13 @@ class GroqClient:
         with self._lock:
             alive = [m for m in self.models if m not in self._exhausted]
             if not alive:
-                raise _DailyQuota(f"every {self.NAME} model has reached its daily limit")
+                raise _DailyQuota(f"no {self.NAME} model is left: each is used up, gone or not answering")
             model = alive[self._next % len(alive)]
             self._next += 1
             return model
 
-    def _post(self, body: dict) -> dict:
+    def _post(self, body: dict, patient: bool = True) -> dict:
+        """The reply. When it doesn't come in time, a `patient` request is sent again, up to max_retries times."""
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         attempts = waits = 0
         while True:
@@ -259,12 +261,17 @@ class GroqClient:
                     raise LLMMalformed(f"{self.NAME} reply failed schema validation: {detail}") from None
                 if e.code == 413:
                     raise LLMTruncated(f"request too large for the per-minute limit: {detail}") from None
-                if e.code in (401, 403, 404):
+                if e.code == 404 or "DEGRADED" in full:  # retired, not offered to this account, or broken on their side
+                    raise _DailyQuota(f"{self.NAME} {body['model']}: HTTP {e.code}: {detail}") from None
+                if e.code in (401, 403):
                     raise LLMStop(f"{self.NAME} HTTP {e.code}: {detail}") from None
                 if e.code < 500 or attempts >= self.max_retries:
                     raise LLMRequestError(f"{self.NAME} HTTP {e.code}: {detail}") from None
             except (urllib.error.URLError, TimeoutError) as e:
                 log.info("%s %s: %s", self.NAME, body["model"], e)
+                silent = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+                if silent and (not patient or attempts >= self.max_retries):
+                    raise _NoReply(f"{self.NAME} {body['model']}: no reply in {self.timeout} s") from None
                 if attempts >= self.max_retries:
                     raise LLMRequestError(f"{self.NAME} connection failed: {e}") from None
             attempts += 1
@@ -287,10 +294,13 @@ class GroqClient:
         while True:
             model = self._pick()
             body = self._body(model, system, user, schema)
+            others = any(m != model and m not in self._exhausted for m in self.models)
             try:
-                data = self._post(body)
+                data = self._post(body, patient=not others)
                 break
-            except _DailyQuota:
+            except (_DailyQuota, _NoReply):  # used up, gone, or not answering: the next model, if any
+                if not others:
+                    raise
                 with self._lock:
                     self._exhausted.add(model)
         choice = (data.get("choices") or [{}])[0]
@@ -310,7 +320,9 @@ class GroqClient:
             raise LLMMalformed(f"reply was not valid JSON: {e}") from e
 
 
-NVIDIA_MODELS = ["nvidia/nemotron-3.5-bolt-e4b"]  # NVIDIA API catalog (build.nvidia.com); free trial credits
+# NVIDIA API catalog (build.nvidia.com, "Free Endpoint"): more than one, because a free endpoint can be down for days, as
+# nvidia/nemotron-3.5-bolt-e4b was in December 2026. These two gave right answers every time (2026-12-24).
+NVIDIA_MODELS = ["nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 
 
 class NvidiaClient(GroqClient):

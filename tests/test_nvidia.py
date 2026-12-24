@@ -73,7 +73,7 @@ def test_make_client_nvidia(monkeypatch):
         make_client("nvidia")
     monkeypatch.setenv("NVIDIA_API_KEY", "k")
     c = make_client("nvidia")
-    assert isinstance(c, NvidiaClient) and c.models == ["nvidia/nemotron-3.5-bolt-e4b"] and c.thinking
+    assert isinstance(c, NvidiaClient) and len(c.models) > 1 and c.thinking  # never one alone: free endpoints go down
     monkeypatch.setenv("NVIDIA_MODELS", "nv-x, nv-y")
     monkeypatch.setenv("NVIDIA_THINKING", "0")
     c = make_client("nvidia")
@@ -108,6 +108,35 @@ def test_a_silent_endpoint_gives_up_after_its_retries():
             raise TimeoutError("timed out")
 
     c = NvidiaClient(api_key="k", models=["nv-a"], opener=Silent(), sleep=lambda s: None, max_retries=1)
-    with pytest.raises(LLMRequestError, match="connection failed"):
+    with pytest.raises(LLMRequestError, match="no reply in"):
         call_json(c, system="S", user="U", schema={})
     assert Silent.calls == 2
+
+
+GONE = (404, {"status": 404, "title": "Not Found", "detail": "Function 'f': Not found for account 'a'"})
+DEGRADED = (400, {"status": 400, "title": "Bad Request", "detail": "Function id 'f': DEGRADED function cannot be invoked"})
+
+
+def asked(opener):
+    return [json.loads(r.data)["model"] for r in opener.requests]
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("timed out"), GONE, DEGRADED])
+def test_a_model_that_is_down_gives_way_to_the_next_for_good(failure):
+    c, opener, _ = client([failure, (200, ok_body({"ok": 1})), (200, ok_body({"ok": 2}))], models=("nv-down", "nv-b"))
+    assert [call_json(c, system="S", user="U", schema={})[0] for _ in range(2)] == [{"ok": 1}, {"ok": 2}]
+    assert asked(opener) == ["nv-down", "nv-b", "nv-b"]
+
+
+def test_the_last_model_is_asked_again_and_named_when_it_stays_silent():
+    c, opener, _ = client([TimeoutError("timed out")] * 3, models=("nv-a", "nv-b"), max_retries=1, timeout=45)
+    with pytest.raises(LLMRequestError, match="nv-b: no reply in 45 s"):
+        call_json(c, system="S", user="U", schema={})
+    assert asked(opener) == ["nv-a", "nv-b", "nv-b"]
+
+
+@pytest.mark.parametrize("failure, said", [(GONE, "HTTP 404"), (DEGRADED, "DEGRADED")])
+def test_with_no_model_left_the_reason_is_told(failure, said):
+    c, _, _ = client([failure])
+    with pytest.raises(LLMStop, match=f"nv-a.*{said}"):
+        call_json(c, system="S", user="U", schema={})

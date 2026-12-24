@@ -13,14 +13,17 @@ from tools.llm import (GroqClient, LLMMalformed, LLMRefused, LLMRequestError, LL
 
 
 class Opener:
-    """Fake urllib opener: replays (status, body, headers) triples; records requests."""
+    """Fake urllib opener: replays (status, body, headers) triples, or raises an exception; records requests."""
 
     def __init__(self, replies):
         self.replies, self.requests = list(replies), []
 
     def __call__(self, req, timeout=None):
         self.requests.append(req)
-        status, body, headers = (self.replies.pop(0) + ({},))[:3]
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        status, body, headers = (reply + ({},))[:3]
         raw = json.dumps(body).encode()
         if status != 200:
             msg = Message()

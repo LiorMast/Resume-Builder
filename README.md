@@ -154,8 +154,9 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit
   any answer, choose **Save to bank** or **This job only** for each new one, and **Approve & send** (the form is filled
   again and sent). A captcha's check box ("I'm not a robot", hCaptcha's, Cloudflare's) is clicked for you, and a
-  picture puzzle behind it is solved with a vision model: NVIDIA's Nemotron Omni (`NVIDIA_API_KEY`), Claude through
-  Claude Code (`claude -p`, signed in as you are there) or Gemini (`GEMINI_API_KEY`), which see only the puzzle. When a site asks you to sign in, the app
+  picture puzzle behind it is solved with a vision model: Qwen on Groq (`GROQ_API_KEY`), Claude through Claude Code
+  (`claude -p`, signed in as you are there), Gemini (`GEMINI_API_KEY`) or NVIDIA's Nemotron Omni (`NVIDIA_API_KEY`),
+  which see only the puzzle. When a site asks you to sign in, the app
   presses Sign in once with the password Chrome has saved for that site in the app's browser: Chrome fills it in, and the
   app never reads it. A puzzle they can't solve, an emailed code, or a sign-in with no saved password (or a refused one) sets
   an application aside under **Needs you** without holding up the rest; **I'm here: run it now** runs it again with the window shown, so you can solve it or
