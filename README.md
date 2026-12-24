@@ -125,9 +125,11 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   posting asks for that your parts back up but no picked sentence shows are listed under SKILLS. Click any sentence
   to edit it: change the text, take an alternative from the library, or have the AI write three rewrites from the
   verified facts of that entry (the posting and contact details are never sent). Apply it to this resume only, save
-  it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the
-  library. The side panel also keeps the job's notes, contacts, links and which saved version you sent, and lists
-  resumes saved for similar jobs that you can start from. Downloads (.docx, .pdf, .md) are saved as versions.
+  it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the library.
+  **Add from profile** adds single facts, or a whole job or project that was left out: with its best facts, or with all
+  of its verified ones, past the bullet limit. The side panel also keeps the job's notes, contacts, links and which
+  saved version you sent, and lists resumes saved for similar jobs that you can start from. Downloads (.docx, .pdf,
+  .md) are saved as versions.
   **Theme** restyles and rearranges the resume (Classic, Modern, Compact, Academic and
   Sidebar; Banner, Forest, Coral and Midnight in strong colours), with a preview of each.
   The PDF, which is also what applications send, looks like the page; the .docx always has the plain Classic layout.

@@ -352,14 +352,35 @@ def _with_entry(job: dict, entity: str) -> dict:
     return job
 
 
+def _with_bullet(job: dict, bullet: dict) -> dict:
+    """The job with a bullet added to its entry: there once, and put back when it was removed."""
+    slot = slot_id(bullet["entity"], bullet["source"])
+    others = [a for a in job["added"] if (a["entity"], a.get("source")) != (bullet["entity"], bullet["source"])]
+    return {**job, "added": [*others, bullet], "removed": [r for r in job["removed"] if r != slot]}
+
+
+def _with_all_facts(job: dict, entity: str) -> dict:
+    """The job with every verified fact of an entry of its resume that no bullet says yet."""
+    d = store.data()
+    entry = next(e for e in profile_entries(job_resume(job), d.profile, d.rows, d.keywords) if e["entity"] == entity)
+    for f in entry["facts"]:
+        if f["status"] == "verified" and not f["in_resume"] and not f["covered"]:
+            job = _with_bullet(job, _fact_bullet(f["id"]))
+    return job
+
+
 @bp.post("/jobs/<int:job_id>/entries")
 def add_entry(job_id: int):
-    """Add a whole job, project or service from the profile."""
+    """Add a whole job, project or service from the profile with its best facts, or with `all_facts`; the entry may
+    be on the resume already, and then gets the facts it lacks."""
     job = get_job(job_id)
-    entity = text_field(body(), "entity")
+    data = body()
+    entity = text_field(data, "entity")
     if find_entity(store.data().profile or {}, entity)[0] not in ENTITY_KINDS:
         raise ApiError(404, "That entry is not in your profile.")
     job = _with_entry(job, entity)
+    if data.get("all_facts") is True:
+        job = _with_all_facts(job, entity)
     store.update_job(job_id, added=job["added"], removed=job["removed"])
     return _view(job_id)
 
@@ -390,9 +411,8 @@ def add_bullet(job_id: int):
             raise ApiError(400, "That entry is not in this resume.")
         bullet = {"entity": entity, "label": row["label"], "text": row["text"], "source": f"part:{row['part_id']}",
                   "status": row["status"]}
-    slot = slot_id(bullet["entity"], bullet["source"])
-    others = [a for a in job["added"] if (a["entity"], a.get("source")) != (bullet["entity"], bullet["source"])]
-    store.update_job(job_id, added=[*others, bullet], removed=[r for r in job["removed"] if r != slot])
+    job = _with_bullet(job, bullet)
+    store.update_job(job_id, added=job["added"], removed=job["removed"])
     return _view(job_id)
 
 

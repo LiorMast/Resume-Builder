@@ -27,6 +27,9 @@ const hasWords = (_value: string, search: string, keywords: string[] = []) => {
   return search.toLowerCase().split(/\s+/).every((w) => text.includes(w)) ? 1 : 0
 }
 
+/** How many facts "all its facts" would add: the verified ones no bullet of the resume says yet. */
+const lacking = (e: ProfileEntry) => e.facts.filter((f) => f.status === 'verified' && !f.in_resume && !f.covered).length
+
 /** Pick facts, or whole entries that were left out, from the profile and add them to this resume. */
 export function ProfilePopover({ trigger, onLibrary, ...list }: Props) {
   const [open, setOpen] = useState(false)
@@ -72,6 +75,11 @@ function EntryList({ view, entity }: Pick<Props, 'view' | 'entity'>) {
             {!e.in_resume && (
               <CommandItem value={e.entity} keywords={[e.title]} onSelect={() => add('entries', { entity: e.entity }, `Added ${e.title}`)}>
                 <Plus />Add this {SECTIONS[e.kind].singular} with its best facts
+              </CommandItem>
+            )}
+            {lacking(e) > 1 && (
+              <CommandItem value={`${e.entity} all`} keywords={[e.title]} onSelect={() => add('entries', { entity: e.entity, all_facts: true }, `Added all facts of ${e.title}`)}>
+                <Plus />{e.in_resume ? `Add its other ${lacking(e)} facts` : `Add this ${SECTIONS[e.kind].singular} with all its facts`}
               </CommandItem>
             )}
             {e.facts.map((f) => (

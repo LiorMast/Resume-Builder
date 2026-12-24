@@ -243,6 +243,61 @@ def test_add_a_left_out_project(client):
     assert client.post(f"/api/jobs/{jid}/entries", json={"entity": "nope"}).status_code == 404
 
 
+def _add_facts(client, entity, facts):
+    """More verified facts on a profile entry, {id: text}."""
+    saved = client.get("/api/profile").json
+    entry = next(e for kind in ("work", "projects") for e in saved["data"].get(kind, []) if e["id"] == entity)
+    entry["facts"] += [{"id": i, "text": t, "status": "verified"} for i, t in facts.items()]
+    r = client.put("/api/profile", json={"data": saved["data"], "base_version_id": saved["version_id"]})
+    assert r.status_code == 200, r.json
+
+
+BIRCH = {f"birch.more{i}": t for i, t in enumerate((
+    "Mapped mountain trails across Galilee.", "Designed printed posters.", "Negotiated sponsorship with local shops.",
+    "Recruited volunteers through student unions.", "Photographed every campsite.", "Published findings online."))}
+
+
+def _sources(view, entity):
+    return [b["source"] for b in _bullets(view) if b["slot"].startswith(f"{entity}|")]
+
+
+def test_add_a_left_out_project_with_all_its_facts(client):
+    _add_projects(client)
+    _add_facts(client, "birch", BIRCH)
+    jid = _job(client)["job"]["id"]
+    best = client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch"}).json
+    assert len(_sources(best, "birch")) < 7
+    client.patch(f"/api/jobs/{jid}", json={"removed": ["birch"]})
+    r = client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch", "all_facts": True})
+    assert sorted(_sources(r.json, "birch")) == sorted(f"fact:{i}" for i in ("birch.fact1", *BIRCH))  # not the unconfirmed one
+    assert _projects(r.json) == ["orchid", "maple", "cedar", "birch"]
+    again = client.post(f"/api/jobs/{jid}/entries", json={"entity": "birch", "all_facts": True})
+    assert again.json["job"]["added"] == r.json["job"]["added"]
+
+
+def test_add_the_other_facts_of_a_job_on_the_resume(client):
+    _add_facts(client, "dell", {"dell.more1": "Trained new hires.", "dell.more2": "Audited warehouse stock."})
+    view = _job(client)
+    jid, before = view["job"]["id"], _sources(view, "dell")
+    slot = f"dell|{before[0]}"
+    client.post(f"/api/jobs/{jid}/slots/{slot}/remove", json={})
+    r = client.post(f"/api/jobs/{jid}/entries", json={"entity": "dell", "all_facts": True})
+    after = _sources(r.json, "dell")
+    assert {"fact:dell.more1", "fact:dell.more2"} <= set(after) and len(after) == len(set(after))
+    assert "fact:dell.sap" not in after  # unconfirmed
+    assert before[0].startswith("part:") and before[0] not in after  # a removed library sentence stays removed
+
+
+def test_all_facts_leaves_out_what_a_library_sentence_already_says(client):
+    from backend import store
+    said = _part("EXB-dell-9", "Coached new hires on Linux and Python.", ["Linux", "Python"], profile_facts=["dell.more1"])
+    store.save_library({"added": [], "retired": {}}, [*PARTS, said])
+    _add_facts(client, "dell", {"dell.more1": "Trained new hires."})
+    jid = _job(client)["job"]["id"]
+    after = _sources(client.post(f"/api/jobs/{jid}/entries", json={"entity": "dell", "all_facts": True}).json, "dell")
+    assert "part:EXB-dell-9" in after and "fact:dell.more1" not in after
+
+
 def test_adding_a_fact_brings_its_left_out_project(client):
     _add_projects(client)
     jid = _job(client)["job"]["id"]

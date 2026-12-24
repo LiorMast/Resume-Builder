@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JobView, ProfileEntry, ProfileFact } from '@/api/types'
 import { ProfilePopover } from './ProfilePopover'
@@ -12,7 +12,13 @@ const ENTRIES: ProfileEntry[] = [
     fact('dell.linux', 'Patched Linux servers.', { matched: ['Linux'], in_resume: true }),
     fact('dell.docs', 'Documented known issues.', { covered: true }),
     fact('dell.sap', 'Worked with SAP.', { status: 'unconfirmed' })] },
-  { entity: 'birch', kind: 'projects', title: 'Birch', dates: '', in_resume: false, facts: [fact('birch.fact1', 'Surveyed forty hikers.')] },
+  { entity: 'birch', kind: 'projects', title: 'Birch', dates: '', in_resume: false, facts: [
+    fact('birch.fact1', 'Surveyed forty hikers.'), fact('birch.fact2', 'Designed printed posters.')] },
+  { entity: 'cedar', kind: 'projects', title: 'Cedar', dates: '', in_resume: false, facts: [fact('cedar.fact1', 'Packed services.')] },
+  { entity: 'orchid', kind: 'projects', title: 'Orchid', dates: '', in_resume: true, facts: [
+    fact('orchid.fact1', 'Wrote a crawler.', { in_resume: true }), fact('orchid.fact2', 'Parsed PDFs.'),
+    fact('orchid.fact3', 'Cut run time by half.'), fact('orchid.fact4', 'Won a prize.', { status: 'unconfirmed' }),
+    fact('orchid.fact5', 'Presented it.', { covered: true })] },
 ]
 const view = { job: { id: 7, updated_at: 'now' } } as JobView
 
@@ -71,10 +77,23 @@ describe('ProfilePopover', () => {
     await waitFor(() => expect(posts()).toEqual([['/api/jobs/7/bullets', { fact_id: 'dell.docs' }]]))
     expect(screen.getByText('Documented known issues.')).toBeInTheDocument()
   })
+  const group = (title: string) => within(screen.getByText(title).closest('[cmdk-group]')! as HTMLElement)
   it('adds a whole entry that was left out', async () => {
     await open()
-    fireEvent.click(screen.getByText('Add this project with its best facts'))
+    fireEvent.click(group('Birch').getByText('Add this project with its best facts'))
     await waitFor(() => expect(posts()).toEqual([['/api/jobs/7/entries', { entity: 'birch' }]]))
     expect(screen.queryByText('Add this job with its best facts')).toBeNull()
+  })
+  it('adds a left-out entry with all its facts, when it has more than one', async () => {
+    await open()
+    fireEvent.click(group('Birch').getByText('Add this project with all its facts'))
+    await waitFor(() => expect(posts()).toEqual([['/api/jobs/7/entries', { entity: 'birch', all_facts: true }]]))
+    expect(group('Cedar').queryByText(/all its facts/)).toBeNull()
+  })
+  it('adds the facts an entry on the resume still lacks, counting only those that would be added', async () => {
+    await open()
+    fireEvent.click(group('Orchid').getByText('Add its other 2 facts'))
+    await waitFor(() => expect(posts()).toEqual([['/api/jobs/7/entries', { entity: 'orchid', all_facts: true }]]))
+    expect(group('Support — Dell · 2019–2020').queryByText(/Add its other/)).toBeNull()
   })
 })
