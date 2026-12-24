@@ -29,7 +29,9 @@ export const useMeta = () => useQuery({ queryKey: keys.meta, queryFn: () => api<
 export const useJobs = () =>
   useQuery({ queryKey: keys.jobs, queryFn: () => api<JobSummary[]>('/jobs'),
     refetchInterval: (q) => (q.state.data?.some((j) => j.application && isActive(j.application.status)) ? 3000 : false) })
-export const useJob = (id: number) => useQuery({ queryKey: keys.job(id), queryFn: () => api<JobView>(`/jobs/${id}`) })
+/** A job with its resume; nothing is asked for while there is no id. */
+export const useJob = (id: number | undefined) =>
+  useQuery({ queryKey: keys.job(id ?? 0), queryFn: () => api<JobView>(`/jobs/${id}`), enabled: id !== undefined })
 export const useVersions = (jobId?: number) =>
   useQuery({
     queryKey: jobId ? [...keys.versions, jobId] : keys.versions,

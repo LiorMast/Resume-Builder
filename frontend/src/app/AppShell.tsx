@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Briefcase, FileText, Library, Moon, Plus, RefreshCw, Rss, Send, Settings, Settings2, Sun, Tags, User } from 'lucide-react'
+import { Briefcase, FileText, Library, Moon, Palette, Plus, RefreshCw, Rss, Send, Settings, Settings2, Sun, Tags, User } from 'lucide-react'
 import { NavLink, Outlet } from 'react-router'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -15,6 +15,7 @@ const NAV = [
   { to: '/jobs', label: 'Jobs', icon: Briefcase },
   { to: '/applications', label: 'Applications', icon: Send },
   { to: '/resumes', label: 'Resumes', icon: FileText },
+  { to: '/themes', label: 'Themes', icon: Palette },
   { to: '/library/parts', label: 'Parts', icon: Library },
   { to: '/library/keywords', label: 'Keywords', icon: Tags },
   { to: '/profile', label: 'Profile', icon: User },
@@ -84,12 +85,13 @@ export function AppShell() {
           ))}
           <NavItem {...NAV[4]} badge={needs} />
           <NavItem {...NAV[5]} />
-          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
           <NavItem {...NAV[6]} />
+          <div className="text-muted-foreground mt-3 mb-1 px-2.5 text-xs">Library</div>
           <NavItem {...NAV[7]} />
-          <div className="mt-3" />
           <NavItem {...NAV[8]} />
+          <div className="mt-3" />
           <NavItem {...NAV[9]} />
+          <NavItem {...NAV[10]} />
         </nav>
         <div className="text-muted-foreground mt-auto space-y-3 px-2.5 text-xs">
           {meta && <p>{meta.parts.toLocaleString()} parts · {meta.keywords} keywords</p>}

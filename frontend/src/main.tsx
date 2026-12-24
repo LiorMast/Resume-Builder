@@ -17,6 +17,8 @@ import { PartsPage } from '@/pages/PartsPage'
 import { ProfilePage } from '@/pages/ProfilePage'
 import { ResumesPage } from '@/pages/ResumesPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { ThemeEditorPage } from '@/pages/ThemeEditorPage'
+import { ThemesPage } from '@/pages/ThemesPage'
 import './index.css'
 
 applyTheme()
@@ -35,6 +37,8 @@ const router = createBrowserRouter([
       { path: 'feed', element: <Navigate to="/" replace /> },
       { path: 'feed/setup', element: <FeedSetupPage /> },
       { path: 'resumes', element: <ResumesPage /> },
+      { path: 'themes', element: <ThemesPage /> },
+      { path: 'themes/:id', element: <ThemeEditorPage /> },
       { path: 'library/parts', element: <PartsPage /> },
       { path: 'library/keywords', element: <KeywordsPage /> },
       { path: 'profile', element: <ProfilePage /> },

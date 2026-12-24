@@ -1,4 +1,10 @@
+import os
+import tempfile
+
 import pytest
+
+# Tests list the themes while pytest is still collecting them, before any fixture runs: never yours, only the built-in.
+os.environ["RESUME_THEMES_DIR"] = os.path.join(tempfile.gettempdir(), "no-own-resume-themes")
 
 
 @pytest.fixture(autouse=True)
@@ -30,13 +36,17 @@ def no_real_apply_log(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("APPLY_LOG_DIR", str(tmp_path_factory.getbasetemp() / "logs"))
 
 
+@pytest.fixture(autouse=True)
+def no_real_themes(monkeypatch, tmp_path_factory):
+    """Themes a test saves never land among your own, nor in another test."""
+    monkeypatch.setenv("RESUME_THEMES_DIR", str(tmp_path_factory.mktemp("themes")))
+
+
 TEST_DATABASE_URL = "postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_test"
 
 
 @pytest.fixture(scope="session")
 def _test_engine():
-    import os
-
     from sqlalchemy.exc import OperationalError
 
     from backend import db

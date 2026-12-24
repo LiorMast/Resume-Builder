@@ -5,6 +5,13 @@
   --page-y: 48px;
   --side-width: 32%;
   --side-gap: 28px;
+  /* The sizes a theme sets (and the theme editor offers): text, then the space above a heading and below an entry. */
+  --name-size: 26px;
+  --title-size: 16px;
+  --heading-size: 13px;
+  --contact-size: 12.5px;
+  --section-gap: 14px;
+  --entry-gap: 8px;
   background: #fff;
   color: #1a1a1a;
   font-size: 14px; /* 10.5pt: a CSS inch is 96px on screen and in the PDF */
@@ -27,6 +34,22 @@
 .paper-title,
 .paper-entry-head {
   font-weight: 700;
+}
+.paper h1 {
+  font-size: var(--name-size);
+}
+.paper-title {
+  font-size: var(--title-size);
+}
+.paper-contact {
+  font-size: var(--contact-size);
+}
+.paper h2 {
+  margin-top: var(--section-gap);
+  font-size: var(--heading-size);
+}
+.paper-entry {
+  margin-bottom: var(--entry-gap);
 }
 .paper-contact span {
   display: inline-block; /* a long line breaks between two details, not inside one */

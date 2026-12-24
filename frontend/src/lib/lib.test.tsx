@@ -33,7 +33,7 @@ describe('Marked', () => {
 })
 
 const theme = (more: Partial<Theme> = {}): Theme =>
-  ({ id: 'plain', name: 'Plain', description: '', margins: { x: 0.7, y: 0.6 }, first: [], side: [], css: 'h1 { color: red }', ...more })
+  ({ id: 'plain', name: 'Plain', description: '', margins: { x: 0.7, y: 0.6 }, first: [], side: [], css: 'h1 { color: red }', built_in: true, own: false, ...more })
 
 describe('ResumePaper', () => {
   const resume: Resume = {
@@ -100,6 +100,10 @@ describe('themes', () => {
     expect(container.querySelector('.paper-side')).toBeNull()
     expect(container.querySelector('.paper-header')).toHaveTextContent('t@example.com')
   })
+  it('puts the contact details where the side column names them', () => {
+    const { container } = render(<ResumePaper resume={resume} theme={theme({ side: ['SKILLS', 'CONTACT'] })} />)
+    expect(container.querySelector('.paper-side')).toHaveTextContent('SKILLSSKILLS textCONTACTt@example.comTown')
+  })
   it('falls back to the default theme', () => {
     const list = [theme(), theme({ id: 'other' })]
     expect(themeOf({ ...resume, theme: 'other' }, list).id).toBe('other')
@@ -115,6 +119,11 @@ describe('themes', () => {
     expect(onPick).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('radio', { name: 'Other' }))
     expect(onPick).toHaveBeenCalledWith('other')
+  })
+  it('shows what it is given below the themes', () => {
+    render(<ThemePicker resume={resume} themes={[theme()]} value="plain" onPick={() => {}} footer={<a href="/themes">Edit</a>} />)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Theme' }).at(-1)!)
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
   })
 })
 

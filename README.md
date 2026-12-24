@@ -23,6 +23,7 @@ unless you start it with `scripts/serve-lan.sh`, which lets other devices in wit
 applications keeps its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` moves it), and each
 failed application leaves a report in `~/.local/share/resume-builder/diagnoses` (`APPLY_DIAGNOSES_DIR` moves it). A
 report holds personal data (your answers, screenshots, the CV) in plain files, readable only by you, until you delete it.
+The themes you make or change are in `~/.local/share/resume-builder/themes` (`RESUME_THEMES_DIR` moves it).
 
 ## Setup
 
@@ -133,8 +134,12 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   **Theme** restyles and rearranges the resume (Classic, Modern, Compact, Academic and
   Sidebar; Banner, Forest, Coral and Midnight in strong colours), with a preview of each.
   The PDF, which is also what applications send, looks like the page; the .docx always has the plain Classic layout.
-  A saved version keeps its theme, and Settings has the theme new jobs start with. To add or change a theme, edit its
-  folder in `themes/`: see [themes/README.md](themes/README.md).
+  A saved version keeps its theme.
+- **Themes**: every theme on your own resume. Choose the default, which is the theme of every job whose options you
+  haven't changed. Change a theme, or start a new one from it: font, sizes, spacing, colours, margins, the order of the
+  sections and which go in a side column, or its CSS directly, beside a live page. A built-in theme you changed can be
+  reset. Changing a theme changes every job and saved version that uses it, and one whose theme you delete shows in
+  Classic. [themes/README.md](themes/README.md) has the details.
 - **Applications**: **Send application** on a job saves the resume shown as a version and has the app fill the job's
   application form and send it in a browser of its own, while you move on to the next posting. Greenhouse, Comeet,
   Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix and Entrypoint forms are built
@@ -228,7 +233,7 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/library.py` | parts added or replaced in the app, merged into every build |
 | `tools/repository.py` | saved-resume records, suggestions for a new posting, retargeting |
 | `tools/profile_edit.py` | profile validation |
-| `themes/` | resume themes, one folder each: `theme.json` (name, margins, structure) and `theme.css` (the look) |
-| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker, `timing.py` the log of where the time goes, `healing.py` the repair of failed applications), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
+| `themes/` | the built-in resume themes, one folder each: `theme.json` (name, margins, structure) and `theme.css` (the look) |
+| `backend/` | Flask app: `db.py` schema, `store.py` all database access, `resumes.py` a job's resume, `themes.py` the resume themes, built-in and yours, `pdf.py` the PDF (the resume sheet printed by Chrome), `postings.py` reading postings, `feed/` the job feed (boards, pool, filters, scoring, search assistant), `apply/` auto-apply (field bank, answers, AI answers, the form's address, browser and fillers, `sites/` recipes per hiring system and recorded macros, `recorder.py`, the worker, `timing.py` the log of where the time goes, `healing.py` the repair of failed applications), `api/` routes, `cli.py` import/export, `migrations/` Alembic |
 | `frontend/` | React + TypeScript (Vite, Tailwind, shadcn/ui): `components/` shared pieces, `features/` per-area parts, `pages/` |
 | `tests/` | pytest suite with fake LLM clients; DB and API tests against a test database |

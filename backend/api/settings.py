@@ -11,7 +11,7 @@ from pathlib import Path
 
 from flask import jsonify
 
-from backend import postings, resumes, store, themes
+from backend import postings, resumes, store
 from backend.api import ApiError, body, bp
 from backend.db import engine
 from tools import llm
@@ -71,11 +71,6 @@ def put_settings():
             raise ApiError(400, f"Unknown provider; use one of {', '.join(PROVIDERS)}.")
         store.put_doc("llm_provider", data["llm_provider"])
     return get_settings()
-
-
-@bp.get("/themes")
-def list_themes():
-    return jsonify(themes.all_themes())
 
 
 # ---------------------------------------------------------------- documents edited as JSON

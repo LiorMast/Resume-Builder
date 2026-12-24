@@ -1,28 +1,23 @@
 /* The original look, and the nearest to the Word download. */
+--soft-ink: #444444;
+--rule: #444444;
 font-family: Carlito, Calibri, "Segoe UI", sans-serif;
 
 .paper-header {
   text-align: center;
 }
 h1 {
-  font-size: 26px;
   line-height: 1.25;
 }
 .paper-contact {
-  font-size: 12.5px;
-  color: #444;
+  color: var(--soft-ink);
 }
 .paper-title {
   margin-top: 4px;
-  font-size: 16px;
 }
 h2 {
-  font-size: 13px;
+  margin: 0 0 6px;
+  padding: var(--section-gap) 0 3px;
+  border-bottom: 1px solid var(--rule);
   letter-spacing: 0.02em;
-  border-bottom: 1px solid #444;
-  padding: 14px 0 3px;
-  margin-bottom: 6px;
-}
-.paper-entry {
-  margin-bottom: 8px;
 }

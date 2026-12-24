@@ -1,6 +1,6 @@
 import { Loader2, Plus, Save, Scissors, Undo2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { api, qs, slotPath } from '@/api/client'
 import { useJob, useJobChange, useThemes } from '@/api/hooks'
@@ -15,6 +15,7 @@ import { SendButton } from '@/features/apply/SendButton'
 import { CoverageBar } from '@/features/jobs/CoverageBar'
 import { PageMeter, useFit } from '@/features/jobs/PageMeter'
 import { DownloadButtons } from '@/features/resumes/DownloadButtons'
+import { DefaultThemeButton } from '@/features/themes/DefaultThemeButton'
 import { DetailsPanel } from '@/features/workspace/DetailsPanel'
 import { EditableItem } from '@/features/workspace/EditableItem'
 import { EditPanel } from '@/features/workspace/EditPanel'
@@ -98,7 +99,11 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <PostingSheet view={view} />
-            <ThemePicker resume={shown} themes={themes} value={theme.id} onPick={(id) => patch({ options: { ...view.options, theme: id } })} />
+            <ThemePicker resume={shown} themes={themes} value={theme.id} onPick={(id) => patch({ options: { ...view.options, theme: id } })} footer={<>
+              <span className="mr-auto text-[13px] font-medium" dir="auto">{theme.name}</span>
+              <DefaultThemeButton theme={theme} />
+              <Button asChild size="sm" variant="outline" className="bg-card"><Link to={`/themes/${theme.id}?job=${job.id}`}>Edit this theme</Link></Button>
+            </>} />
             <OptionsPopover view={view} />
             <ProfilePopover view={view} trigger={<Button variant="outline" size="sm" className="bg-card"><Plus />Add from profile</Button>} />
             <VersionsMenu view={view} />

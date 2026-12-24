@@ -606,3 +606,40 @@ def test_theme_follows_the_job_and_stays_with_saved_versions(client):
     client.post(f"/api/jobs/{jid}/base", json={"version_id": themed})
     view = client.patch(f"/api/jobs/{jid}", json={"options": {"theme": "modern"}}).json
     assert view["resume"]["theme"] == "modern"
+
+
+THEME = {"name": "Mine", "description": "", "margins": {"x": 0.7, "y": 0.6}, "first": [], "side": [], "css": "h1 { color: red }"}
+
+
+def test_create_edit_and_delete_a_theme(client):
+    r = client.post("/api/themes", json=THEME)
+    assert r.status_code == 201 and r.json == {**THEME, "id": "mine", "built_in": False, "own": True}
+    r = client.put("/api/themes/mine", json={**THEME, "name": "Renamed", "id": "other", "own": False})
+    assert r.status_code == 200 and (r.json["id"], r.json["name"], r.json["own"]) == ("mine", "Renamed", True)
+    assert "Renamed" in {t["name"] for t in client.get("/api/themes").json}
+
+    # The default for new resumes, until it is deleted: then Classic.
+    client.put("/api/settings", json={"generate_defaults": {"theme": "mine"}})
+    jid = _job(client)["job"]["id"]
+    assert client.get(f"/api/jobs/{jid}").json["resume"]["theme"] == "mine"
+    assert client.delete("/api/themes/mine").status_code == 204
+    assert client.get(f"/api/jobs/{jid}").json["resume"]["theme"] == "classic"
+    assert client.get("/api/settings").json["generate_defaults"]["theme"] == "classic"
+
+
+def test_edit_and_reset_a_built_in_theme(client):
+    modern = next(t for t in client.get("/api/themes").json if t["id"] == "modern")
+    assert client.delete("/api/themes/modern").status_code == 400  # as it came: nothing to reset
+    r = client.put("/api/themes/modern", json={**modern, "css": "h1 { color: red }"})
+    assert r.json["own"] and r.json["built_in"]
+    assert client.delete("/api/themes/modern").status_code == 204
+    assert next(t for t in client.get("/api/themes").json if t["id"] == "modern") == modern
+
+
+def test_themes_that_cannot_be_saved(client):
+    r = client.post("/api/themes", json={**THEME, "name": "", "css": "}"})
+    assert r.status_code == 400 and "name" in r.json["error"] and "brace" in r.json["error"]
+    assert client.put("/api/themes/mine", json=THEME).status_code == 404
+    assert client.put("/api/themes/..", json=THEME).status_code in (404, 405)
+    assert client.delete("/api/themes/mine").status_code == 404
+    assert client.put("/api/themes/modern", json={**THEME, "side": ["NOPE"]}).status_code == 400

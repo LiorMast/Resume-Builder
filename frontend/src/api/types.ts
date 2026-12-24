@@ -34,7 +34,7 @@ export interface Resume {
   theme?: string
 }
 
-/** A resume theme: a folder in themes/ (see its README). */
+/** A resume theme: a folder with a theme.json and a theme.css (see themes/README.md). */
 export interface Theme {
   id: string
   name: string
@@ -46,6 +46,10 @@ export interface Theme {
   /** Headings of the sections in the side column; "CONTACT" is the contact details. */
   side: string[]
   css: string
+  /** It comes with the app. */
+  built_in: boolean
+  /** You made it, or changed one that comes with the app. */
+  own: boolean
 }
 
 export interface Link {

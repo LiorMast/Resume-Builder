@@ -1,5 +1,8 @@
 /* After RenderCV's "moderncv" theme: https://github.com/rendercv/rendercv (MIT). */
---accent-ink: rgb(0 79 144);
+--accent-ink: #004f90;
+--soft-ink: #555555;
+--name-size: 33px;
+--heading-size: 15px;
 --dates: 1.05in; /* the column on the left that holds the dates */
 --contact-separator: " · ";
 font-family: "Source Sans 3", Calibri, Arial, sans-serif;
@@ -7,7 +10,6 @@ line-height: 1.4;
 word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers miss it */
 
 h1 {
-  font-size: 33px;
   font-weight: 400;
   line-height: 1.15;
   color: var(--accent-ink);
@@ -18,14 +20,12 @@ h1 {
 }
 .paper-title {
   order: 1; /* name, title, then contact */
-  font-size: 16px;
   font-weight: 600;
 }
 .paper-contact {
   order: 2;
   margin-top: 2px;
-  font-size: 12.5px;
-  color: #555;
+  color: var(--soft-ink);
 }
 
 .paper-section {
@@ -41,9 +41,7 @@ h2,
 }
 h2 {
   align-items: center;
-  margin-top: 14px;
   margin-bottom: 5px;
-  font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--accent-ink);
@@ -53,17 +51,23 @@ h2::before {
   height: 5px;
   background: var(--accent-ink);
 }
-.paper-entry {
-  margin-bottom: 8px;
-}
 .paper-entry-head > :first-child {
   grid-area: 1 / 2; /* the title; placed this way it still comes before its dates in the PDF's text */
 }
 .paper-dates {
   grid-area: 1 / 1;
   text-align: right;
-  color: #555;
+  color: var(--soft-ink);
 }
 ul {
   padding-left: 16px;
+}
+.paper-side {
+  --dates: 0px; /* no room for a column of dates: they go below each title */
+}
+.paper-side :is(h2, .paper-entry-head) {
+  display: block;
+}
+.paper-side .paper-dates {
+  text-align: left;
 }

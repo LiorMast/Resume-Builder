@@ -1,7 +1,12 @@
 /* Our own design. */
---coral: #c2381f;
---coral-dark: #b3321b; /* on peach */
---peach: #fdeae4;
+--accent-ink: #c2381f;
+--name-ink: #b3321b; /* the accent, dark enough for the tint */
+--tint: #fdeae4;
+--tint-ink: #3a1a14;
+--tag-ink: #7a2010;
+--name-size: 52px;
+--title-size: 19px;
+--heading-size: 17px;
 --contact-separator: "  /  ";
 font-family: "Source Sans 3", Calibri, Arial, sans-serif;
 line-height: 1.4;
@@ -12,44 +17,37 @@ word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers mi
   flex-direction: column;
   margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 4px;
   padding: 30px var(--page-x) 18px;
-  background: var(--peach);
+  background: var(--tint);
 }
 h1 {
-  font-size: 52px;
   line-height: 1;
-  color: var(--coral-dark);
+  color: var(--name-ink);
 }
 .paper-title {
   order: 1; /* name, title, then contact */
   margin-top: 6px;
-  font-size: 19px;
   font-weight: 600;
-  color: #3a1a14;
+  color: var(--tint-ink);
 }
 .paper-contact {
   order: 2;
   margin-top: 4px;
-  font-size: 12.5px;
-  color: #3a1a14;
+  color: var(--tint-ink);
 }
 h2 {
-  margin: 14px 0 5px;
-  font-size: 17px;
+  margin-bottom: 5px;
   letter-spacing: 0.02em;
-  color: var(--coral);
-}
-.paper-entry {
-  margin-bottom: 8px;
+  color: var(--accent-ink);
 }
 .paper-dates {
   font-weight: 600;
-  color: var(--coral);
+  color: var(--accent-ink);
 }
 ul {
   padding-left: 16px;
 }
 li::marker {
-  color: var(--coral);
+  color: var(--accent-ink);
 }
 
 .paper-line:has(.paper-skill) {
@@ -60,8 +58,8 @@ li::marker {
   margin: 1px 0;
   padding: 0 8px;
   border-radius: 4px;
-  background: var(--peach);
-  color: #7a2010;
+  background: var(--tint);
+  color: var(--tag-ink);
 }
 .paper-comma {
   display: none;

@@ -14,3 +14,13 @@ it('names its thumb, shows its value and reports the one chosen', () => {
   fireEvent.keyDown(thumb, { key: 'ArrowRight' })
   expect(onChange).toHaveBeenCalledExactlyOnceWith(4)
 })
+
+it('takes steps between two numbers, shows the unit, and can report every step on the way', () => {
+  const onChange = vi.fn()
+  render(<SliderField label="Text size" value={12.5} min={11} max={17} step={0.5} unit="px" live onChange={onChange} />)
+  const thumb = screen.getByRole('slider', { name: 'Text size' })
+  expect(thumb).toHaveAttribute('aria-valuemin', '11')
+  screen.getByText('12.5px')
+  fireEvent.keyDown(thumb, { key: 'ArrowRight' })
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(13)
+})

@@ -1,7 +1,13 @@
 /* After "cobalt-cv": https://typst.app/universe/package/cobalt-cv (MIT), with its sidebar turned dark. */
---navy: #14213d;
---amber: #fcb53b;
---side-background: var(--navy);
+--band: #14213d;
+--bright: #fcb53b;
+--band-ink: #ffffff;
+--side-ink: #e8ecf5;
+--name-size: 40px;
+--title-size: 18px;
+--heading-size: 14.5px;
+--contact-size: 13.5px;
+--side-background: var(--band);
 --side-width: 2.15in;
 --side-gap: 44px;
 font-family: "Source Sans 3", Calibri, Arial, sans-serif;
@@ -13,49 +19,43 @@ word-spacing: 0.06em; /* this font's space is so narrow that some PDF readers mi
   /* a band that joins the side column */
   margin: calc(-1 * var(--page-y)) calc(-1 * var(--page-x)) 6px;
   padding: 32px var(--page-x) 20px;
-  background: var(--navy);
-  color: #fff;
+  background: var(--band);
+  color: var(--band-ink);
 }
 h1 {
-  font-size: 40px;
   line-height: 1.1;
 }
 .paper-title {
-  font-size: 18px;
   font-weight: 600;
-  color: var(--amber);
+  color: var(--bright);
 }
 h2 {
-  margin: 14px 0 6px;
+  margin-bottom: 6px;
   padding-bottom: 2px;
-  border-bottom: 3px solid var(--amber);
-  font-size: 14.5px;
+  border-bottom: 3px solid var(--bright);
   letter-spacing: 0.03em;
-  color: var(--navy);
-}
-.paper-entry {
-  margin-bottom: 8px;
+  color: var(--band);
 }
 .paper-entry-head {
-  color: var(--navy);
+  color: var(--band);
 }
 ul {
   padding-left: 16px;
 }
 
 .paper-side {
-  color: #e8ecf5;
+  color: var(--side-ink);
 }
 .paper-side h2 {
   border-bottom-width: 1px;
-  color: var(--amber);
+  color: var(--bright);
 }
 .paper-side .paper-entry-head,
 .paper-side .paper-line b {
-  color: #fff;
+  color: var(--band-ink);
 }
 .paper-side .paper-dates {
-  color: var(--amber);
+  color: var(--bright);
 }
 .paper-side .paper-line {
   margin-bottom: 4px;

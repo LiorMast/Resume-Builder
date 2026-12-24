@@ -118,8 +118,9 @@ export function ResumePaper({ resume, theme, highlight, renderItem, renderEntryE
         </div>
         {theme.side.length > 0 && (
           <div className="paper-side">
-            {contactAside && <section className="paper-section"><h2>{CONTACT}</h2>{contact}</section>}
-            {side.map(section)}
+            {theme.side.map((h) => (h === CONTACT
+              ? <section key={h} className="paper-section"><h2>{h}</h2>{contact}</section>
+              : side.filter((s) => s.heading === h).map(section)))}
           </div>
         )}
       </div>
