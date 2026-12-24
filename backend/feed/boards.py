@@ -21,8 +21,8 @@ from bs4 import BeautifulSoup
 
 from backend.feed.detect import detect_country, detect_employment, find_cities, find_regions
 from backend.feed.pool import Job, finish, iso, now_utc, parse_time
-from backend.postings import (PostingError, fetch_html, html_to_text, linkedin_posting_url, node_text, parse_jsonld,
-                              parse_linkedin, parse_posting, tidy_text)
+from backend.postings import (PostingError, comeet_fields, fetch_html, html_to_text, linkedin_posting_url, node_text,
+                              parse_jsonld, parse_linkedin, parse_posting, tidy_text)
 from tools.pace import Pacer
 
 ATS = ("greenhouse", "lever", "ashby", "comeet", "smartrecruiters", "jobvite", "successfactors", "radancy",
@@ -269,19 +269,14 @@ def parse_comeet(data, board: str, company: str, seen: datetime) -> list[Job]:
     out = []
     uid = board.partition(":")[0]
     for j in data or []:
-        loc = j.get("location") or {}
-        name = loc.get("name") or ""
-        if re.match(r"(?:https?://|www\.)", name.strip(), re.I):  # some companies name the location by their website
-            name = ""
-        place = name or ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
-        desc = "\n\n".join(f"{d.get('name', '')}\n{_text(d.get('value', ''))}".strip()
-                           for d in j.get("details") or [] if d.get("value"))
-        wm = _map(j.get("workplace_type", ""), _WORKPLACE) or ("remote" if loc.get("is_remote") else "")
-        job = Job(id=f"comeet:{uid}:{j.get('uid')}", source="comeet", company=j.get("company_name") or company,
-                  title=(j.get("name") or "").strip(),
+        read = comeet_fields(j)
+        remote = (j.get("location") or {}).get("is_remote")
+        wm = _map(j.get("workplace_type", ""), _WORKPLACE) or ("remote" if remote else "")
+        job = Job(id=f"comeet:{uid}:{j.get('uid')}", source="comeet", company=read["company"] or company,
+                  title=read["title"],
                   url=j.get("url_active_page") or j.get("url_comeet_hosted_page") or "",
                   apply_url=j.get("url_comeet_hosted_page") or "",
-                  location=(place or "").strip(), description=desc,
+                  location=read["location"], description=read["text"],
                   posted_at=iso(parse_time(j.get("time_updated"))))
         out.append(finish(job, seen, work_model=wm, employment=_map(j.get("employment_type", ""), _EMPLOYMENT_MAP),
                           seniority=_map(j.get("experience_level", ""), _LEVEL_MAP)))
@@ -642,16 +637,17 @@ def place_in_text(text: str) -> str:
 
 
 def read_job_page(markup: str, url: str, prefix: str) -> dict:
-    """A job page of a careers site: its text, its title (JobPosting data, else the first <h1>), its place
-    (JobPosting data, else the first city or region the text names) and date. Blocks linking to other jobs (a
+    """A job page of a careers site: its text, its title (JobPosting or Comeet data, else the first <h1>), its
+    place (the same data, else the first city or region the text names) and date. Blocks linking to other jobs (a
     sidebar of other openings) are dropped first, so their text is not taken for this job's."""
     soup = BeautifulSoup(markup or "", "html.parser")
     others = _job_links(soup, url, prefix)
     for card in {id(c): c for c in (_card(a, others) for a in others)}.values():
         card.decompose()
     found, source = parse_posting(str(soup))
-    place = (found["location"] if source == "jobposting" else "") or place_in_text(found["text"])
-    return {"text": found["text"], "title": found["title"] if source == "jobposting" else node_text(soup.select_one("h1")),
+    stated = source != "page"
+    place = (found["location"] if stated else "") or place_in_text(found["text"])
+    return {"text": found["text"], "title": found["title"] if stated else node_text(soup.select_one("h1")),
             "location": place, "posted": found.get("posted", "")}
 
 

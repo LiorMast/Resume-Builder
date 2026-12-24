@@ -1,7 +1,7 @@
 """Read a job posting from a link, pasted text or a screenshot, and spot postings already in the tracker.
 
-Each step is a small function: normalize_url, fetch_posting (LinkedIn page → embedded JobPosting data → the page's
-own text), guess_fields (for pasted text), ocr_image, find_duplicates. Nothing here calls an LLM.
+Each step is a small function: normalize_url, fetch_posting (LinkedIn page → embedded JobPosting data → Comeet's page
+→ the page's own text), guess_fields (for pasted text), ocr_image, find_duplicates. Nothing here calls an LLM.
 """
 from __future__ import annotations
 
@@ -178,6 +178,34 @@ def parse_jsonld(html: str) -> dict | None:
     return None
 
 
+def comeet_fields(job: dict) -> dict:
+    """{title, company, location, text} of a job as Comeet describes it, in its API and in its own job pages."""
+    loc = job.get("location") or {}
+    place = (loc.get("name") or "").strip()
+    if not place or re.match(r"(?:https?://|www\.)", place, re.I):  # some companies name the location by their website
+        place = ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+    details = job.get("details") or (job.get("custom_fields") or {}).get("details") or []
+    return {"title": (job.get("name") or "").strip(), "company": job.get("company_name") or "", "location": place,
+            "text": "\n\n".join(f"{d.get('name') or ''}\n{html_to_text(d['value'])}".strip()
+                                for d in details if d.get("value"))}
+
+
+_COMEET_JOB = re.compile(r"\bPOSITION_DATA\s*=\s*")
+
+
+def parse_comeet_page(html: str) -> dict | None:
+    """A job page hosted by Comeet: its text is a template, and the job is in a variable of its script (null once the
+    job is closed)."""
+    start = _COMEET_JOB.search(html)
+    if start is None:
+        return None
+    try:
+        job, _ = json.JSONDecoder().raw_decode(html, start.end())
+    except ValueError:
+        return None
+    return comeet_fields(job) if isinstance(job, dict) else None
+
+
 def parse_page(html: str) -> dict:
     """Any page: the title and site name from meta tags, the text of <main>/<article> or the body."""
     soup = BeautifulSoup(html, "html.parser")
@@ -193,13 +221,20 @@ def parse_page(html: str) -> dict:
     return {"title": title, "company": meta("og:site_name"), "location": "", "text": html_to_text(str(body))}
 
 
+_UNFILLED = re.compile(r"\{\{[^{}]+\}\}")  # {{position.name}}: a page its script never filled in
+
+
 def parse_posting(html: str, *, linkedin: bool = False) -> tuple[dict, str]:
     """({title, company, location, text}, source) of a posting page: LinkedIn's guest page, the page's JobPosting
-    data, or else its own text with the fields guessed from it (source 'page')."""
-    for name, parser in (("linkedin", parse_linkedin if linkedin else None), ("jobposting", parse_jsonld)):
+    data, Comeet's page, or else its own text with the fields guessed from it (source 'page'; all empty when the page
+    is an unfilled template)."""
+    for name, parser in (("linkedin", parse_linkedin if linkedin else None), ("jobposting", parse_jsonld),
+                         ("comeet", parse_comeet_page)):
         if parser and (found := parser(html)) and found["text"]:
             return found, name
     found = parse_page(html)
+    if _UNFILLED.search(found["text"]):
+        return dict.fromkeys(("title", "company", "location", "text"), ""), "page"
     guessed = guess_fields(found["text"])
     return {k: found[k] or guessed[k] for k in ("title", "company", "location", "text")}, "page"
 
@@ -227,6 +262,8 @@ def fetch_posting(url: str) -> dict:
         out["sure"] = {k: bool(found[k]) for k in ("title", "company", "location")}
     out.update({k: found[k] for k in ("title", "company", "location", "text")}, source=source,
                complete=source != "page" and len(found["text"]) >= MIN_COMPLETE)
+    if not out["text"]:
+        out["error"] = "The page has no posting the app can read; the job may be closed."
     return out
 
 

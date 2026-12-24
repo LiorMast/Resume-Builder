@@ -322,3 +322,9 @@ def test_a_challenged_api_call_is_made_again_as_chrome_makes_it(monkeypatch):
     monkeypatch.setattr(B.curl_requests, "request", lambda *a, **kw: _Answer(429, challenge=True))
     with pytest.raises(B.PostingError, match="Cloudflare bot check"):
         B.http_get("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs", {"offset": 0})
+
+
+def test_a_careers_site_whose_job_pages_are_comeets():
+    from tests.test_postings import COMEET, COMEET_JOB
+    got = B.read_job_page(COMEET % json.dumps(COMEET_JOB), "https://www.comeet.com/jobs/acme/E6.001/x/CD.671", "/jobs")
+    assert (got["title"], got["location"]) == ("Backend Engineer", "Tel Aviv, Israel") and "3+ years" in got["text"]

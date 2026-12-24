@@ -7,7 +7,7 @@ import pytest
 
 from backend import postings
 from backend.postings import (PostingError, find_duplicates, guess_fields, html_to_text, normalize_url,
-                              parse_jsonld, parse_linkedin, parse_page, similarity)
+                              parse_comeet_page, parse_jsonld, parse_linkedin, parse_page, similarity)
 
 DESCRIPTION = ("<p>We are looking for a <b>Backend Engineer</b> to build our APIs.</p><ul><li>3+ years of Python</li>"
                "<li>SQL and Docker</li></ul><p>" + "Our platform serves millions of requests every day. " * 10 + "</p>")
@@ -30,6 +30,19 @@ JSONLD = """<html><head><script type="application/ld+json">%s</script></head><bo
 PLAIN = """<html><head><title>QA Engineer | Wix Careers</title><meta property="og:site_name" content="Wix"></head>
 <body><nav>Home Jobs About</nav><main><h1>QA Engineer</h1><p>Location: Tel Aviv</p><p>Test our editor.</p></main>
 <footer>© Wix</footer></body></html>"""
+
+# A job page hosted by Comeet: a template its script fills in, with the job itself in a variable of that script.
+COMEET = """<html><head><title>Job opportunity: Backend Engineer at Acme</title></head><body>
+<div><p>Thanks for your interest in {{company.name}}.</p><h2>{{ position.name }}</h2><p>Apply for this job</p></div>
+<script>var COMPANY_DATA = {"name": "Acme", "description": "<p>About; Acme</p>"};
+COMPANY_POSITIONS_DATA = null;
+POSITION_DATA = %s;
+CANDIDATE_DATA = null;</script></body></html>"""
+COMEET_JOB = {"name": "Backend Engineer ", "uid": "CD.671", "company_name": "Acme",
+              "location": {"name": "Tel Aviv, Israel", "city": "Tel Aviv-Yafo", "country": "IL"},
+              "custom_fields": {"details": [{"name": "Description", "value": DESCRIPTION},
+                                            {"name": "Requirements", "value": "<ul><li>Linux; {bash}</li></ul>"},
+                                            {"name": "Benefits", "value": None}]}}
 
 
 @pytest.mark.parametrize("url, expected", [
@@ -76,6 +89,18 @@ def test_parse_jsonld_unescapes_title():
     assert parse_jsonld(page)["title"] == "Backend – Team 7"
 
 
+def test_parse_comeet_page_reads_the_job_from_its_script():
+    got = parse_comeet_page(COMEET % json.dumps(COMEET_JOB))
+    assert (got["title"], got["company"], got["location"]) == ("Backend Engineer", "Acme", "Tel Aviv, Israel")
+    assert got["text"].startswith("Description\nWe are looking for a Backend Engineer")
+    assert got["text"].endswith("Requirements\n- Linux; {bash}")  # a section without text is left out
+
+
+@pytest.mark.parametrize("page", [COMEET % "null", COMEET % "{broken", COMEET % "[1]", PLAIN])
+def test_parse_comeet_page_without_a_job(page):
+    assert parse_comeet_page(page) is None
+
+
 def test_parse_page_falls_back_to_meta_and_main():
     got = parse_page(PLAIN)
     assert got["title"] == "QA Engineer | Wix Careers" and got["company"] == "Wix"
@@ -105,6 +130,21 @@ def test_fetch_posting_jsonld_then_page(monkeypatch):
     got = postings.fetch_posting("https://careers.wix.com/qa")
     assert got["source"] == "page" and not got["complete"] and not any(got["sure"].values())
     assert got["location"] == "Tel Aviv"  # guessed from the page text
+
+
+def test_fetch_posting_reads_comeet(monkeypatch):
+    _serve(monkeypatch, COMEET % json.dumps(COMEET_JOB))
+    got = postings.fetch_posting("https://www.comeet.com/jobs/acme/E6.001/backend-engineer/CD.671")
+    assert got["source"] == "comeet" and got["complete"] and all(got["sure"].values()) and got["error"] is None
+    assert "3+ years of Python" in got["text"] and "{{" not in got["text"]
+
+
+def test_fetch_posting_never_returns_an_unfilled_template(monkeypatch):
+    """A closed Comeet job, or any site whose page is only filled in by its script."""
+    _serve(monkeypatch, COMEET % "null")
+    got = postings.fetch_posting("https://www.comeet.com/jobs/acme/E6.001/backend-engineer/CD.671")
+    assert got["text"] == got["title"] == got["company"] == "" and not got["complete"]
+    assert "closed" in got["error"]
 
 
 def test_fetch_posting_reports_errors_instead_of_raising(monkeypatch):
