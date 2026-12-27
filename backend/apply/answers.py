@@ -66,6 +66,12 @@ def match_option(value: str, options: list[str]) -> str | None:
     return None
 
 
+def national_number(value: str, country: str) -> str:
+    """A phone number's digits, without the country code the form holds beside it (+972 52… with "Israel (+972)" → 52…)."""
+    digits, code = re.sub(r"\D", "", value), re.search(r"\(\+(\d+)\)", country)
+    return digits.removeprefix(code.group(1)) if code and value.strip().startswith("+") else digits
+
+
 def _wordings(field: dict) -> list[str]:
     return [normalize(field["label"]), *(normalize(a) for a in field["aliases"])]
 

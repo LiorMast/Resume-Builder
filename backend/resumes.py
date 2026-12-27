@@ -8,6 +8,7 @@ from tools.generate import (SKILLS_KEY, add_entries, apply_changes, bullet_text,
                             resume_slots)
 from tools.keywords import tag_keywords
 from tools.repository import retarget
+from tools.titles import TitleGroup, alternatives, clean_title, resume_title
 
 DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0,
                    "shorten_over": 1.5, "theme": themes.DEFAULT}
@@ -48,12 +49,18 @@ def allowed_statuses(options: dict) -> set[str]:
     return {"verified", *options["allow"]}
 
 
-def generate(title: str, posting: str, profile: dict, rows: list[dict], keywords, options: dict) -> dict:
-    """A fresh resume for a posting, with the job's generation options."""
+def title_keywords(group: TitleGroup | None) -> frozenset[str]:
+    return group.keywords if group else frozenset()
+
+
+def generate(title: str, posting: str, profile: dict, rows: list[dict], keywords, titles: list[TitleGroup],
+             options: dict, headline: str = "") -> dict:
+    """A fresh resume for a posting, with the job's generation options. `headline` is the title picked for it."""
+    headline, group = resume_title(title, titles, headline)
     return generate_resume(posting, profile, rows, keywords, statuses=allowed_statuses(options),
                            max_bullets=options["max_bullets"], max_projects=options["max_projects"],
                            skills_per_category=options["per_cat"], max_skill_categories=options["max_cats"],
-                           job_title=title)
+                           job_title=title, headline=headline, title_keywords=title_keywords(group))
 
 
 def job_resume(job: dict, short=()) -> dict:
@@ -62,21 +69,43 @@ def job_resume(job: dict, short=()) -> dict:
     if d.profile is None:
         raise NoProfile()
     options = options_for(job)
+    title, group = resume_title(job["title"], d.titles, job["headline"])
     if job.get("base_version_id"):
         version = store.get_version(job["base_version_id"])
         resume = retarget(version["resume"], tag_keywords(f"{job['title']}\n{job['posting']}", d.keywords),
                           d.keywords)
+        resume["title"] = title or default_title(d.profile)
     else:
-        resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, options)
+        resume = generate(job["title"], job["posting"], d.profile, d.rows, d.keywords, d.titles, options,
+                          job["headline"])
     resume["theme"] = options["theme"]
     # `added` holds bullets, and whole entries as just {entity}.
     add_entries(resume, d.profile, d.rows, d.keywords, [a["entity"] for a in job["added"] if "source" not in a],
-                statuses=allowed_statuses(options), max_bullets=options["max_bullets"])
+                statuses=allowed_statuses(options), max_bullets=options["max_bullets"],
+                title_keywords=title_keywords(group))
     resume = apply_changes(resume, d.keywords, edits=job["edits"], added=[a for a in job["added"] if "source" in a],
                            removed=job["removed"])
     if not short:
         return resume
     return use_shorts(resume, [s for s in shorts_for(job, resume) if s["slot"] in set(short)], d.keywords)
+
+
+def default_title(profile: dict | None) -> str:
+    """The title of a resume whose posting names none: the profile's Headline."""
+    return ((profile or {}).get("basics") or {}).get("label", "")
+
+
+def title_unclear(job: dict) -> bool:
+    """No title was picked and the posting's own says too little to work one out: the AI may be asked."""
+    return not resume_title(job["title"], store.data().titles, job["headline"])[0]
+
+
+def title_choices(job: dict, resume: dict) -> dict:
+    """What the job page offers as the resume's title: the posting's own ('' when unclear) and similar ones."""
+    d = store.data()
+    group = resume_title(job["title"], d.titles, job["headline"])[1]
+    return {"posting_title": clean_title(job["title"]), "guess_title": title_unclear(job),
+            "title_options": alternatives(group, resume["wanted"], d.keywords) if group else []}
 
 
 def shorts_for(job: dict, resume: dict) -> list[dict]:

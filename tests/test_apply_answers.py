@@ -149,3 +149,10 @@ def test_an_ambiguous_yes_or_no_is_not_picked():
     [a] = resolve([q("q1", "Are you legally authorized to work in Israel?", kind="choice",
                      options=["Yes, I am a citizen", "Yes, I have a work permit", "No"])], FIELDS, PROFILE)
     assert (a["source"], a["field"], a["known"]) == ("missing", "work_authorization", False)
+
+
+def test_a_phone_number_goes_beside_the_country_code_the_form_holds():
+    from backend.apply.answers import national_number
+    assert national_number("+972-52-123-4567", "Israel (+972)") == "521234567"
+    assert national_number("052-1234567", "Israel (+972)") == "0521234567"
+    assert national_number("+972-52-123-4567", "") == "972521234567"

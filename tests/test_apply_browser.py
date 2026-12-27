@@ -1,6 +1,7 @@
 """The browser layer on real Chromium: the form reader, the fillers and challenge detection (skipped without Chromium)."""
 import http.server
 import json
+import statistics
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -8,6 +9,8 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("playwright.sync_api")
+
+from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 
 from backend.apply import browser, driver  # noqa: E402
 from humanbrowser import chrome  # noqa: E402
@@ -319,6 +322,24 @@ def test_detect_challenge_code_and_login(page):
         assert browser.detect_challenge(page) == want, html
 
 
+MODAL = """<div id=outlet></div><label for=search>Search</label><input id=search><script>
+  document.getElementById("outlet").attachShadow({mode: "open"}).innerHTML = `<div role=dialog class=modal>
+    <label for=years>Years of Python</label><input id=years>
+    <fieldset><legend>Do you live in Israel?</legend><input type=radio name=live id=y><label for=y>Yes</label>
+      <input type=radio name=live id=n><label for=n>No</label></fieldset></div>`;
+</script>"""
+
+
+def test_a_form_inside_a_shadow_root_can_be_read_without_leaving_a_mark(page):
+    page.set_content(MODAL)
+    marks = "document.getElementById('outlet').shadowRoot.innerHTML.includes('data-rb-')"
+    read = browser.read_form(page.main_frame, within=".modal", mark=False)
+    assert [(q["label"], q["options"]) for q in read] == [("Years of Python", []), ("Do you live in Israel?", ["Yes", "No"])]
+    assert [page.locator(q["locator"]).count() for q in read] == [1, 2] and not page.evaluate(marks)
+    browser.read_form(page.main_frame, within=".modal")
+    assert page.evaluate(marks)
+
+
 def test_page_text_and_form_errors(page):
     page.set_content('<p>Apply now</p><label for=e>Email</label><input id=e aria-invalid=true>'
                      '<div role=alert>Please fix the errors below</div><span class="error" hidden>Old</span>'
@@ -331,6 +352,66 @@ def test_profile_dir_is_private(tmp_path, monkeypatch):
     monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
     folder = browser.profile_dir()
     assert folder == tmp_path / "browser" and folder.is_dir() and folder.stat().st_mode & 0o777 == 0o700
+
+
+class Window:
+    """A shown Chrome's tab on a desktop that takes its time (Wayland): asked to maximize, the window is maximized
+    `after` ms later (never, when None) and its page is redrawn at the new size `drawn` ms after that."""
+    def __init__(self, state="normal", after=0, drawn=0):
+        self.context, self.clock, self.asked = self, 0, []
+        self.state, self.after, self.drawn, self.at = state, after, drawn, None
+
+    def new_cdp_session(self, page):
+        return self
+
+    def send(self, method, params=None):
+        if method == "Browser.setWindowBounds":
+            self.asked.append(params["bounds"]["windowState"])
+            if self.state in ("minimized", "fullscreen") and self.asked[-1] != "normal":
+                raise PlaywrightError("To maximize a minimized or fullscreen window, restore it to normal state first.")
+            self.state = "normal"
+            self.at = self.clock if self.asked[-1] == "maximized" and self.after is not None else None
+        return {"windowId": 1, "bounds": {"windowState": "maximized" if self._since(self.after or 0) else self.state}}
+
+    def _since(self, ms):
+        return self.at is not None and self.clock >= self.at + ms
+
+    def detach(self):
+        pass
+
+    def wait_for_timeout(self, ms):
+        self.clock += ms
+
+    def evaluate(self, script):
+        return [1853, 927] if self._since((self.after or 0) + self.drawn) else [1365, 646]
+
+
+def test_maximizing_waits_until_the_page_has_its_new_size():
+    window = Window(after=900, drawn=300)
+    assert browser.maximize(window)
+    assert window.asked == ["maximized"] and window.evaluate("size") == [1853, 927]
+
+
+@pytest.mark.parametrize("state", ["minimized", "fullscreen"])
+def test_a_minimized_or_fullscreen_window_is_restored_before_maximizing(state):
+    window = Window(state)
+    assert browser.maximize(window) and window.asked == ["normal", "maximized"]
+
+
+def test_a_window_that_never_maximizes_is_used_as_it_is():
+    window = Window(after=None)
+    assert not browser.maximize(window)
+    assert window.clock == browser.MAXIMIZE_WAIT_MS
+
+
+def test_a_shown_browser_is_maximized_before_it_is_used_and_a_hidden_one_left_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    monkeypatch.setattr(browser.humanbrowser, "launch", lambda profile, **kw: NoChrome())
+    shared = browser.Browser()
+    shared._playwright = NoChrome()
+    assert shared.page(headed=True).asked == ["maximized"]
+    assert shared.page(headed=False).asked == []
+    shared.close()
 
 
 class NoChrome:
@@ -348,7 +429,7 @@ class NoChrome:
         return True
 
     def new_page(self):
-        return "page"
+        return Window()
 
     def close(self):
         pass
@@ -611,6 +692,18 @@ def test_comeet_opens_the_form_behind_apply_and_reads_it(page):
     assert recipe.submit_button(frame).count() == 1
 
 
+COMEET_JOB = "https://www.comeet.com/jobs/port/59.004/program-manager-marketing/FF.476"
+
+
+def test_a_closed_comeet_job_says_so_and_is_not_looked_at_any_further(page):
+    from backend.apply.sites import comeet
+    company = "https://www.comeet.com/jobs/port/59.004"  # where a closed job's link leads: its company's list
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<h1>Jobs at Port</h1>")
+               if route.request.url == company else route.fulfill(status=302, headers={"location": company}))
+    with pytest.raises(browser.DeadEnd, match="no longer posted"):
+        comeet.Comeet().open(page, COMEET_JOB)
+
+
 GOTFRIENDS_JOB = "https://www.gotfriends.co.il/jobslobby/software/web/143750/"
 GOTFRIENDS_STATE = """() => {
   const form = document.getElementById("CvFormGlobal"), file = form.querySelector("[name=fileCV]");
@@ -648,6 +741,43 @@ def test_gotfriends_without_the_send_cv_button_fails_plainly(page, monkeypatch):
     _gotfriends(page, "<h1>המשרה אינה פעילה</h1>")
     with pytest.raises(FillError, match="send-CV dialog"):
         gotfriends.GotFriends().open(page, GOTFRIENDS_JOB)
+
+
+# the site's cookie notice: a bar over the bottom of the window, above the dialog; a click outside the dialog's box
+# (as closing the notice is) closes the dialog
+GOTFRIENDS_COOKIES = """<div id=cookieBanner style="position:fixed;bottom:0;left:0;right:0;height:60%;background:#fff;z-index:99">
+  הצהרת שימוש בעוגיות (Cookies) <a id=rejectAll role=button tabindex=0>דחה הכל</a>
+  <a id=acceptAllBtn role=button tabindex=0>אישור</a></div><script>
+  for (const b of document.querySelectorAll("#cookieBanner a")) b.addEventListener("click", () => {
+    window.consent = b.id; document.getElementById("cookieBanner").style.display = "none";
+    document.getElementById("lightbox").style.display = "none"; });
+</script>"""
+
+
+def test_gotfriends_closes_the_cookie_notice_before_opening_the_dialog(page):
+    from backend.apply.sites import gotfriends
+    _gotfriends(page, (FORM.parent / "gotfriends.html").read_text().replace("</body>", GOTFRIENDS_COOKIES + "</body>"))
+    recipe = gotfriends.GotFriends()
+    frame = recipe.open(page, GOTFRIENDS_JOB)
+    assert page.evaluate("window.consent") == "rejectAll" and not page.locator("#cookieBanner").is_visible()
+    assert recipe.submit_button(frame).is_visible()
+
+
+def test_gotfriends_thank_you_page_is_the_confirmation(page):
+    from backend.apply.sites import gotfriends
+    _gotfriends(page, "<img class=thanksImage src=x>")  # it thanks you in a picture: there are no words to match
+    page.goto(GOTFRIENDS_JOB)
+    assert gotfriends.GotFriends().outcome(page) == ""
+    page.goto("https://www.gotfriends.co.il/thanksforcv/?p=143750&app=1")
+    assert gotfriends.GotFriends().outcome(page) == "confirmed"
+
+
+def test_a_submit_button_that_is_not_showing_was_not_sent(page):
+    from backend.apply.sites import gotfriends
+    _gotfriends(page, (FORM.parent / "gotfriends.html").read_text())
+    page.goto(GOTFRIENDS_JOB)  # the dialog holding it is closed
+    with pytest.raises(browser.NotSent, match="isn't showing"):
+        gotfriends.GotFriends().submit(page.main_frame)
 
 
 def test_a_greyed_out_submit_is_never_clicked(page):
@@ -803,6 +933,31 @@ def test_workday_reads_fills_and_walks_its_steps_to_submit(page, tmp_path):
     recipe.submit(frame)
     page.wait_for_selector("text=Application Submitted")
     assert recipe.outcome(page) == "confirmed"
+
+
+def _workday_source(page, tree: str) -> tuple:
+    """Workday's first step, whose "How did you hear about us?" finds only what is in `tree`."""
+    from backend.apply.sites import workday
+    _workday(page, WD_FORM.read_text().replace("Linkedin Jobs|Indeed|NVIDIA.COM", tree))
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    asked = recipe.questions(frame, WD_JOB)
+    answers = [dict(a, source="bank", known=True) for a in _answers(asked, source="Company website")]
+    return recipe, frame, asked, answers
+
+
+def test_workday_takes_a_near_match_and_says_it_is_not_your_answer(page):
+    recipe, frame, asked, answers = _workday_source(page, "Motorola Careers Website|Indeed")
+    recipe.fill(frame, asked, answers, {})
+    assert page.locator("[data-fkit-id='source--source'] [data-automation-id=selectedItem]").inner_text() == \
+        "Motorola Careers Website"
+    assert [(a["value"], a["source"], a["known"]) for a in answers] == [("Motorola Careers Website", "guessed", False)]
+
+
+def test_workday_keeps_your_answer_when_the_site_words_it_as_you_do(page):
+    recipe, frame, asked, answers = _workday_source(page, "Company Website|Indeed")
+    recipe.fill(frame, asked, answers, {})
+    assert [(a["value"], a["known"]) for a in answers] == [("Company website", True)]
 
 
 SF_JOB = "https://careers.quality-ai.com/job/Petach-_-Tikva-24477-Manual-QA-Tester/62327144/"
@@ -1152,3 +1307,198 @@ def test_a_chrome_you_closed_is_started_again(tmp_path, monkeypatch, site):
 
     with ThreadPoolExecutor(1) as thread:
         assert thread.submit(run).result(timeout=120)
+
+
+# ---------------------------------------------------------------- LinkedIn
+LI_JOB = "https://www.linkedin.com/jobs/view/4503127074/"
+LI_PAGE = (FORM.parent / "linkedin.html").read_text()
+LI_BUTTON = '<button type="button" aria-label="Easy Apply to this job" id="easy"><span>Easy Apply</span></button>'
+
+
+@pytest.fixture
+def linkedin(page, monkeypatch):
+    """LinkedIn's recipe with its long pauses cut short (its mouse, keys and wheel stay as they are)."""
+    from backend.apply.sites import linkedin
+    for name in ("READ_MS", "LOOK_MS", "FIELD_MS", "DONE_MS"):
+        monkeypatch.setattr(linkedin, name, (200, 400))
+
+    def serve(body=LI_PAGE):
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=body)
+                   if route.request.url.startswith("https://www.linkedin.com/") else route.abort())
+        recipe = linkedin.LinkedIn()
+        return recipe, recipe.open(page, recipe.form_url(LI_JOB))
+    return serve
+
+
+def _pick(asked, **values):
+    """Answers by a word in the question's label."""
+    return [{"qid": next(q["id"] for q in asked if word in q["label"]), "value": v} for word, v in values.items()]
+
+
+def _seen(page, *types):
+    return [e for e in page.evaluate("window.seen") if e["type"] in types]
+
+
+def test_linkedin_walks_easy_apply_to_submit_as_a_person_would(page, linkedin, tmp_path):
+    recipe, frame = linkedin()
+    asked = recipe.questions(frame, LI_JOB)
+    assert [(q["label"], q["kind"], q["required"]) for q in asked] == [
+        ("Email address", "choice", False), ("Phone country code", "choice", False),  # LinkedIn filled these in
+        ("Mobile phone number", "text", True), ("City", "text", False)]
+    assert asked[0]["options"] == ["dana@example.com", "old@example.com"]
+    keys = {q["locator"].removeprefix("#"): q["id"] for q in asked}
+    before = len(_seen(page, "change"))
+    recipe.fill(frame, asked, _pick(asked, Email="dana@example.com", Mobile="+972-52-123-4567", City="Tel Aviv"), {})
+    assert [keys[e["on"]] for e in _seen(page, "change")[before:]] == ["mobile_phone_number", "city"]  # the rest was right
+    assert recipe.next_page(frame)
+
+    asked = recipe.questions(frame, LI_JOB)
+    assert [(q["id"], q["kind"], q["required"]) for q in asked] == [("resume", "file", True)]
+    with pytest.raises(browser.FillError, match="No file for “Resume”"):
+        recipe.fill(frame, asked, [{"qid": "resume", "value": "my cv"}], {})
+    cv = tmp_path / "Dana_Levi_CV.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    recipe.fill(frame, asked, [{"qid": "resume", "value": "{{resume}}"}], {"{{resume}}": cv})
+    assert recipe.next_page(frame)
+
+    asked = recipe.questions(frame, LI_JOB)
+    assert [(q["label"], q["kind"], q["options"]) for q in asked] == [
+        ("How many years of work experience do you have with Python?", "text", []),
+        ("Are you legally authorized to work in Israel?", "choice", ["Yes", "No"]),
+        ("What is your level of English?", "choice", ["Basic", "Conversational", "Professional", "Native", "11"]),
+        ("Why do you want this job?", "long_text", [])]
+    why = "I built agents that plan, call tools and check their own work, twice."
+    recipe.fill(frame, asked, _pick(asked, Python="2", authorized="Yes", English="Professional", Why=why), {})
+    assert recipe.next_page(frame)
+
+    assert recipe.questions(frame, LI_JOB) == [] and page.evaluate("window.sent") is None
+    recipe.fill(frame, [], [], {})
+    assert not recipe.next_page(frame) and recipe.outcome(page) == ""
+    recipe.submit(frame)
+    page.wait_for_function("window.sent")
+    assert recipe.outcome(page) == "confirmed"
+    assert page.evaluate("window.sent") == {
+        "email": "dana@example.com", "country": "il", "phone": "521234567", "city": "Tel Aviv-Yafo, Tel Aviv District, Israel",
+        "resume": {"name": cv.name, "sent": "now"}, "years": "2", "allowed": "Yes", "english": "Professional", "why": why, "follow": False}
+    _as_a_person_would(page)
+
+
+def _as_a_person_would(page) -> None:
+    """What the page itself could tell about whoever used it."""
+    seen = page.evaluate("window.seen")
+    assert [e for e in seen if not e["trusted"]] == [] and page.evaluate("window.marks") == []
+    where, moves = (None, None), 0
+    for e in seen:  # every press is where the mouse travelled to
+        if e["type"] == "mousemove":
+            where, moves = (e["x"], e["y"]), moves + 1
+        elif e["type"] == "mousedown":
+            assert moves >= 5 and abs(e["x"] - where[0]) < 2 and abs(e["y"] - where[1]) < 2, e
+            moves = 0
+    keys = [e["at"] for e in seen if e["type"] == "keydown" and len(e["key"]) == 1]
+    gaps = [b - a for a, b in zip(keys, keys[1:]) if b - a < 1000]
+    assert len(keys) > 80 and statistics.pstdev(gaps) > 30 and min(gaps) > 40  # a key at a time, unevenly
+    assert len([e for e in seen if e["type"] == "wheel"]) > 5
+
+
+def test_linkedin_says_what_the_form_refuses(page, linkedin):
+    recipe, frame = linkedin()
+    recipe.questions(frame, LI_JOB)
+    with pytest.raises(browser.FillError, match="next step: Mobile phone number"):
+        recipe.next_page(frame)  # it is missing
+
+
+def test_linkedin_knows_a_question_again_when_its_page_makes_up_new_ids(page, linkedin):
+    recipe, frame = linkedin()
+    first = recipe.questions(frame, LI_JOB)
+    page.unroute("**/*")
+    recipe, frame = linkedin()
+    again = recipe.questions(frame, LI_JOB)
+    assert [q["locator"] for q in first] != [q["locator"] for q in again]
+    assert [q["id"] for q in first] == [q["id"] for q in again] == [
+        "email_address", "phone_country_code", "mobile_phone_number", "city"]
+
+
+def _linkedin_resume_step(linkedin, body, cv):
+    """The resume step, with an earlier CV picked and another of the new one's name; and the answer to it."""
+    cv.write_bytes(b"%PDF-1.4")
+    recipe, frame = linkedin(body.replace('phone number*", "tel"', 'phone number*", "tel", "521234567"'))
+    recipe.questions(frame, LI_JOB)
+    assert recipe.next_page(frame)
+    asked = recipe.questions(frame, LI_JOB)
+    assert [(q["id"], q["label"], q["kind"], q["required"]) for q in asked] == [("resume", "Resume", "file", True)]
+    return lambda: recipe.fill(frame, asked, [{"qid": "resume", "value": "{{resume}}"}], {"{{resume}}": cv})
+
+
+@pytest.mark.parametrize("change", [
+    ("resumes.unshift(", "void ("),                     # it takes nothing, and says nothing
+    ("resumes.unshift(", "resumes.push("),              # it takes the file, and leaves another picked
+    ("resumes.unshift(", "resumes.push(resumes.shift()); void ("),  # it takes nothing, and picks the old one of that name
+])
+def test_linkedin_never_goes_on_with_a_resume_you_sent_before(page, linkedin, tmp_path, monkeypatch, change):
+    monkeypatch.setattr("backend.apply.sites.linkedin.UPLOAD_WAIT_MS", 1500)
+    fill = _linkedin_resume_step(linkedin, LI_PAGE.replace(*change), tmp_path / "Dana_Levi_CV.pdf")
+    with pytest.raises(browser.FillError, match="did not take the CV"):
+        fill()
+
+
+def test_linkedin_asks_for_a_resume_when_none_was_sent_before(page, linkedin, tmp_path):
+    _linkedin_resume_step(linkedin, LI_PAGE.replace("const cards = ", "resumes.length = 0;\nconst cards = "), tmp_path / "cv.pdf")()
+    assert page.locator("#cards input:checked").get_attribute("aria-label") == "cv.pdf"
+
+
+def test_linkedin_says_when_there_is_nowhere_to_upload(page, linkedin, tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.apply.sites.linkedin.PICKER_WAIT_MS", 4000)
+    fill = _linkedin_resume_step(linkedin, LI_PAGE.replace("  box.click();\n", ""), tmp_path / "cv.pdf")
+    with pytest.raises(browser.FillError, match="did not take the CV"):
+        fill()
+
+
+def test_linkedin_tells_two_questions_of_the_same_words_apart(page, linkedin):
+    recipe, frame = linkedin(LI_PAGE.replace('"City*"', '"Mobile phone number*"'))
+    assert [q["id"] for q in recipe.questions(frame, LI_JOB)][2:] == ["mobile_phone_number", "mobile_phone_number#2"]
+
+
+def test_linkedin_picks_a_country_by_its_words(page, linkedin):
+    recipe, frame = linkedin()
+    asked = recipe.questions(frame, LI_JOB)
+    recipe.fill(frame, asked, _pick(asked, country="Germany (+49)", Mobile="+49 151 23456789"), {})
+    assert page.locator("select").nth(1).input_value() == "de"
+    assert page.locator("[type=tel]").input_value() == "15123456789"
+
+
+@pytest.mark.parametrize("card, error, says", [
+    ("<p>Application submitted</p><p>1 day ago</p>", "AlreadySent", "already applied"),
+    ("<p>No longer accepting applications</p>", "DeadEnd", "no longer accepts"),
+    ('<a href="https://acme.example/jobs/1" aria-label="Apply on company website">Apply</a>', "DeadEnd",
+     "Application form link"),
+])
+def test_linkedin_stops_where_easy_apply_cannot_work(page, linkedin, card, error, says):
+    recipe, frame = linkedin(LI_PAGE.replace(LI_BUTTON, card).replace(
+        'document.getElementById("easy").addEventListener', 'document.addEventListener'))
+    with pytest.raises(getattr(browser, error), match=says):
+        recipe.questions(frame, LI_JOB)
+
+
+def test_linkedin_words_hidden_in_the_page_say_nothing_about_you(page, linkedin):
+    recipe, frame = linkedin(LI_PAGE.replace("<main>", "<main><p hidden>Application submitted</p>"))
+    assert recipe.questions(frame, LI_JOB)
+
+
+@pytest.mark.parametrize("path", ["/checkpoint/challenge/AgE", "/login?session_redirect=x", "/authwall?trk=x"])
+def test_linkedins_checks_and_sign_in_are_for_you(page, linkedin, path):
+    recipe, _ = linkedin()
+    assert recipe.challenge(page) == ""
+    page.goto("https://www.linkedin.com" + path)
+    assert recipe.challenge(page) == "login"
+
+
+def test_linkedin_signed_out_asks_you_to_sign_in(page, linkedin):
+    recipe, _ = linkedin('<a data-tracking-control-name="public_jobs_nav-header-signin" href="/login">Sign in</a>')
+    assert recipe.challenge(page) == "login"
+
+
+def test_linkedin_never_presses_through_what_covers_a_button(page, linkedin):
+    recipe, frame = linkedin(LI_PAGE.replace("</main>", '</main><div style="position:fixed;inset:0;z-index:9"></div>'))
+    with pytest.raises(browser.FillError, match="could not be reached"):
+        recipe.questions(frame, LI_JOB)
+    assert _seen(page, "click") == []

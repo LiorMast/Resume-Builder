@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from backend.feed.detect import _HEB_CHAR, EMPLOYMENT, LEVEL_WORDS_RX, SENIORITY, WORK_MODELS, _norm_title
 from backend.feed.pool import Job, iso, now_utc, parse_time
 from tools.keywords import Keyword, tag_keywords
+from tools.titles import TitleGroup, match_title
 
 WINDOWS = {"today": 1, "three_days": 3, "week": 7, "two_weeks": 14, "month": 30, "all": None}
 NEW_HOURS = 48
@@ -70,36 +71,10 @@ def clean_profile(data) -> dict:
     }
 
 
-# Starting points for the title list of common roles, English and Hebrew. Edit freely on the setup page.
-STARTER_TITLES = {
-    "qa automation": ["QA Automation Engineer", "Automation Engineer", "Automation Developer", "SDET",
-                      "Software Developer in Test", "Test Automation Engineer", "QA Engineer",
-                      "מהנדס אוטומציה", "מפתח אוטומציה", "בודק אוטומציה", "מהנדס QA"],
-    "full stack": ["Full Stack Developer", "Full Stack Engineer", "Fullstack Developer", "Fullstack Engineer",
-                   "Web Developer", "מפתח Full Stack", "מפתח פולסטאק", "מפתח פול סטאק", "מפתח Fullstack"],
-    "backend": ["Backend Developer", "Backend Engineer", "Back End Developer", "Server Side Developer",
-                "Python Developer", "Node.js Developer", "מפתח Backend", "מפתח צד שרת"],
-    "frontend": ["Frontend Developer", "Frontend Engineer", "Front End Developer", "React Developer",
-                 "UI Developer", "מפתח Frontend", "מפתח צד לקוח"],
-    "devops": ["DevOps Engineer", "Site Reliability Engineer", "SRE", "Platform Engineer", "Cloud Engineer",
-               "Infrastructure Engineer", "מהנדס DevOps", "איש DevOps"],
-    "software engineer": ["Software Engineer", "Software Developer", "Software Development Engineer",
-                          "Developer", "Programmer", "מהנדס תוכנה", "מפתח תוכנה", "מתכנת"],
-    "support": ["Technical Support Engineer", "Support Engineer", "Application Support", "Production Support",
-                "Integration Engineer", "Implementation Engineer", "מהנדס תמיכה", "תמיכה טכנית", "מהנדס אינטגרציה"],
-    "data": ["Data Engineer", "Data Analyst", "BI Developer", "Data Scientist", "ETL Developer",
-             "מהנדס דאטה", "אנליסט נתונים", "מפתח BI"],
-}
-
-
-def suggest_titles(role: str) -> list[str]:
-    """Starter titles for a role name, matched loosely ('Junior Full-Stack Developer' -> full stack)."""
-    n = _norm_title(role).replace("fullstack", "full stack").replace("back end", "backend").replace(
-        "front end", "frontend")
-    for family, titles in STARTER_TITLES.items():
-        if family in n:
-            return list(titles)
-    return [role]
+def suggest_titles(role: str, titles: list[TitleGroup]) -> list[str]:
+    """The titles to look for in a role: those of its group in the title dictionary."""
+    group = match_title(role, titles)
+    return [group.name, *group.aliases] if group else [role]
 
 
 # ---------------------------------------------------------------- filtering

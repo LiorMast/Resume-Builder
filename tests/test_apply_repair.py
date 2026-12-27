@@ -4,7 +4,7 @@ import pytest
 pytest.importorskip("playwright.sync_api")
 
 from backend.apply import browser, driver, fixes, sites  # noqa: E402
-from backend.apply.browser import FillError, NotSent  # noqa: E402
+from backend.apply.browser import DeadEnd, FillError, NotSent  # noqa: E402
 from backend.apply.evidence import OpenFailed  # noqa: E402
 from tests.test_apply_browser import FORM, chromium, page, playwright  # noqa: E402, F401
 from tests.test_apply_evidence import oddco  # noqa: E402, F401
@@ -130,6 +130,37 @@ def test_a_form_that_does_not_open_leaves_its_evidence(chromium, oddco, monkeypa
         monkeypatch.setattr("backend.apply.sites.gotfriends.DIALOG_WAIT_MS", 500)
         driver.PlaywrightDriver(OneTab(tab)).open("gotfriends", oddco["url"], headed=False)
     assert e.value.evidence.title == "Join Oddco" and e.value.evidence.form_shot and tab.is_closed()
+
+
+def test_a_careful_page_that_does_not_open_is_not_marked_or_resized(chromium, oddco, monkeypatch):  # noqa: F811
+    class Stuck(sites.GENERIC.__class__):
+        careful = True
+
+        def open(self, page, url):  # noqa: F811
+            page.goto(url)
+            page.evaluate("""() => { window.touched = []; addEventListener("resize", () => touched.push("resize"));
+              new MutationObserver((all) => all.forEach((m) => touched.push(m.attributeName || m.addedNodes[0]?.nodeName)))
+                .observe(document, {subtree: true, childList: true, attributes: true}); }""")
+            raise FillError("The dialog did not open.")
+    monkeypatch.setattr(sites, "load", lambda: {"recorded": [], "trusted": {}})
+    monkeypatch.setattr(sites, "GENERIC", Stuck())
+    tab, touched = chromium.new_page(), []
+    monkeypatch.setattr(tab, "close", lambda: touched.extend(tab.evaluate("window.touched")))
+    with pytest.raises(OpenFailed) as e:
+        driver.PlaywrightDriver(OneTab(tab)).open("generic", oddco["url"], headed=False)
+    assert touched == [] and e.value.evidence.form_shot
+
+
+def test_a_page_where_nothing_can_work_closes_and_says_why_as_it_is(chromium, oddco, monkeypatch):  # noqa: F811
+    class Closed(sites.GENERIC.__class__):
+        def open(self, page, url):  # noqa: F811
+            raise DeadEnd("This job is no longer posted.")
+    monkeypatch.setattr(sites, "load", lambda: {"recorded": [], "trusted": {}})
+    monkeypatch.setattr(sites, "GENERIC", Closed())
+    tab = chromium.new_page()
+    with pytest.raises(DeadEnd, match="no longer posted"):
+        driver.PlaywrightDriver(OneTab(tab)).open("generic", oddco["url"], headed=False)
+    assert tab.is_closed()
 
 
 def test_a_session_says_early_that_the_form_was_sent(page, oddco):  # noqa: F811

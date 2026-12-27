@@ -155,6 +155,8 @@ def test_import_export_round_trip(store, tmp_path):
     (comp / "keywords.json").write_text(json.dumps({"Linux": {"category": "Systems & Networking",
                                                               "aliases": ["Linux", "לינוקס"]}},
                                                    indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    (comp / "titles.json").write_text(json.dumps({"QA Engineer": {"aliases": ["בודק תוכנה"], "keywords": ["Linux"]}},
+                                                 indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     added = new_part("exp_bullet", "dell", "", "Patched Linux.", {"Linux"}, status="verified")
     (comp / "custom_parts.json").write_text(json.dumps({"added": [added], "retired": {}}, indent=2) + "\n",
                                             encoding="utf-8")
@@ -164,7 +166,7 @@ def test_import_export_round_trip(store, tmp_path):
     assert len(store.profile_versions_list()) == 2 and store.get_profile()[1] == profile
     out = tmp_path / "out"
     export_files(out, echo=lambda *_: None)
-    for name in ("resume_parts.csv", "keywords.json", "custom_parts.json"):
+    for name in ("resume_parts.csv", "keywords.json", "titles.json", "custom_parts.json"):
         assert (out / "components" / name).read_bytes() == (comp / name).read_bytes(), name
     assert (out / "profile" / "test_person_profile.json").read_text(encoding="utf-8") == \
         (prof / "test_person_profile.json").read_text(encoding="utf-8")

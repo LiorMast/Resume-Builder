@@ -44,7 +44,7 @@ class PlaywrightSession:
         return self.recipe.next_page(self.frame)
 
     def screenshot(self) -> bytes:
-        return browser.form_shot(self.page, self.frame)
+        return browser.window_shot(self.page) if self.recipe.careful else browser.form_shot(self.page, self.frame)
 
     def submit(self) -> str:
         self._before = browser.page_text(self.page)
@@ -56,7 +56,7 @@ class PlaywrightSession:
         deadline = time.monotonic() + OUTCOME_WAIT
         while True:
             result = self.recipe.outcome(self.page, self._before)
-            if result == "confirmed" or time.monotonic() > deadline or browser.detect_challenge(self.page):
+            if result == "confirmed" or time.monotonic() > deadline or self.recipe.challenge(self.page):
                 break
             self.page.wait_for_timeout(1000)
         self.errors = [] if result == "confirmed" else self._form_errors()
@@ -72,7 +72,7 @@ class PlaywrightSession:
         return errors
 
     def challenge(self) -> str:
-        return browser.detect_challenge(self.page)
+        return self.recipe.challenge(self.page)
 
     def solve_captcha(self) -> str:
         return solve_captcha(self.page)
@@ -85,7 +85,7 @@ class PlaywrightSession:
         self.recipe.enter_code(self.page, code)
 
     def evidence(self) -> evidence.Evidence:
-        return evidence.capture(self.page, self.frame, self.watcher)
+        return evidence.capture(self.page, self.frame, self.watcher, careful=self.recipe.careful)
 
     def values(self) -> list[dict]:
         return browser.read_values(self.frame)
@@ -117,7 +117,11 @@ class PlaywrightDriver:
         try:
             with step("load page", recipe.key):
                 return PlaywrightSession(recipe, page, url, watcher)
+        except browser.DeadEnd:
+            page.close()
+            raise
         except Exception as e:
-            seen = evidence.capture(page, browser.best_frame(page), watcher)
+            frame = page.main_frame if recipe.careful else browser.best_frame(page)  # finding the best marks the page
+            seen = evidence.capture(page, frame, watcher, careful=recipe.careful)
             page.close()
             raise evidence.OpenFailed(str(e) or type(e).__name__, seen) from e

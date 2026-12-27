@@ -10,7 +10,8 @@ from backend.apply.browser import BrowserBusy
 from tests.fake_browser import FakeSession
 from tests.fake_llm import FakeClient
 from tests.test_apply_fixes import GOOD, reply, step
-from tests.test_apply_runner import KNOWN, NO_WINDOW, StartFailed, ctx, new_app, q, seeded  # noqa: F401
+from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, StartFailed, careful, ctx, new_app, q,  # noqa: F401
+                                     seeded)
 from tools.llm import LLMStop
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -322,3 +323,14 @@ def test_a_reported_failure_stays_failed_without_a_diagnosis(monkeypatch, troubl
         assert "Not logged in" in got["diagnosis"]["note"]
     else:
         assert store.list_events(got["id"])[-1]["kind"] == "diagnosis"
+
+
+def test_a_careful_site_is_diagnosed_but_never_run_again(tmp_path, careful):  # noqa: F811
+    app, client = new_app(), FakeClient([reply()])
+    store.update_application(app["id"], apply_url=CAREFUL_URL)
+    context = ctx(tmp_path, FakeSession(KNOWN, fail_on="fill"))
+    context.recover = lambda *args: healing.recover(*args, client=client)
+    runner.run(store.get_application(app["id"]), context)
+    got = store.get_application(app["id"])
+    assert got["status"] == "failed" and len(context.driver.opened) == 1 and kinds(client) == [""]
+    assert got["diagnosis"]["cause"] == "c" and got["fix"] is None

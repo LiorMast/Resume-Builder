@@ -1,7 +1,7 @@
 """All database reads and writes. Data comes back as plain dicts and lists in the shapes tools/* already use.
 
-Parts, compiled keywords, the keyword index and the profile are cached in memory (`data()`) and reloaded when the
-`revision` document changes; every write that touches them bumps it, including the build's.
+Parts, compiled keywords and titles, the keyword index and the profile are cached in memory (`data()`) and reloaded when
+the `revision` document changes; every write that touches them bumps it, including the build's.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from backend.db import (application_events, applications, documents, engine, fee
 from tools.keywords import INDEX_COLUMNS, parse_keywords
 from tools.library import CSV_COLUMNS
 from tools.profile_edit import prepare_profile
+from tools.titles import default_titles, parse_titles
 
 LIST_COLUMNS = ("keywords", "profile_facts", "tracks", "sources")
 KEEP_PROFILE_VERSIONS = 50
@@ -53,7 +54,7 @@ def _bump(c) -> None:
                    "SET value = to_json((documents.value #>> '{}')::int + 1), updated_at = now()"))
 
 
-CACHED_DOCS = {"keywords"}  # documents that are part of `data()`
+CACHED_DOCS = {"keywords", "titles"}  # documents that are part of `data()`
 
 
 def put_doc(key: str, value) -> None:
@@ -74,6 +75,7 @@ class Data:
     rows: list[dict] = field(default_factory=list)
     by_id: dict[str, dict] = field(default_factory=dict)
     keywords: list = field(default_factory=list)
+    titles: list = field(default_factory=list)
     index: list[dict] = field(default_factory=list)
     profile: dict | None = None
     profile_version: int | None = None
@@ -84,7 +86,7 @@ _data_lock = threading.Lock()
 
 
 def data() -> Data:
-    """Parts, compiled keywords, keyword index and profile, reloaded when the revision changes."""
+    """Parts, compiled keywords and titles, keyword index and profile, reloaded when the revision changes."""
     global _data
     rev = revision()
     if rev != _data.revision:
@@ -92,8 +94,10 @@ def data() -> Data:
             if rev != _data.revision:
                 rows = load_parts()
                 version, profile = get_profile()
+                titles = get_doc("titles")
                 _data = Data(revision=rev, rows=rows, by_id={r["part_id"]: r for r in rows},
-                             keywords=parse_keywords(get_doc("keywords", {})), index=load_index(),
+                             keywords=parse_keywords(get_doc("keywords", {})),
+                             titles=parse_titles(default_titles() if titles is None else titles), index=load_index(),
                              profile=profile, profile_version=version)
     return _data
 
@@ -248,7 +252,7 @@ def llm_cache_items() -> list[tuple[str, object]]:
 
 # ---------------------------------------------------------------- jobs and links
 JOB_FIELDS = ("title", "company", "location", "posting", "notes", "apply_url", "contacts", "options", "edits", "added",
-              "removed", "shorts", "base_version_id", "sent_version_id", "sent_at", "coverage")
+              "removed", "shorts", "base_version_id", "sent_version_id", "sent_at", "coverage", "headline")
 
 
 class LinkTaken(Exception):
@@ -319,6 +323,13 @@ def set_coverage(job_id: int, coverage: dict) -> None:
     """Remember the last computed coverage for the jobs list (does not count as an edit)."""
     with engine().begin() as c:
         c.execute(update(jobs).where(jobs.c.id == job_id).values(coverage=coverage))
+
+
+def set_guessed_headline(job_id: int, job_title: str, headline: str) -> None:
+    """Keep the title the AI gave a job's resume, unless the user picked one or renamed the job while it was asked."""
+    with engine().begin() as c:
+        c.execute(update(jobs).where(jobs.c.id == job_id, jobs.c.title == job_title, jobs.c.headline == "")
+                  .values(headline=headline))
 
 
 def delete_job(job_id: int) -> None:
@@ -523,6 +534,15 @@ def add_event(app_id: int, kind: str, message: str, shot: bytes | None = None) -
     with engine().begin() as c:
         return c.execute(insert(application_events).values(application_id=app_id, kind=kind, message=message,
                                                            shot=shot).returning(application_events.c.id)).scalar()
+
+
+def opened_today(recipe: str, besides: int) -> int:
+    """How many applications other than `besides` had their form opened with this recipe in the last 24 hours."""
+    e, a = application_events.c, applications.c
+    with engine().connect() as c:
+        return c.execute(select(func.count(e.application_id.distinct())).join_from(application_events, applications)
+                         .where(a.recipe == recipe, a.id != besides, e.kind == "opened",
+                                e.at > func.now() - dt.timedelta(hours=24))).scalar()
 
 
 def list_events(app_id: int) -> list[dict]:

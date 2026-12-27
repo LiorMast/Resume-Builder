@@ -22,7 +22,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Frame, Locator, Page
 
 from backend.apply import browser
-from backend.apply.answers import match_option
+from backend.apply.answers import match_option, national_number
 from backend.apply.browser import FillError
 from backend.apply.model import normalize
 from backend.apply.sites.generic import Generic, confirmed, settle
@@ -223,13 +223,17 @@ class Workday(Generic):
             if widget == "list":
                 self._pick_list(frame, block, values[0], q["label"])
             elif widget == "prompt":
-                for v in values:
-                    self._pick_prompt(frame, block, v, q["label"])
+                picked = [self._pick_prompt(frame, block, v, q["label"]) for v in values]
+                if not all(_loose(v, [p]) for v, p in zip(values, picked)):  # a near match: you see it before it is sent
+                    answer.update(value=picked if isinstance(value, list) else picked[0], source="guessed", known=False)
             elif widget == "date":
                 self._type_date(block, values[0])
             elif widget == "text":
                 box = block.locator("textarea, input").first
-                browser.type_text(box, self._phone(block, values[0]) if q["name"] == "phoneNumber" else values[0])
+                if q["name"] == "phoneNumber":
+                    code = frame.locator("[data-automation-id=formField-countryPhoneCode]").locator(PILL)
+                    values = [national_number(values[0], " ".join(_texts(code)))]
+                browser.type_text(box, values[0])
                 box.blur()
             else:  # radio buttons, check boxes and the CV: the generic fillers, on the block's own controls
                 inner = {"radio": "input[type=radio]", "check": "input[type=checkbox]", "file": "input[type=file]"}
@@ -254,30 +258,34 @@ class Workday(Generic):
             raise FillError(f"No option “{value}” for “{label}”")
         human.click(options.nth(texts.index(choice)))
 
-    def _pick_prompt(self, frame: Frame, block: Locator, value: str, label: str) -> None:
-        """Search for the value (Enter) and take what it found: Workday picks a single match by itself. Another pick
-        already there (an earlier draft's) is cleared first."""
+    def _pick_prompt(self, frame: Frame, block: Locator, value: str, label: str) -> str:
+        """Search for the value (Enter) and take what it found: Workday picks a single match by itself. When it finds
+        nothing, search for its last word (Company website → Motorola Careers Website). Another pick already there (an
+        earlier draft's) is cleared first. Returns what was picked."""
         pills = block.locator(PILL)
-        if _loose(value, _texts(pills)):
-            return
+        if held := _loose(value, _texts(pills)):
+            return held
         while pills.count():
             human.click(pills.first.locator("[data-automation-id=DELETE_charm]"))
             frame.page.wait_for_timeout(300)
-        human.click(block.locator("[data-automation-id=multiselectInputContainer]").first)
         keyboard = frame.page.keyboard
-        keyboard.type(value, delay=random.uniform(60, 140))
-        keyboard.press("Enter")
-        frame.page.wait_for_timeout(SEARCH_WAIT_MS)
-        if not _loose(value, _texts(pills)):
-            options = _wait_options(frame, PROMPT_OPTIONS)
-            texts = _texts(options)
-            choice = _loose(value, texts)
-            if choice is not None:
-                human.click(options.nth(texts.index(choice)))
-                frame.page.wait_for_timeout(500)
-        keyboard.press("Escape")  # its list may stay open over the next field
-        if not _loose(value, _texts(pills)):
-            raise FillError(f"No option “{value}” for “{label}”")
+        for search in dict.fromkeys([value, *value.split()[-1:]]):
+            human.click(block.locator("[data-automation-id=multiselectInputContainer]").first)
+            keyboard.press("ControlOrMeta+a")  # over the search before it
+            keyboard.type(search, delay=random.uniform(60, 140))
+            keyboard.press("Enter")
+            frame.page.wait_for_timeout(SEARCH_WAIT_MS)
+            if not _loose(search, _texts(pills)):
+                options = _wait_options(frame, PROMPT_OPTIONS)
+                texts = _texts(options)
+                choice = _loose(search, texts)
+                if choice is not None:
+                    human.click(options.nth(texts.index(choice)))
+                    frame.page.wait_for_timeout(500)
+            keyboard.press("Escape")  # its list may stay open over the next field
+            if picked := _loose(search, _texts(pills)):
+                return picked
+        raise FillError(f"No option “{value}” for “{label}”")
 
     @staticmethod
     def _type_date(block: Locator, value: str) -> None:
@@ -293,16 +301,6 @@ class Workday(Generic):
         human.click(block.locator("[data-automation-id=dateInputWrapper]").first)
         block.page.keyboard.type("".join(parts[p] for p in shown), delay=random.uniform(60, 140))
         block.locator("input").last.blur()
-
-    @staticmethod
-    def _phone(block: Locator, value: str) -> str:
-        """The number without the country code the field's code picker already holds (+972 52… → 52…)."""
-        digits = re.sub(r"\D", "", value)
-        picker = block.page.locator("[data-automation-id=formField-countryPhoneCode]")
-        code = re.search(r"\(\+(\d+)\)", " ".join(_texts(picker.locator(PILL)))) if picker.count() else None
-        if value.strip().startswith("+") and code and digits.startswith(code.group(1)):
-            return digits[len(code.group(1)):]
-        return digits
 
     @staticmethod
     def _clear_uploads(block: Locator) -> None:

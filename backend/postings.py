@@ -154,6 +154,8 @@ def _job_postings(node):
 def _location(loc) -> str:
     loc = loc[0] if isinstance(loc, list) and loc else loc
     addr = loc.get("address", {}) if isinstance(loc, dict) else {}
+    if isinstance(addr, list):  # AllJobs lists every city of a job
+        addr = addr[0] if addr else {}
     if isinstance(addr, str):
         return addr
     parts = [addr.get(k) for k in ("addressLocality", "addressRegion", "addressCountry")]

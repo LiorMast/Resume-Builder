@@ -63,7 +63,7 @@ export function RolesTab({ profile }: { profile: FeedProfile }) {
           {adding ? <Loader2 className="animate-spin" /> : <Plus />}Add role
         </Button>
       </form>
-      <p className="text-muted-foreground text-xs">Common roles (QA automation, full stack, backend, frontend, DevOps, software engineer, support, data) start with a list of English and Hebrew titles you can edit.</p>
+      <p className="text-muted-foreground text-xs">A role in the title dictionary (under Settings) starts with that group's English and Hebrew titles, which you can edit.</p>
       <Button disabled={!dirty || save.isPending} onClick={() => save.mutate({ ...profile, roles: toRoles(draft) })}>
         {save.isPending ? <Loader2 className="animate-spin" /> : <Save />}Save roles
       </Button>

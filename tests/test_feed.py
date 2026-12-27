@@ -731,9 +731,11 @@ def test_apply_query_merges_or_starts_fresh():
 
 
 def test_suggest_titles():
-    assert "SDET" in F.suggest_titles("Junior QA Automation Engineer")
-    assert "מפתח פולסטאק" in F.suggest_titles("Junior Full-Stack Developer")
-    assert F.suggest_titles("Astronaut") == ["Astronaut"]
+    from tools.titles import default_titles, parse_titles
+    titles = parse_titles(default_titles())
+    assert "SDET" in F.suggest_titles("Junior QA Automation Engineer", titles)
+    assert "פולסטאק" in F.suggest_titles("Junior Full-Stack Developer", titles)
+    assert F.suggest_titles("Astronaut", titles) == ["Astronaut"]
 
 
 def test_parse_time_falls_back_to_leading_date():

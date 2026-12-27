@@ -14,6 +14,7 @@ back out in exactly these formats, and `import-files` reads them in. The descrip
 | `resume_parts.csv` (`parts`) | generated | One row per unique resume part (summary, bullet, project write-up, skills line …) |
 | `keyword_index.csv` (`keyword_index`) | generated | One row per keyword: how many parts and resumes use it, and the best verified parts |
 | `keywords.json` (`documents.keywords`) | curated | Keyword dictionary: canonical name → category, English/Hebrew aliases, optional regex. Edited in Settings; the repository copy is the seed |
+| `titles.json` (`documents.titles`) | curated | Title dictionary: similar job titles, grouped, with the keywords that go with them. Edited in Settings; the repository copy is used until one is saved |
 | `status_overrides.json` (`documents.status_overrides`) | curated | Deterministic guards and manual per-part corrections. Edited in Settings |
 | `custom_parts.json` (`documents.custom_parts`) | written by the app | Parts added or replaced while editing a resume: `added` parts are merged into every build (a status chosen when saving wins over the fact-check), `retired` part ids are dropped |
 | `resumes/` (`resume_versions`) | written by the app | Saved resume versions, each with the job and posting it was made for |
@@ -133,9 +134,22 @@ Aliases match whole words, case-insensitively; Hebrew aliases also match with on
 `C`, `React` (not React Native), `.NET`, `LESS` and `Excel`. Use the same dictionary to tag job postings, so
 postings and parts share one vocabulary.
 
+## `titles.json`
+
+`{"Backend Developer": {"aliases": ["Backend Engineer", "Backend", "..."], "keywords": ["Microservices", "..."]}}`.
+A posting belongs to the group with the longest name or alias found in its title (hyphens count as spaces, case and
+Hebrew gender endings such as `/ת` are ignored); on a tie the first group wins, and a title may be in one group only.
+The name heads the resume when the posting has no readable English title. Aliases that name a role in English
+("Backend Engineer", not "Backend") are offered as other titles for the resume. `keywords` are names from
+`keywords.json`; they only choose between sentences that fit a posting equally well, and never count as asked for. Changes
+apply at once, without a rebuild. The job feed suggests a new role's titles from the same groups.
+
 ## What is sent to the LLM
 
 Only resume parts (contact lines are never parts) and a redacted fact sheet: facts, dates and skill names,
 without name, contact details, location, assessment scores or fact statuses. The national ID number and street
 address from the gradesheet are never stored anywhere in this project. Note: on the Gemini free tier, Google may
 use submitted data to improve its products (Lior accepted this on 2026-11-18). Groq receives the same redacted data.
+
+A posting whose job title is unclear is sent on its own (its title, the first 6,000 characters of its text and the
+title dictionary's group names) to the provider chosen in Settings, to name the job.

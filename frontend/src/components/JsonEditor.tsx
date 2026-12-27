@@ -9,7 +9,8 @@ interface Props {
   label: string
 }
 
-/** JSON in a text box: shows parse errors as you type and hands back the parsed value when it is valid. */
+/** JSON in a text box `rows` lines tall that scrolls: shows parse errors as you type and hands back the parsed value
+ *  when it is valid. */
 export function JsonEditor({ value, onChange, problems = [], rows = 24, label }: Props) {
   const [text, setText] = useState(() => JSON.stringify(value, null, 2))
   const [error, setError] = useState<string | null>(null)
@@ -25,7 +26,7 @@ export function JsonEditor({ value, onChange, problems = [], rows = 24, label }:
         value={text}
         rows={rows}
         spellCheck={false}
-        className="bg-card font-mono text-[12.5px] leading-relaxed"
+        className="bg-card field-sizing-fixed font-mono text-[12.5px] leading-relaxed"
         onChange={(e) => {
           setText(e.target.value)
           try {

@@ -14,6 +14,7 @@ from playwright.sync_api import Frame, Locator, Page, sync_playwright
 import humanbrowser
 from backend.apply.answers import YES, match_option
 from backend.apply.model import normalize
+from backend.apply.timing import log
 from humanbrowser import captchas, human
 from humanbrowser.platforms import Lock
 
@@ -21,6 +22,7 @@ BUSY = "Another copy of the app is using the browser."
 TYPE_LIMIT = 200          # longer answers are pasted (fill), shorter ones typed
 OPTION_WAIT_MS = 3000     # how long a combobox may take to show its options
 LOCK_FILE = "resume-builder.lock"
+MAXIMIZE_WAIT_MS = 5000   # how long the desktop may take to maximize a window
 
 
 class BrowserBusy(Exception):
@@ -32,7 +34,15 @@ class FillError(Exception):
 
 
 class NotSent(FillError):
-    """Submit could not be clicked (there is none, or it stays greyed out): nothing was sent."""
+    """Submit could not be clicked (there is none, or it stays hidden or greyed out): nothing was sent."""
+
+
+class DeadEnd(FillError):
+    """Nothing done on this page could work (the job is closed, say): the message says why, and it isn't repaired."""
+
+
+class AlreadySent(DeadEnd):
+    """The site says you already applied to this job."""
 
 
 def profile_dir() -> Path:
@@ -54,6 +64,30 @@ def lock_profile(folder: Path) -> Lock:
 
 def has_display() -> bool:
     return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def maximize(page: Page) -> bool:
+    """Maximize the page's window, and wait until it is and the page has its new size: the desktop resizes it a moment
+    later, and a click aimed before that lands somewhere else. False when it never gets there."""
+    try:
+        chrome = page.context.new_cdp_session(page)
+        window = chrome.send("Browser.getWindowForTarget")
+        states = ["normal"] if window["bounds"].get("windowState") in ("minimized", "fullscreen") else []
+        for state in [*states, "maximized"]:  # Chrome maximizes only a normal window
+            chrome.send("Browser.setWindowBounds", {"windowId": window["windowId"], "bounds": {"windowState": state}})
+        size, steady = None, 0
+        for _ in range(MAXIMIZE_WAIT_MS // 100):
+            page.wait_for_timeout(100)
+            now = page.evaluate("() => [innerWidth, innerHeight]")
+            state = chrome.send("Browser.getWindowBounds", {"windowId": window["windowId"]})["bounds"].get("windowState")
+            steady = steady + 1 if state == "maximized" and now == size else 0
+            size = now
+            if steady == 5:
+                chrome.detach()
+                return True
+    except PlaywrightError:  # a window that can't be asked is used as it is
+        pass
+    return False
 
 
 class Browser:
@@ -88,7 +122,10 @@ class Browser:
                 session.close()
                 raise
             self._session, self._headed = session, headed
-        return self._session.new_page()
+        page = self._session.new_page()
+        if headed and not maximize(page):
+            log.warning("the browser window did not maximize: going on with it as it is")
+        return page
 
     def close(self) -> None:
         if self._session is not None:
@@ -146,8 +183,8 @@ const shown = (el) => visible(el) || [...(el.labels || [])].some(visible)
   || (el.type === "file" && el.form && visible(el.form));  // a CV input behind a styled "attach" button
 """
 
-FORM_READER_JS = "(within) => {" + _JS_HELPERS + r"""
-const root = within ? document.querySelector(within) : document;
+FORM_READER_JS = "([within, mark]) => {" + _JS_HELPERS + r"""
+const root = within ? deepAll(document, within)[0] : document;
 if (!root) return [];
 const HONEYPOT = /leave (this|it)( field)? (blank|empty)/i;
 const unstar = (s) => s.replace(/^\s*\*+\s*|\s*\*+\s*$/g, "");
@@ -202,7 +239,7 @@ for (const el of controls) {
   required = Boolean(required) || starred(label);
   label = unstar(label);
   const id = unique(el.getAttribute("name") || el.id || slug(label));
-  for (const t of tagged) t.setAttribute("data-rb-q", id);
+  if (mark) for (const t of tagged) t.setAttribute("data-rb-q", id);
   questions.push({id, label, kind, required, options, name: el.getAttribute("name") || "",
                   accept: type === "file" ? (el.getAttribute("accept") || "") : "",
                   locator: stable(el, tag, type, id)});
@@ -255,10 +292,16 @@ _ELEMENT_JS = ("(e) => ({tag: e.tagName.toLowerCase(), type: (e.getAttribute('ty
                "role: (e.getAttribute('role') || '').toLowerCase()})")
 
 
-def read_form(frame: Frame, within: str = "") -> list[dict]:
+def element(control: Locator) -> dict:
+    """What a control is: its {tag, type, role}, in lower case."""
+    return control.evaluate(_ELEMENT_JS)
+
+
+def read_form(frame: Frame, within: str = "", mark: bool = True) -> list[dict]:
     """The questions of the frame's visible form controls (inside the element `within` selects, when given), in page
-    order, web components' shadow roots included; each control is tagged data-rb-q."""
-    return frame.evaluate(FORM_READER_JS, within)
+    order, web components' shadow roots included. Each control is tagged data-rb-q, which also finds one that has no
+    id or name of its own; without `mark` nothing is written into the page."""
+    return frame.evaluate(FORM_READER_JS, [within, mark])
 
 
 _BLOCKS_JS = "(sel) => {" + _JS_HELPERS + r"""
@@ -403,6 +446,11 @@ def open_with(page: Page, button: Locator, shows: str, wait_ms: int) -> bool:
     return False
 
 
+def window_shot(page: Page) -> bytes:
+    """A screenshot of what the window shows, that the page can't notice (hiding the caret writes a style into it)."""
+    return page.screenshot(caret="initial")
+
+
 def form_shot(page: Page, frame: Frame) -> bytes:
     """A screenshot of the form: its iframe alone when it has one (a cross-site iframe paints only once
     scrolled into view, so a full-page shot can show it blank), else the whole page."""
@@ -496,7 +544,7 @@ def fill_answer(frame: Frame, question: dict, answer: dict, files: dict[str, Pat
         return
     controls = frame.locator(question["locator"])
     control = controls.first
-    info = control.evaluate(_ELEMENT_JS)
+    info = element(control)
     label = question.get("label", "")
     values = value if isinstance(value, list) else [str(value)]
     if info["type"] == "file":

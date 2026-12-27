@@ -35,6 +35,14 @@ FORM_ERROR = "The form shows an error after Submit: see the screenshot and the l
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
 SENT_EARLY = "The page says thank you before Submit: the fix may have sent it. Check whether it was sent."
 TIMED_OUT = "Nobody answered in 10 minutes."
+DAILY_CAREFUL = 2      # applications a day on a site whose recipe is careful
+TOO_MANY = (f"On this site the app works on at most {DAILY_CAREFUL} applications a day, so your account there doesn't look "
+            "automated: try again tomorrow, or apply by hand.")
+NEEDS_WINDOW = ("On this site the app only works in a window you can see, and none would open (is the desktop locked or "
+                "disconnected?).")
+ALWAYS_REVIEWED = "The app never sends on this site without your review"
+CHECK_IS_YOURS = ("The site wants to check that it's you: sign in, type the code or solve the captcha in the browser "
+                  "window. On this site the app leaves that to you.")
 WENT_HIDDEN = "The browser window would not open (is the desktop locked or disconnected?): going on with it hidden."
 NEEDS_YOU = {
     "captcha": "A captcha appeared: press I'm here and solve it in the browser window.",
@@ -56,7 +64,8 @@ class Session(Protocol):
     recipe_key: str
     errors: list[str]                   # what the form said was wrong, after a Submit that wasn't confirmed
     def questions(self) -> list[dict]: ...
-    def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None: ...
+    def fill(self, questions: list[dict], answers: list[dict], files: dict[str, Path]) -> None: ...  # an answer the
+    # form has no option for may be changed to the nearest one it has, as a new one for you to check
     def next_page(self) -> bool: ...    # press the form's Next: False when this was the last page
     def screenshot(self) -> bytes: ...
     def submit(self) -> str: ...        # "confirmed" | "error" | "" (no confirmation seen)
@@ -204,8 +213,10 @@ class _Run:
     def broke(self, e: Exception) -> Failure:
         """What anything the page or the code throws (or nobody answering) makes of the application."""
         error, trace = str(e) or type(e).__name__, "".join(traceback.format_exception(e))
-        explained = isinstance(e, _TimedOut)
-        if explained:
+        explained = isinstance(e, (_TimedOut, browser.DeadEnd))
+        if isinstance(e, browser.AlreadySent) and not self.app["dry_run"]:  # you can mark it as sent
+            return self.failure("unsure", error, error=error, needs=error, explained=True)
+        if isinstance(e, _TimedOut):
             error = TIMED_OUT
         if self.clicked and not isinstance(e, browser.NotSent):  # it may have been sent: never failed (Retry resends)
             return self.failure("unsure", f"{NO_CONFIRMATION} {error}", error=error, needs=NO_CONFIRMATION,
@@ -225,12 +236,19 @@ class _Run:
         self.recipes = sites.load()
         self.recipe = sites.pick_recipe(url, self.recipes["recorded"], forced=self.app["recipe"])
         store.update_application(self.id, recipe=self.recipe.key, apply_url=url)
+        careful = self.recipe.careful
         headed = browser.has_display() and bool(
-            self.app["attended"] or (settings()["show_browser"] and not self.ctx.driver.no_window))
+            careful or self.app["attended"] or (settings()["show_browser"] and not self.ctx.driver.no_window))
+        if careful and not headed:
+            self.fail("failed", NEEDS_WINDOW, error=NEEDS_WINDOW, explained=True)
+        if careful and store.opened_today(self.recipe.key, besides=self.id) >= DAILY_CAREFUL:
+            self.fail("failed", TOO_MANY, error=TOO_MANY, explained=True)
         store.add_event(self.id, "opened", f"{self.recipe.name or self.recipe.key}: {url}")
         try:
             self.session = self.ctx.driver.open(self.recipe.key, url, headed=headed, fix=self.fix)
         except StartFailed:
+            if careful:
+                self.fail("failed", NEEDS_WINDOW, error=NEEDS_WINDOW, explained=True)
             if not headed or self.app["attended"]:  # you are watching: the window is the point
                 raise
             store.add_event(self.id, "opened", WENT_HIDDEN)
@@ -271,7 +289,7 @@ class _Run:
         if missing:
             needs.append(_plural(missing, "required question has no answer", "required questions have no answer"))
         if not sites.is_trusted(self.recipe.key, self.recipes):
-            needs.append(UNTRUSTED)
+            needs.append(ALWAYS_REVIEWED if self.recipe.careful else UNTRUSTED)
         needs += [note.rstrip(".") for note in notes if note]
         return ". ".join(needs) + "." if needs else ""
 
@@ -312,6 +330,8 @@ class _Run:
             self.asked, self.given = questions, answers
             if odd := self.fill(asked, got):
                 needs = " ".join([*filter(None, [needs]), f"The fix filled in {', '.join(odd)}: check it."])
+            if not needs and unknown(got):  # the form took a near match in place of an answer
+                needs = self.needs(answers, notes)
             if needs:
                 self.stop(questions, answers, needs)
             if not self.next_page():
@@ -406,6 +426,8 @@ class _Run:
         """Clear a challenge: the app tries first (a captcha's box clicked, its picture puzzle solved; a sign-in with the
         password saved in the browser). If that isn't enough, a person clears it (unattended runs stop for them;
         attended ones wait up to 10 minutes)."""
+        if self.recipe.careful:
+            return self.leave_to_you()
         needs = NEEDS_YOU[kind]
         cleared = ""
         if kind == "captcha":
@@ -436,15 +458,34 @@ class _Run:
                     raise _TimedOut
                 self.session.enter_code(reply.removeprefix("code:"))
                 return
-            with timing.step("waiting for you", kind):
-                for _ in range(CHALLENGE_WAIT // POLL):
-                    if self.ctx.wait(self.id, kind, POLL) == "cancel":
-                        raise _Cancelled
-                    if not self.session.challenge():
-                        return
+            if not self.cleared_by_you(kind):
                 raise _TimedOut
         finally:
             store.update_application(self.id, waiting_for="", needs="")
+
+    def cleared_by_you(self, kind: str) -> bool:
+        """Watch the window until you cleared what it asks for; False when nobody did in 10 minutes."""
+        with timing.step("waiting for you", kind):
+            for _ in range(CHALLENGE_WAIT // POLL):
+                if self.ctx.wait(self.id, kind, POLL) == "cancel":
+                    raise _Cancelled
+                if not self.session.challenge():
+                    return True
+        return False
+
+    def leave_to_you(self) -> None:
+        """A careful site's check: the app never touches it. The window waits for you, watched or not, since opening the
+        site once more for you would look worse."""
+        store.update_application(self.id, waiting_for="login", needs=CHECK_IS_YOURS)
+        store.add_event(self.id, "challenge", CHECK_IS_YOURS, _picture(self.session))
+        try:
+            if self.cleared_by_you("login"):
+                return
+        finally:
+            store.update_application(self.id, waiting_for="", needs="")
+        if self.clicked or self.app["attended"]:
+            raise _TimedOut
+        self.end("needs_you", "challenge", CHECK_IS_YOURS, waiting_for="login", needs=CHECK_IS_YOURS)
 
 
 def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool) -> Failure | None:

@@ -31,7 +31,8 @@ from tools.profile_edit import dump_profile
 from tools.repository import load_repository
 
 ROOT = Path(__file__).resolve().parent.parent
-JSON_DOCS = {"keywords": 1, "custom_parts": 2, "status_overrides": 2, "generate_defaults": 2}  # name -> indent
+JSON_DOCS = {"keywords": 1, "titles": 1, "custom_parts": 2, "status_overrides": 2,
+             "generate_defaults": 2}  # name -> indent
 INT_INDEX_COLUMNS = ("n_parts", "n_verified", "n_resumes")
 FEED_DOCS = {"feed_profile": "search_profile", "feed_companies": "companies", "feed_presets": "presets",
              "feed_board_skips": "board_skips"}  # -> jobs/
@@ -245,7 +246,7 @@ def register(app) -> None:
         wanted = set(categories or TECH_CATEGORIES)
         jobs, _, _ = feed_data.load_pool()
         r = evaluate([j for j in jobs.values() if j.category in wanted], d.profile, d.rows, d.keywords,
-                     options_for({}))
+                     d.titles, options_for({}))
         if not r["postings"]:
             raise click.ClickException("No postings to test in those categories: fetch some with fetch-jobs.")
         click.echo(f"{r['postings']} postings ({', '.join(sorted(wanted))}).")

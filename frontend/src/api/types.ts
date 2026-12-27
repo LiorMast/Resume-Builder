@@ -118,6 +118,8 @@ export interface Job extends Omit<JobSummary, 'n_versions'> {
   /** Short versions linked to their sentence, by slot: what it read when shortened, and the short text. */
   shorts: Record<string, { before: string; text: string }>
   base_version_id: number | null
+  /** The title picked for its resume, '' to take the posting's. */
+  headline: string
 }
 
 export interface IndexRow {
@@ -142,6 +144,12 @@ export interface JobView {
   keywords: IndexRow[]
   /** The short versions still linked to their sentence, in resume order (the fitter uses them from the last up). */
   shorts: { slot: string; label: string; text: string }[]
+  /** The title the posting gives, '' when it is unclear. */
+  posting_title: string
+  /** Similar titles, from the title dictionary. */
+  title_options: string[]
+  /** The posting's title is unclear and none was picked: the AI may be asked. */
+  guess_title: boolean
 }
 
 export interface ShortenItem {

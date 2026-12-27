@@ -12,6 +12,8 @@ interface Props {
   highlight?: RegExp | null
   /** Editable mode: renders each summary/bullet through this (to add tools around it). */
   renderItem?: (item: Bullet, content: React.ReactNode) => React.ReactNode
+  /** Editable mode: renders the resume's title. */
+  renderTitle?: (content: React.ReactNode) => React.ReactNode
   /** Editable mode: extra content after an entry's bullets (e.g. "Add bullet"). */
   renderEntryEnd?: (entity: string) => React.ReactNode
   /** Editable mode: renders the title row of an entry that has an entity (a job, project or service). */
@@ -37,11 +39,12 @@ function ItemText({ item, highlight, print }: { item: Bullet; highlight?: RegExp
 
 /** The resume as it will print: name, contact, title, summary and sections, on a white sheet, in the theme's look. The
  *  class names here are what a theme's CSS styles, so renaming one means changing the themes too. */
-export function ResumePaper({ resume, theme, highlight, renderItem, renderEntryEnd, renderEntryTitle, renderSkill, print, selected, className, style }: Props) {
+export function ResumePaper({ resume, theme, highlight, renderTitle, renderItem, renderEntryEnd, renderEntryTitle, renderSkill, print, selected, className, style }: Props) {
   const { main, side } = arrange(resume.sections, theme)
   const contactAside = theme.side.includes(CONTACT)
   const wrap = (item: Bullet, content: React.ReactNode) => (renderItem ? renderItem(item, content) : content)
 
+  const title = <Marked text={resume.title} pattern={highlight} />
   const contact = <p className="paper-contact">{resume.contact.map((c) => <span key={c}>{c}</span>)}</p>
 
   const line = (heading: string, text: string) => {
@@ -100,7 +103,7 @@ export function ResumePaper({ resume, theme, highlight, renderItem, renderEntryE
       <header className="paper-header">
         <h1>{resume.name}</h1>
         {!contactAside && contact}
-        <p className="paper-title"><Marked text={resume.title} pattern={highlight} /></p>
+        <p className="paper-title">{renderTitle ? renderTitle(title) : title}</p>
       </header>
       <div className="paper-body">
         <div className="paper-main">

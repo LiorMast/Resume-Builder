@@ -1,0 +1,582 @@
+{
+ "Software Engineer": {
+  "aliases": [
+   "Software Developer",
+   "Software Development Engineer",
+   "SW Engineer",
+   "SW Developer",
+   "Programmer",
+   "C# Developer",
+   "C++ Developer",
+   "Java Developer",
+   "Python Developer",
+   ".NET Developer",
+   "Node.js Developer",
+   "מפתח תוכנה",
+   "מהנדס תוכנה",
+   "מתכנת",
+   "פיתוח תוכנה"
+  ],
+  "keywords": [
+   "Software Engineering",
+   "Backend Development",
+   "Distributed Systems",
+   "Microservices",
+   "OOP",
+   "Data Structures",
+   "Code Review",
+   "API Development",
+   "Databases",
+   "Docker",
+   "CI/CD",
+   "Git"
+  ]
+ },
+ "Backend Developer": {
+  "aliases": [
+   "Backend Engineer",
+   "Backend Software Engineer",
+   "Back End Developer",
+   "Back End Engineer",
+   "Server Side Developer",
+   "Backend",
+   "Back End",
+   "צד שרת"
+  ],
+  "keywords": [
+   "Backend Development",
+   "Microservices",
+   "Databases",
+   "REST APIs",
+   "API Development",
+   "Distributed Systems",
+   "PostgreSQL",
+   "MS SQL Server",
+   "NoSQL",
+   "Node.js",
+   "Docker",
+   "Kubernetes",
+   "AWS",
+   "Code Review"
+  ]
+ },
+ "Frontend Developer": {
+  "aliases": [
+   "Frontend Engineer",
+   "Frontend Software Engineer",
+   "Front End Developer",
+   "Front End Engineer",
+   "UI Developer",
+   "React Developer",
+   "Angular Developer",
+   "Frontend",
+   "Front End",
+   "צד לקוח"
+  ],
+  "keywords": [
+   "Frontend Development",
+   "Web Development",
+   "React",
+   "JavaScript",
+   "TypeScript",
+   "HTML",
+   "CSS",
+   "SCSS",
+   "UI/UX Design",
+   "Responsive Design",
+   "Webpack",
+   "Code Review"
+  ]
+ },
+ "Full Stack Developer": {
+  "aliases": [
+   "Full Stack Engineer",
+   "Full Stack Software Engineer",
+   "Fullstack Developer",
+   "Fullstack Engineer",
+   "Full Stack",
+   "Fullstack",
+   "פול סטאק",
+   "פולסטאק"
+  ],
+  "keywords": [
+   "Full-Stack Development",
+   "Frontend Development",
+   "Backend Development",
+   "React",
+   "Node.js",
+   "TypeScript",
+   "JavaScript",
+   ".NET",
+   "Databases",
+   "PostgreSQL",
+   "REST APIs",
+   "UI/UX Design"
+  ]
+ },
+ "Web Developer": {
+  "aliases": [
+   "Web Engineer",
+   "Web Software Engineer",
+   "Web Application Developer"
+  ],
+  "keywords": [
+   "Web Development",
+   "Frontend Development",
+   "Full-Stack Development",
+   "JavaScript",
+   "TypeScript",
+   "React",
+   "HTML",
+   "CSS",
+   "Responsive Design",
+   "REST APIs"
+  ]
+ },
+ "Mobile Developer": {
+  "aliases": [
+   "Mobile Engineer",
+   "Android Developer",
+   "Android Engineer",
+   "Android Software Engineer",
+   "Android SW Engineer",
+   "iOS Developer",
+   "iOS Engineer",
+   "Flutter Developer",
+   "React Native Developer"
+  ],
+  "keywords": [
+   "Mobile Development",
+   "React Native",
+   "Cross-Platform",
+   "REST APIs",
+   "API Development",
+   "UI/UX Design",
+   "Git",
+   "Debugging",
+   "OOP"
+  ]
+ },
+ "QA Engineer": {
+  "aliases": [
+   "QA Tester",
+   "Software Tester",
+   "Software QA Engineer",
+   "Test Engineer",
+   "Quality Assurance Engineer",
+   "Manual QA",
+   "QA",
+   "בודק תוכנה",
+   "בודק QA",
+   "בדיקות תוכנה"
+  ],
+  "keywords": [
+   "QA",
+   "Software Testing",
+   "Manual Testing",
+   "API Testing",
+   "Bug Tracking",
+   "Test Automation",
+   "Jira",
+   "Postman",
+   "SQL",
+   "Agile",
+   "Documentation"
+  ]
+ },
+ "QA Automation Engineer": {
+  "aliases": [
+   "QA Automation Developer",
+   "Automation QA Engineer",
+   "Test Automation Engineer",
+   "SDET",
+   "QA Automation",
+   "Automation QA",
+   "Test Automation",
+   "בודק אוטומציה",
+   "בדיקות אוטומציה"
+  ],
+  "keywords": [
+   "Test Automation",
+   "QA",
+   "Automation",
+   "Software Testing",
+   "Selenium",
+   "Playwright",
+   "Pytest",
+   "API Testing",
+   "Python",
+   "CI/CD",
+   "Jenkins",
+   "Manual Testing"
+  ]
+ },
+ "Automation Engineer": {
+  "aliases": [
+   "Automation Developer",
+   "Software Automation Engineer",
+   "SW Automation Engineer",
+   "Automation Infrastructure Engineer",
+   "Automation",
+   "מפתח אוטומציה",
+   "מהנדס אוטומציה",
+   "פיתוח אוטומציה"
+  ],
+  "keywords": [
+   "Automation",
+   "Test Automation",
+   "Python",
+   "Pytest",
+   "Selenium",
+   "Playwright",
+   "Software Testing",
+   "API Development",
+   "CI/CD",
+   "Jenkins",
+   "Linux"
+  ]
+ },
+ "DevOps Engineer": {
+  "aliases": [
+   "DevSecOps Engineer",
+   "MLOps Engineer",
+   "DevOps",
+   "DevSecOps",
+   "MLOps",
+   "דבאופס"
+  ],
+  "keywords": [
+   "DevOps",
+   "CI/CD",
+   "Kubernetes",
+   "Terraform",
+   "Infrastructure as Code",
+   "Docker",
+   "Containers",
+   "AWS",
+   "Jenkins",
+   "GitHub Actions",
+   "Monitoring",
+   "Bash",
+   "Linux",
+   "Configuration Management"
+  ]
+ },
+ "Site Reliability Engineer": {
+  "aliases": [
+   "Site Reliability",
+   "SRE"
+  ],
+  "keywords": [
+   "DevOps",
+   "Monitoring",
+   "Kubernetes",
+   "Terraform",
+   "Infrastructure as Code",
+   "CI/CD",
+   "Root Cause Analysis",
+   "Troubleshooting",
+   "AWS",
+   "Bash",
+   "Python",
+   "Linux"
+  ]
+ },
+ "Cloud Engineer": {
+  "aliases": [
+   "Platform Engineer",
+   "Infrastructure Engineer",
+   "Cloud Platform Engineer",
+   "Cloud Infrastructure Engineer"
+  ],
+  "keywords": [
+   "Cloud Computing",
+   "Infrastructure as Code",
+   "Terraform",
+   "Kubernetes",
+   "AWS",
+   "AWS VPC",
+   "Monitoring",
+   "DevOps",
+   "CI/CD",
+   "Networking",
+   "Linux",
+   "Python"
+  ]
+ },
+ "Data Engineer": {
+  "aliases": [
+   "Big Data Engineer",
+   "Big Data Developer",
+   "ETL Developer",
+   "Data Engineering",
+   "מהנדס דאטה"
+  ],
+  "keywords": [
+   "Data Engineering",
+   "Big Data",
+   "SQL",
+   "Python",
+   "Database Design",
+   "Databases",
+   "Query Optimization",
+   "Storage",
+   "Cloud Computing",
+   "Docker",
+   "Monitoring"
+  ]
+ },
+ "Data Analyst": {
+  "aliases": [
+   "Business Data Analyst",
+   "BI Analyst",
+   "אנליסט נתונים"
+  ],
+  "keywords": [
+   "Data Analysis",
+   "SQL",
+   "Python",
+   "Pandas",
+   "Reporting",
+   "Data Visualization",
+   "Excel",
+   "Databases",
+   "Automation"
+  ]
+ },
+ "BI Developer": {
+  "aliases": [
+   "Business Intelligence Developer",
+   "Power BI Developer",
+   "מפתח BI"
+  ],
+  "keywords": [
+   "Data Analysis",
+   "Data Visualization",
+   "Reporting",
+   "SQL",
+   "Databases",
+   "Database Design",
+   "Stored Procedures",
+   "Query Optimization",
+   "Data Engineering"
+  ]
+ },
+ "Data Scientist": {
+  "aliases": [
+   "Applied Scientist",
+   "Data Science"
+  ],
+  "keywords": [
+   "Machine Learning",
+   "Algorithms",
+   "Python",
+   "Data Analysis",
+   "LLMs",
+   "AI",
+   "SQL",
+   "Pandas",
+   "Big Data"
+  ]
+ },
+ "Machine Learning Engineer": {
+  "aliases": [
+   "ML Engineer",
+   "Deep Learning Engineer",
+   "Computer Vision Engineer",
+   "Algorithm Engineer",
+   "Algorithm Developer"
+  ],
+  "keywords": [
+   "Machine Learning",
+   "Algorithms",
+   "Python",
+   "Data Structures",
+   "C++",
+   "Deployment",
+   "LLMs",
+   "AI",
+   "Data Engineering"
+  ]
+ },
+ "AI Engineer": {
+  "aliases": [
+   "AI Developer",
+   "AI Software Engineer",
+   "AI Agent Developer",
+   "AI Builder",
+   "GenAI Engineer"
+  ],
+  "keywords": [
+   "AI",
+   "LLMs",
+   "AI Agents",
+   "Prompt Engineering",
+   "MCP",
+   "Python",
+   "API Development",
+   "Machine Learning",
+   "AI-Assisted Development",
+   "Backend Development"
+  ]
+ },
+ "Embedded Software Engineer": {
+  "aliases": [
+   "Embedded Engineer",
+   "Embedded Developer",
+   "Firmware Engineer",
+   "Firmware Software Engineer",
+   "Firmware SW Engineer",
+   "Real Time Engineer",
+   "Embedded",
+   "Firmware"
+  ],
+  "keywords": [
+   "Embedded Systems",
+   "C",
+   "C++",
+   "Debugging",
+   "Hardware Support",
+   "Networking",
+   "Linux",
+   "Operating Systems",
+   "Computer Architecture",
+   "Software Engineering"
+  ]
+ },
+ "Technical Support Engineer": {
+  "aliases": [
+   "Technical Support Specialist",
+   "Support Engineer",
+   "Customer Support Engineer",
+   "Application Support Engineer",
+   "Production Support Engineer",
+   "Technical Support",
+   "Application Support",
+   "Production Support",
+   "Help Desk",
+   "תמיכה טכנית"
+  ],
+  "keywords": [
+   "Technical Support",
+   "Troubleshooting",
+   "Root Cause Analysis",
+   "Customer Support",
+   "Documentation",
+   "Linux",
+   "Windows",
+   "Networking",
+   "Bash",
+   "PowerShell",
+   "SQL",
+   "Operating Systems"
+  ]
+ },
+ "IT Specialist": {
+  "aliases": [
+   "IT Technician",
+   "IT Support Specialist",
+   "IT Support Technician",
+   "IT Administrator",
+   "System Administrator",
+   "Sysadmin",
+   "טכנאי IT"
+  ],
+  "keywords": [
+   "System Administration",
+   "Technical Support",
+   "Troubleshooting",
+   "Windows",
+   "Networking",
+   "Hardware Support",
+   "Virtualization",
+   "Office 365",
+   "PowerShell",
+   "Access Control",
+   "Firewall",
+   "Documentation"
+  ]
+ },
+ "Integration Engineer": {
+  "aliases": [
+   "Integration Developer",
+   "Implementation Engineer",
+   "Deployment Engineer",
+   "Solutions Engineer",
+   "Technical Solution Engineer",
+   "Software Integrator",
+   "Integrator",
+   "מהנדס אינטגרציה",
+   "מפתח אינטגרציה"
+  ],
+  "keywords": [
+   "Integration",
+   "Implementation",
+   "Deployment",
+   "Troubleshooting",
+   "Software Testing",
+   "API Development",
+   "Technical Support",
+   "Documentation",
+   "Data Analysis",
+   "Linux"
+  ]
+ },
+ "Security Engineer": {
+  "aliases": [
+   "Cyber Security Engineer",
+   "Application Security Engineer",
+   "Cloud Security Engineer",
+   "Information Security Engineer",
+   "Information Security Specialist"
+  ],
+  "keywords": [
+   "Information Security",
+   "Cloud Security",
+   "Web Application Security",
+   "Offensive Security",
+   "Access Control",
+   "AWS IAM",
+   "Networking",
+   "Kubernetes",
+   "AWS",
+   "Automation"
+  ]
+ },
+ "Security Analyst": {
+  "aliases": [
+   "SOC Analyst",
+   "Cyber Security Analyst",
+   "Cyber Analyst"
+  ],
+  "keywords": [
+   "Information Security",
+   "Monitoring",
+   "Networking",
+   "Firewall",
+   "Root Cause Analysis",
+   "TCP/IP",
+   "Access Control",
+   "Documentation",
+   "Automation"
+  ]
+ },
+ "Security Researcher": {
+  "aliases": [
+   "Vulnerability Researcher",
+   "Penetration Tester",
+   "Red Team Researcher"
+  ],
+  "keywords": [
+   "Information Security",
+   "Offensive Security",
+   "Web Application Security",
+   "AI Red Teaming",
+   "Operating Systems",
+   "Networking",
+   "Python",
+   "Windows",
+   "Cloud Security"
+  ]
+ }
+}

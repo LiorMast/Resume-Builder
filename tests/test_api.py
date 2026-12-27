@@ -643,3 +643,110 @@ def test_themes_that_cannot_be_saved(client):
     assert client.put("/api/themes/..", json=THEME).status_code in (404, 405)
     assert client.delete("/api/themes/mine").status_code == 404
     assert client.put("/api/themes/modern", json={**THEME, "side": ["NOPE"]}).status_code == 400
+
+
+# ---------------------------------------------------------------- the resume's title
+UNCLEAR = "Join our team!"
+
+
+def _asks(monkeypatch, *replies):
+    """The AI answers with these titles; returns the client, which counts its calls."""
+    from backend import api
+    fake = FakeClient([{"title": t} for t in replies])
+    monkeypatch.setattr(api, "make_client", lambda provider: fake)
+    return fake
+
+
+def test_the_resume_is_headed_with_the_postings_title(client):
+    view = _job(client, title="24531 - Junior Backend Software Engineer (Tel Aviv)")
+    assert view["resume"]["title"] == view["posting_title"] == "Backend Software Engineer"
+    assert "Backend Developer" in view["title_options"] and view["guess_title"] is False
+    view = _job(client, title="בודק/ת תוכנה מנוסה")  # nothing readable in English: the group's name
+    assert view["resume"]["title"] == "QA Engineer" and view["posting_title"] == "" and view["guess_title"] is False
+
+
+def test_pick_a_title_until_the_jobs_title_changes(client):
+    url = f"/api/jobs/{_job(client)['job']['id']}"
+    picked = client.patch(url, json={"headline": "  Server Side   Developer "}).json
+    assert picked["resume"]["title"] == picked["job"]["headline"] == "Server Side Developer"
+    assert client.patch(url, json={"title": "Backend Engineer", "notes": "n"}).json["resume"]["title"] == \
+        "Server Side Developer"  # saved again with the same title
+    moved = client.patch(url, json={"title": "Data Engineer"}).json
+    assert moved["resume"]["title"] == "Data Engineer" and moved["job"]["headline"] == ""
+    client.patch(url, json={"headline": "ETL Developer"})
+    assert client.patch(url, json={"headline": ""}).json["resume"]["title"] == "Data Engineer"  # back to the posting's
+
+
+def test_the_ai_names_an_unclear_posting_once(client, monkeypatch):
+    fake = _asks(monkeypatch, "Senior Backend Developer")
+    view = _job(client, title=UNCLEAR)
+    url = f"/api/jobs/{view['job']['id']}/title"
+    assert view["guess_title"] is True and view["resume"]["title"] == "Support Engineer"  # the default meanwhile
+    named = client.post(url, json={}).json
+    assert named["resume"]["title"] == "Backend Developer" and named["guess_title"] is False
+    assert client.post(url, json={}).json["resume"]["title"] == "Backend Developer" and len(fake.calls) == 1
+
+
+def test_the_ai_is_not_asked_about_a_clear_title(client, monkeypatch):
+    fake = _asks(monkeypatch)
+    view = client.post(f"/api/jobs/{_job(client)['job']['id']}/title", json={}).json
+    assert view["resume"]["title"] == "Backend Engineer" and fake.calls == []
+
+
+def test_the_default_stays_when_the_ai_finds_no_title_or_fails(client, monkeypatch):
+    _asks(monkeypatch, "")
+    jid = _job(client, title=UNCLEAR)["job"]["id"]
+    view = client.post(f"/api/jobs/{jid}/title", json={}).json
+    assert view["resume"]["title"] == view["job"]["headline"] == "Support Engineer" and view["guess_title"] is False
+
+    jid = _job(client, title=UNCLEAR, posting="Another posting.")["job"]["id"]  # no reply left: the call fails
+    assert client.post(f"/api/jobs/{jid}/title", json={}).status_code == 502
+    view = client.get(f"/api/jobs/{jid}").json
+    assert view["resume"]["title"] == "Support Engineer" and view["guess_title"] is True  # asked again next time
+
+
+def test_a_title_picked_while_the_ai_is_asked_stays(client, monkeypatch):
+    from backend import api
+    jid = _job(client, title=UNCLEAR)["job"]["id"]
+
+    class PicksMeanwhile(FakeClient):
+        def complete_json(self, **kw):
+            client.patch(f"/api/jobs/{jid}", json={"headline": "Data Engineer"})
+            return super().complete_json(**kw)
+    monkeypatch.setattr(api, "make_client", lambda provider: PicksMeanwhile([{"title": "Backend Developer"}]))
+    assert client.post(f"/api/jobs/{jid}/title", json={}).json["resume"]["title"] == "Data Engineer"
+
+
+def test_a_resume_started_from_another_jobs_version_gets_this_jobs_title(client):
+    first = _job(client)["job"]["id"]
+    version = client.post(f"/api/jobs/{first}/versions", json={}).json
+    second = _job(client, title="Integration Engineer")["job"]["id"]
+    view = client.post(f"/api/jobs/{second}/base", json={"version_id": version["id"]}).json
+    assert view["resume"]["title"] == "Integration Engineer"
+    assert client.get(f"/api/jobs/{first}").json["resume"]["title"] == "Backend Engineer"
+
+
+def test_edit_the_title_dictionary(client):
+    url = "/api/settings/json/titles"
+    assert "Backend Developer" in client.get(url).json["value"]  # the starting dictionary, until one is saved
+    jid = _job(client, title="מפתחי רובוטים")["job"]["id"]
+    assert client.get(f"/api/jobs/{jid}").json["guess_title"] is True
+    saved = {"Robotics Engineer": {"aliases": ["Robot Developer", "רובוטים"], "keywords": ["Python"]}}
+    assert client.put(url, json={"value": saved}).json["value"] == saved
+    view = client.get(f"/api/jobs/{jid}").json
+    assert view["resume"]["title"] == "Robotics Engineer" and view["title_options"] == ["Robotics Engineer",
+                                                                                          "Robot Developer"]
+
+
+@pytest.mark.parametrize("value, problem", [
+    ([], "must be an object"),
+    ({"QA Engineer": []}, "QA Engineer: must be an object"),
+    ({" ": {"aliases": [], "keywords": []}}, "needs a name"),
+    ({"QA Engineer": {"aliases": "QA"}}, "aliases must be a list of text"),
+    ({"QA Engineer": {"keywords": [1]}}, "keywords must be a list of text"),
+    ({"QA Engineer": {"keywords": ["Pyhton"]}}, "'Pyhton' is not in the keyword dictionary"),
+    ({"QA Engineer": {"aliases": ["Test Engineer"]}, "Tester": {"aliases": ["test-engineer"]}},
+     "'test-engineer' is also in QA Engineer")])
+def test_a_title_dictionary_that_cannot_be_saved(client, value, problem):
+    r = client.put("/api/settings/json/titles", json={"value": value})
+    assert r.status_code == 400 and problem in r.json["problems"][0]

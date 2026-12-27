@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 from backend.feed import boards as B
+from tools.pace import Pacer
 
 NOW = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
 TEXT = "<p>Python and SQL. 3+ years of experience. Hybrid work.</p>"
@@ -287,6 +288,123 @@ def test_gotfriends_reads_list_pages_until_one_repeats():
     assert j.company == "GotFriends" and j.title == "Backend Developer בחברת סייבר" and j.location == 'ת"א והמרכז'
     assert "פיתוח בPython" in j.description and "דרישות המשרה" in j.description and "משרה חמה" not in j.description
     assert (j.work_model, j.min_years) == ("hybrid", 2)
+
+
+# ---------------------------------------------------------------- AllJobs (a search's list pages, in two layouts)
+AJ = "https://www.alljobs.co.il/SearchResultsGuest.aspx"
+AJ_CARD = """<div id="job-box-container{num}" class="{board}"><div class="job-content-top">
+<div class="job-content-top-datestatus-container"><div class="job-content-top-date">{date}</div></div>
+<div class="job-content-top-title{ltr}"><div><a class="N" href="/Search/UploadSingle.aspx?JobID={num}" target="_blank">
+<h2>{title}</h2></a></div><div class="T14">{company}</div></div>
+<div class="job-content-top-location{ltr}"><b>Location: </b>{places}</div>
+<div class="job-content-top-type{ltr}"><b>Job Type: </b>{type}</div>
+<div class="job-content-top-acord"><div class="job-content-top-desc"><div>{text}</div></div>
+<div class="job-content-top-desc">More jobs from this company</div></div></div></div>"""
+AJ_AD = '<div id="job-box-container0" class="open-board"><a href="/Employer/HP/Default.aspx?cid=1">Join us</a></div>'
+
+
+def aj_card(num, title="Junior Developer", company="Acme", places=("Haifa",), date="1 ימים", type="Full Time",
+            text="Python.", ltr="-ltr", board="organic-board") -> str:
+    links = "".join(f'<div><a href="{AJ}?page=1&amp;city=1">{p}</a></div>' for p in places)
+    return AJ_CARD.format(num=num, title=title, company=company, date=date, type=type, text=text, ltr=ltr, board=board,
+                          places=("More than one" if len(places) > 1 else "") + links)
+
+
+def aj_jobs(*cards, search="freetxt=junior%20developer"):
+    pages = {f"{AJ}?page=1&{search}": "".join(cards), f"{AJ}?page=2&{search}": ""}
+    return fetch_one({"ats": "careers_page", "board": f"{AJ}?{search}", "company": "AllJobs"}, pages)[0]
+
+
+def test_alljobs_reads_a_card_with_its_text():
+    [j] = aj_jobs(aj_card(8901618, type="Full Time and Hybrid work", text="Python and SQL.<br/>2+ years of experience"))
+    assert (j.id, j.url) == ("careers_page:www.alljobs.co.il:8901618",
+                             "https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8901618")
+    assert (j.title, j.company, j.city, j.country) == ("Junior Developer", "Acme", "Haifa", "Israel")
+    assert j.description == "Python and SQL.\n2+ years of experience"
+    assert (j.employment_type, j.work_model, j.min_years, j.seniority) == ("full_time", "hybrid", 2, "junior")
+
+
+def test_alljobs_reads_the_hebrew_layout_and_skips_ads():
+    jobs = aj_jobs(AJ_AD, aj_card(8949623, title="מפתח /ת תוכנה ג'וניור", places=("ראש העין",), ltr="",
+                                  board="open-board", text="פיתוח בסביבת ‎.NET"))
+    assert [(j.title, j.location, j.language) for j in jobs] == [("מפתח /ת תוכנה ג'וניור", "ראש העין, Israel", "he")]
+
+
+def test_alljobs_confidential_company_is_named_after_the_board():
+    assert aj_jobs(aj_card(1, company=" חברה חסויה "))[0].company == "AllJobs"
+
+
+def test_alljobs_lists_every_city_of_a_job():
+    assert aj_jobs(aj_card(1, places=("Holon", "Ramat Gan")))[0].location == "Holon, Ramat Gan, Israel"
+
+
+@pytest.mark.parametrize("date, posted", [
+    ("לפני 21 שעות", "2026-12-05T13:00:00+00:00"),
+    ("4 ימים", "2026-12-02T10:00:00+00:00"),
+    ("חברת השמה / כח אדם 23/11/2026", "2026-11-23T00:00:00+00:00"),
+    ("משרה בלעדית לפני 2 שעות", "2026-12-06T08:00:00+00:00"),
+    ("", ""),
+])
+def test_alljobs_dates(date, posted):
+    assert aj_jobs(aj_card(1, date=date))[0].posted_at == posted
+
+
+def test_alljobs_reads_a_few_pages_of_the_search_and_keeps_a_repeated_job_once():
+    search = "type=&freetxt=%D7%91%D7%95%D7%93%D7%A7%20%D7%AA%D7%95%D7%9B%D7%A0%D7%94"
+    pages = {f"{AJ}?page=1&{search}": aj_card(1) + aj_card(2), f"{AJ}?page=2&{search}": aj_card(2) + aj_card(3),
+             f"{AJ}?page=3&{search}": aj_card(4), f"{AJ}?page=4&{search}": aj_card(5)}
+    jobs, asked = fetch_one({"ats": "careers_page", "board": f"{AJ}?page=7&{search}", "company": "AllJobs"}, pages)
+    assert [j.id.rpartition(":")[2] for j in jobs] == ["1", "2", "3", "4"]
+    assert asked == list(pages)[:3]                                       # the address's own page number is dropped
+
+
+def test_alljobs_pages_are_read_a_few_seconds_apart(monkeypatch):
+    now, slept = [0.0], []
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+    monkeypatch.setattr(B, "_alljobs", Pacer(B.ALLJOBS_GAP, sleep, lambda: now[0]))
+    monkeypatch.setattr(B, "fetch_html", lambda url, max_bytes=0: url)
+    assert [B.http_get(f"{AJ}?page={n}") for n in (1, 2)] == [f"{AJ}?page=1", f"{AJ}?page=2"]
+    assert slept == [B.ALLJOBS_GAP]
+    B.http_get("https://www.acme.com/careers")
+    assert slept == [B.ALLJOBS_GAP]                                       # other sites do not wait
+
+
+# ---------------------------------------------------------------- Amazon (its jobs in Israel, with their text)
+AMAZON = [{"id": "08d7", "id_icims": "10634386", "title": "Software Engineer Intern", "city": "Haifa",
+           "company_name": "Annapurna Labs Ltd.", "job_path": "/en/jobs/10634386/software-engineer-intern",
+           "url_next_step": "https://account.amazon.jobs/jobs/10634386/apply", "posted_date": "December  3, 2026",
+           "description": "Build tools.<br/>In a team.", "basic_qualifications": "- Python<br/>- 1+ years of experience",
+           "preferred_qualifications": "- Linux"},
+          {"id": "19ab", "id_icims": "10700000", "title": "Data Engineer", "city": None, "job_path": "/en/jobs/10700000/x",
+           "url_next_step": None, "posted_date": "", "description": "SQL.", "basic_qualifications": None,
+           "preferred_qualifications": None}]
+
+
+def test_amazon_lists_its_jobs_in_israel_with_their_text():
+    pages = {B.AMAZON_LIST.format(0): json.dumps({"hits": 2, "jobs": AMAZON[:1]}),
+             B.AMAZON_LIST.format(100): json.dumps({"hits": 2, "jobs": AMAZON[1:]}),
+             B.AMAZON_LIST.format(200): json.dumps({"hits": 2, "jobs": []})}
+    jobs, asked = fetch_one({"ats": "careers_page", "board": "www.amazon.jobs", "company": "Amazon"}, pages)
+    assert asked == list(pages)
+    j = jobs[0]
+    assert (j.id, j.url, j.apply_url) == (
+        "careers_page:www.amazon.jobs:10634386", "https://www.amazon.jobs/en/jobs/10634386/software-engineer-intern",
+        "https://account.amazon.jobs/jobs/10634386/apply")
+    assert (j.company, j.title, j.city, j.posted_at) == ("Amazon", "Software Engineer Intern", "Haifa",
+                                                         "2026-12-03T00:00:00+00:00")
+    assert j.description == ("Build tools.\nIn a team.\n\nBasic qualifications\n- Python\n- 1+ years of experience"
+                             "\n\nPreferred qualifications\n- Linux")
+    assert (jobs[1].location, jobs[1].apply_url, jobs[1].posted_at, jobs[1].description) == ("Israel", "", "", "SQL.")
+
+
+def test_amazon_job_type_is_the_one_it_states_unless_the_title_says_internship():
+    stated = {**AMAZON[1], "job_schedule_type": "full-time", "description": "PhD or internship experience."}
+    pages = {B.AMAZON_LIST.format(0): {"jobs": [{**AMAZON[0], "job_schedule_type": "full-time"}, stated]},
+             B.AMAZON_LIST.format(100): {"jobs": []}}
+    jobs, _ = fetch_one({"ats": "careers_page", "board": "www.amazon.jobs", "company": "Amazon"}, pages)
+    assert [j.employment_type for j in jobs] == ["internship", "full_time"]
 
 
 # ---------------------------------------------------------------- APIs behind Cloudflare's bot check

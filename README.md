@@ -41,7 +41,7 @@ make test                         # pytest (DB tests use the resume_builder_test
 ```
 
 `flask --app backend export-files --out DIR` writes the database back out in the old file formats, for a backup or to
-commit changes to `components/keywords.json`. It also writes the job feed's setup to `jobs/` (`search_profile.json`,
+commit changes to `components/keywords.json` and `titles.json`. It also writes the job feed's setup to `jobs/` (`search_profile.json`,
 `companies.json`, `presets.json`) with the postings you saved or added by hand (`kept.json`); `import-files` reads
 them back.
 
@@ -121,9 +121,8 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   nothing is sent to an LLM), then fill in whatever it wasn't sure about. A link or posting you already have is
   spotted, and a second link can be attached to the same job.
 - **A job** shows how many of the posting's keywords its resume covers (hover a keyword to see it highlighted on the
-  page; click a missing one to find library sentences that would cover it) and the resume itself. Its headline is the
-  saved title closest to the job's title (or the profile's label), no sentence appears twice, and keywords the
-  posting asks for that your parts back up but no picked sentence shows are listed under SKILLS. Click any sentence
+  page; click a missing one to find library sentences that would cover it) and the resume itself. No sentence appears
+  twice, and keywords the posting asks for that your parts back up but no picked sentence shows are listed under SKILLS. Click any sentence
   to edit it: change the text, take an alternative from the library, or have the AI write three rewrites from the
   verified facts of that entry (the posting and contact details are never sent). Apply it to this resume only, save
   it to the library, or replace the original part or profile fact. Bullets can be removed, or added from the library.
@@ -131,6 +130,13 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   of its verified ones, past the bullet limit. The side panel also keeps the job's notes, contacts, links and which
   saved version you sent, and lists resumes saved for similar jobs that you can start from. Downloads (.docx, .pdf,
   .md) are saved as versions.
+  **The title** at the top is the posting's own, without level words, job numbers and the like ("24531 - Junior
+  Deployment Engineer" gives "Deployment Engineer"). A posting with no readable English title gets the name of its group
+  in the title dictionary (a Hebrew software tester posting gives "QA Engineer"). When that finds nothing either, the AI
+  is asked once, when you open the job: it gets the posting's title and text, and nothing about you. If it finds none,
+  the title is your profile's Headline. Click the title to take a similar one from its group or to type your own; it
+  stays until you change the job's title. The group's keywords also choose between sentences that fit the posting
+  equally well.
   **Theme** restyles and rearranges the resume (Classic, Modern, Compact, Academic and
   Sidebar; Banner, Forest, Coral and Midnight in strong colours), with a preview of each.
   The PDF, which is also what applications send, looks like the page; the .docx always has the plain Classic layout.
@@ -145,10 +151,16 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix and Entrypoint forms are built
   in, forms that run over several pages included (set a job's **Application form link** when the posting lives
   elsewhere); Workday and SuccessFactors need you to sign in once, with **Sign in to a site**. Any other site needs a
-  recorded macro. LinkedIn Easy Apply is left out (its terms forbid automation). A box that signs you up for marketing,
-  newsletters or a talent pool is never ticked.
+  recorded macro. A box that signs you up for marketing, newsletters or a talent pool is never ticked.
+  **LinkedIn Easy Apply** is built in too, but LinkedIn's terms forbid automation and it can restrict an account it
+  suspects, so use it rarely. There the app works on at most 2 applications in 24 hours, only in a window you can see,
+  with the mouse, wheel and keys at an unhurried person's pace (allow several minutes). It never sends without your
+  review, even in Automatic mode, leaves every sign-in, code and captcha to you (the window waits 10 minutes), and only
+  diagnoses a failure instead of trying again. The job's CV is uploaded each time the form is filled (once for your
+  review, once to send) and stays in LinkedIn's list of your resumes. This lowers the risk; it can't remove it.
   Answers come from the field bank, an answer you approved before, or the AI (it maps a question to a bank field,
-  picks an option or drafts free text; your contact details and sensitive values are never sent to it for this). In **Automatic** mode an
+  picks an option or drafts free text; your contact details and sensitive values are never sent to it for this). When a
+  Workday form has no option with an answer's words, the nearest one is picked and shown to you before anything is sent. In **Automatic** mode an
   application is sent unless something is new: an AI answer, an unconfirmed default, a missing required answer, or a
   site with no approved submission yet. In **Review** mode (Settings, or per send from the button's menu) every one
   stops before sending. A stopped application shows its answers, the resume and a screenshot of the filled form: edit
@@ -182,9 +194,11 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
     left out. **Test** fills a job's form with it without sending.
 - **Job feed**: open jobs from the companies you follow, read from their public job boards (Greenhouse, Lever, Ashby,
   Comeet, SmartRecruiters), their careers site (Jobvite, SAP SuccessFactors, Radancy, or any page listing job links;
-  Elbit's and Ness's sites through their own job feeds), GotFriends' job lists (a recruiting agency; follow a list's
-  address, e.g. `www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/`), or their LinkedIn jobs
-  (LinkedIn's pages for logged-out visitors). The keyword dictionary has Hebrew forms for its keywords, so Hebrew
+  Elbit's, Ness's and Amazon's sites through their own job feeds), GotFriends' job lists (a recruiting agency; follow a
+  list's address, e.g. `www.gotfriends.co.il/jobslobby/software/graduate-with-high-honors/`), AllJobs searches (search
+  on the site and follow the results' address; the first 90 jobs are read, 3 seconds between pages), or their LinkedIn
+  jobs (LinkedIn's pages for logged-out visitors). AllJobs' terms allow use for your own job search but not copying its
+  content without permission, so no AllJobs search is followed until you add one. The keyword dictionary has Hebrew forms for its keywords, so Hebrew
   postings are scored too. Boards that list every country are searched in Israel unless the board names another place
   (`careers.example.com:GB`, `COMPANY_ID:Location`). Where a list carries no job text, a job's own page is read the
   first time it is seen, for at most 25 new jobs per company per fetch. LinkedIn requests are spaced 5 seconds apart,
@@ -196,10 +210,10 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   no experience", or the same in Hebrew) into those filters, and a filter set can be saved by name. Each job is scored
   by the share of its dictionary keywords your resume backs up. Save it, remove it, or press Tailor resume to add it
   to Jobs with the posting filled in. A posting from anywhere else can be added by hand.
-- **Job search setup**: the roles you're looking for (with suggested titles in English and Hebrew; level words such as
+- **Job search setup**: the roles you're looking for (with titles in English and Hebrew suggested from the title dictionary; level words such as
   "Junior" are ignored when matching titles, since the level is a filter of its own), what to rule out (levels, work
   models, job types, a from–to range of years asked, languages), and the companies to follow with their board names
-  (and, for reference, a link to each one's careers page). Until you save your own list, the feed follows about 105
+  (and, for reference, a link to each one's careers page). Until you save your own list, the feed follows about 125
   companies hiring in Israel whose boards are public (`backend/feed/companies.json`). Keyword tags are found when
   postings are saved, so after a change to the keyword dictionary the scores catch up at the next fetch.
 - **Resumes**: every saved version with the job and posting link it was made for.
@@ -214,7 +228,7 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   Changes save on their own, deletions can be undone, and the history keeps a version at least every ten minutes of
   editing; any of them can be restored. The whole profile can also be edited as JSON.
 - **Settings**: resume defaults, the AI provider (Claude unless you choose another), how Send application works (Automatic or Review, whether the browser
-  shows while applying, and how a failed application is repaired), rebuild, and the keyword dictionary and status rules as JSON.
+  shows while applying, and how a failed application is repaired), rebuild, and the keyword dictionary, title dictionary and status rules as JSON.
 
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
 documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)).
@@ -226,7 +240,8 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 | `tools/extract.py` | .docx / .pdf / .txt → paragraphs → sections |
 | `tools/parts.py` | sections → typed, deduplicated parts with stable ids |
 | `tools/keywords.py` | keyword dictionary loading and matching, keyword index |
-| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)), verdict cache, classification, rewrites |
+| `tools/titles.py` | cleaning a posting's job title, title dictionary loading and matching |
+| `tools/llm.py` | LLM clients (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)), verdict cache, classification, rewrites, naming an unclear posting |
 | `tools/status.py` | final status from verdict, profile, guards and overrides |
 | `tools/build_components.py` | the parts build (`run_build`) and its command line |
 | `tools/generate.py` | resume generator, hand changes (`apply_changes`), Markdown and .docx output |

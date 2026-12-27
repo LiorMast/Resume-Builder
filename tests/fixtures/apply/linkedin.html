@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<!-- A LinkedIn job page, cut down. The page, the Easy Apply dialog and its contact, resume and review steps are as
+     LinkedIn's showed them (December 2026): a <dialog> with no name on its buttons but their words, ids that React makes
+     up anew each time, and a resume you sent before already picked. Guessed, in the same style: the city, the additional
+     questions, Follow, what an upload does and what comes after Submit. A few lines of script stand in for LinkedIn's,
+     and a recorder keeps every event and every mark left on the page: what a bot check could see. -->
+<html><head><style>
+  body { margin: 0; font: 16px sans-serif; }
+  main { max-width: 700px; margin: 0 auto; }
+</style></head><body>
+<header><label for="global-search">Search</label><input id="global-search" placeholder="Search"></header>
+<main>
+  <h1>AI Agent Developer</h1>
+  <div id="card"><button type="button" aria-label="Easy Apply to this job" id="easy"><span>Easy Apply</span></button></div>
+  <h2>About the job</h2>
+  <div data-testid="expandable-text-box" id="about"></div>
+</main>
+<div id="outlet"></div>
+<script>
+// ---- the recorder
+window.seen = []; window.marks = [];
+const record = (root) => {
+  for (const type of ["mousemove", "mousedown", "mouseup", "click", "keydown", "keyup", "input", "change", "wheel", "scroll", "resize"]) {
+    root.addEventListener(type, (e) => {
+      const t = e.composedPath()[0];
+      seen.push({type, trusted: e.isTrusted, at: performance.now(), x: e.clientX, y: e.clientY, key: e.key || "",
+                 on: t.id || t.getAttribute?.("aria-label") || t.nodeName || "window"});
+    }, true);
+  }
+  new MutationObserver((all) => all.forEach((m) => {
+    if ((m.attributeName || "").startsWith("data-rb")) marks.push(m.attributeName);
+    for (const n of m.addedNodes) if (n.nodeName === "STYLE" && !n.dataset.own) marks.push("style");
+  })).observe(root, {subtree: true, childList: true, attributes: true});
+};
+record(window.document); addEventListener("resize", () => marks.push("resize"));
+
+document.getElementById("about").innerHTML = Array.from({length: 40}, (_, i) => `<p>Requirement ${i + 1}: work with agents, tools and data.</p>`).join("");
+
+// ---- the dialog
+const root = document.getElementById("outlet");
+let made = Math.floor(Math.random() * 1000);
+const newId = () => `_r_${(++made).toString(36)}_`;
+const field = (key, label, control, id = newId()) => `<div class="field" data-key="${key}">
+  <label for="${id}"><div>${label}</div></label>${control(id)}<p id="${id}-info"></p></div>`;
+const text = (key, label, type = "text", value = "") => field(key, label, (id) =>
+  `<input ${label.endsWith("*") ? "required" : ""} id="${id}" dir="auto" aria-describedby="${id}-info" type="${type}" value="${value}">`);
+const select = (key, label, options, value = "") => field(key, label, (id) =>
+  `<select id="${id}" required><option value="" disabled hidden ${value ? "" : "selected"}></option>${options.map(
+    ([code, words]) => `<option value="${code}" ${code === value ? "selected" : ""}>${words}</option>`).join("")}</select>`);
+const radio = (key, label, options, name = newId()) => `<fieldset class="field" data-key="${key}"><legend>${label}</legend>${options.map(
+  (o, i) => `<div><input type="radio" required name="${name}" id="${name}-${i}" value="${i}"><label for="${name}-${i}">${o}</label></div>`).join("")}<p></p></fieldset>`;
+const same = (...words) => words.map((w) => [w, w]);
+const resumes = ["Old_CV.pdf", "Dana_Levi_CV.pdf", ...Array.from({length: 12}, (_, i) => `CV_${i}.pdf`)].map((name) => ({name, sent: "before"}));
+const cards = (group = newId()) => `<fieldset role="radiogroup" aria-describedby="error-message-${group}">${resumes.map(({name}, i, _, id = newId()) =>
+  `<div class="card"><div role="button" tabindex="0"><p>PDF</p><p><span>${name}</span></p><p>12/7/2026</p></div><div aria-label="${name}">
+    <input id="${id}" aria-label="${name}" tabindex="0" type="radio" name="radio-group-${group}" ${i ? "" : "checked"}><label for="${id}"></label></div></div>`).join("")}</fieldset>`;
+const upload = () => {  // through a file box that is never on the page
+  const box = document.createElement("input");
+  box.type = "file";
+  box.onchange = () => setTimeout(() => { resumes.unshift({name: box.files[0].name, sent: "now"}); $("#cards").innerHTML = cards(); }, 300);
+  box.click();
+};
+const COUNTRIES = [["de", "Germany (+49)"], ["gr", "Greece (+30)"], ["il", "Israel (+972)"]];
+const STEPS = [
+  ["Contact info", () => select("email", "Email address*", same("dana@example.com", "old@example.com"), "dana@example.com")
+    + select("country", "Phone country code*", COUNTRIES, "il") + text("phone", "Mobile phone number*", "tel")
+    + field("city", "City*", (id) => `<input required id="${id}" data-testid="typeahead-input" autocomplete="off"
+        aria-autocomplete="list" value="Haifa"><div class="places"></div>`)],
+  ["Resume*", () => `<p>Select or upload a resume in DOC, DOCX, or PDF format that is less than 2MB</p><div id="cards">${cards()}</div>
+    <button type="button" id="upload"><span>Upload resume</span></button>`],
+  ["Additional questions", () => text("years", "How many years of work experience do you have with Python?*")
+    + radio("allowed", "Are you legally authorized to work in Israel?*", ["Yes", "No"])
+    + select("english", "What is your level of English?*", same("Basic", "Conversational", "Professional", "Native", "11"))
+    + field("why", "Why do you want this job?", (id) => `<textarea id="${id}"></textarea>`)],
+  ["Review your application", () => `<p>The employer will also receive a copy of your profile.</p><div style="height:600px"></div>
+    <div class="field" data-key="follow"><input type="checkbox" id="follow-1" checked class="seen-by-readers"><label
+      for="follow-1">Follow Yael Group to stay up to date with their page.</label></div>`],
+];
+const held = {};  // what each step was left with, as LinkedIn keeps it
+let step = 0;
+const $ = (s) => root.querySelector(s);
+const chosen = (f) => f.querySelector(":checked")?.nextElementSibling.textContent || "";
+const keep = () => {
+  for (const f of root.querySelectorAll(".field")) {
+    const c = f.querySelector("input, select, textarea");
+    held[f.dataset.key] = c.type === "checkbox" ? c.checked : c.type === "radio" ? chosen(f) : c.value;
+  }
+  if ($("#cards")) held.resume = resumes[[...root.querySelectorAll("#cards input")].findIndex((r) => r.checked)];
+};
+const draw = () => {
+  const [title, body] = STEPS[step], word = ["Next", "Next", "Review", "Submit application"][step];
+  root.innerHTML = `<style data-own="1">
+      dialog { width: 560px; height: 420px; margin: 40px auto; padding: 0; border: 0; }
+      dialog > div { height: 100%; display: flex; flex-direction: column; } .content { overflow-y: auto; flex: 1; padding: 16px; }
+      .field { margin: 24px 0 60px; }
+      .card { display: flex; width: 336px; margin: 8px 0; border: 1px solid; } .card label { display: block; width: 24px; height: 24px; }
+      .seen-by-readers { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      fieldset input { opacity: 0; position: absolute; width: 1px; height: 1px; } fieldset label { display: inline-block; padding: 6px 20px; }
+      footer { padding: 12px; text-align: right; }
+    </style><dialog data-testid="dialog" aria-labelledby="dialog-header"><div><button type="button" aria-label="Dismiss">x</button>
+      <header id="dialog-header"><h2>Apply to Yael Group</h2></header>
+      <div class="content" data-testid="dialog-content"><p>${step + 1}/${STEPS.length} pages</p><p>${title}</p>${body()}</div>
+      <footer>${step ? '<button type="button"><span>Back</span></button>' : ""}
+        <button type="button" id="go"><span>${word}</span></button></footer></div></dialog>`;
+  $("dialog").showModal();
+  $("#go").addEventListener("click", next);
+  const city = $("[aria-autocomplete=list]"), places = ["Tel Aviv-Yafo, Tel Aviv District, Israel", "Tel Aviv District, Israel"];
+  if (city) city.addEventListener("input", () => setTimeout(() => {
+    $(".places").innerHTML = city.value.length < 3 ? "" : places.map((p) => `<div role="option">${p}</div>`).join("");
+    $(".places").onclick = (e) => { city.value = e.target.textContent; $(".places").innerHTML = ""; }; }, 100));
+  $("#upload")?.addEventListener("click", upload);
+};
+const next = () => {
+  let ok = true;
+  for (const f of root.querySelectorAll(".field")) {
+    const c = f.querySelector("input, select, textarea"), said = f.querySelector("p");
+    if (!c.required) continue;
+    const empty = c.type === "radio" ? !chosen(f) : !c.value.trim();
+    const wrong = empty || f.dataset.key === "years" && !/^\d+$/.test(c.value);
+    c.setAttribute("aria-invalid", wrong);
+    said.textContent = empty ? "This field is required" : wrong ? "Enter a whole number between 0 and 99" : "";
+    ok = ok && !wrong;
+  }
+  if (!ok) return;
+  keep();
+  step++;
+  if (step < STEPS.length) return setTimeout(draw, 200);
+  window.sent = held;
+  root.innerHTML = `<dialog data-testid="dialog"><button type="button" aria-label="Dismiss">x</button>
+    <h2>Application sent</h2><h3>Your application was sent to Yael Group!</h3></dialog>`;
+  $("dialog").showModal();
+};
+document.getElementById("easy").addEventListener("click", () => setTimeout(draw, 300));
+</script></body></html>

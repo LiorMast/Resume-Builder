@@ -17,7 +17,7 @@ _IMPORTS = {
     "urllib.parse": _ANY, "pathlib": {"Path"}, "humanbrowser": {"human"}, "backend.apply": {"browser"},
     "playwright.sync_api": {"Error", "Frame", "FrameLocator", "Locator", "Page", "TimeoutError", "expect"},
     "backend.apply.browser": _ANY, "backend.apply.answers": _ANY, "backend.apply.model": _ANY,
-    "backend.feed.boards": {"http_get"},
+    "backend.feed.boards": {"http_get"}, "backend.postings": {"normalize_url"},
 }
 _SITES = re.compile(r"backend\.apply\.sites\.(?!recorded$)\w+")
 _NAMES = {"eval", "exec", "compile", "open", "getattr", "setattr", "delattr", "globals", "locals", "vars", "input",

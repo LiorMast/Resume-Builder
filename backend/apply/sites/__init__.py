@@ -18,6 +18,7 @@ from backend.apply.sites.gotfriends import GotFriends
 from backend.apply.sites.greenhouse import Greenhouse
 from backend.apply.sites.jobvite import Jobvite
 from backend.apply.sites.lever import Lever
+from backend.apply.sites.linkedin import LinkedIn
 from backend.apply.sites.matrix import Matrix
 from backend.apply.sites.recipe import Recipe
 from backend.apply.sites.recorded import Recorded
@@ -29,7 +30,7 @@ __all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_tr
            "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
-                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors()]
+                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), LinkedIn()]
 GENERIC = Generic()
 
 
@@ -41,8 +42,8 @@ def load() -> dict:
 
 def pick_recipe(url: str, recorded: list[dict], forced: str = "") -> Recipe:
     candidates = [Recorded(entry) for entry in recorded] + BUILTIN
-    if forced == GENERIC.key:
-        return GENERIC
+    if forced == GENERIC.key:  # except where only a careful recipe should go
+        return next((recipe for recipe in BUILTIN if recipe.careful and recipe.matches(url)), GENERIC)
     for recipe in candidates:
         if forced and recipe.key == forced:
             return recipe
@@ -57,8 +58,11 @@ def source(recipe: Recipe) -> tuple[str, str]:
 
 
 def is_trusted(key: str, recipes_doc: dict | None) -> bool:
-    """A site may submit in Automatic mode once one submission there was approved; the generic recipe never may."""
-    return key != GENERIC.key and (recipes_doc or {}).get("trusted", {}).get(key, 0) >= 1
+    """A site may submit in Automatic mode once one submission there was approved; the generic recipe and the careful
+    ones never may."""
+    if key == GENERIC.key or any(recipe.key == key and recipe.careful for recipe in BUILTIN):
+        return False
+    return (recipes_doc or {}).get("trusted", {}).get(key, 0) >= 1
 
 
 def trust(key: str) -> None:

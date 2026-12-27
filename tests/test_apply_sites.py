@@ -46,6 +46,13 @@ def test_trust(db):
     assert doc["recorded"] == [] and doc["trusted"]["greenhouse"] == 1
 
 
+def test_a_careful_site_is_never_trusted(monkeypatch):
+    class Careful(Stub):
+        careful = True
+    monkeypatch.setattr(sites, "BUILTIN", [Careful()])
+    assert not is_trusted("stub", {"trusted": {"stub": 5}})
+
+
 def test_confirmation_must_be_new_after_submit():
     from backend.apply.sites.generic import confirmed
     form = "Apply below. Thank you for your interest in Acme!"
@@ -53,6 +60,18 @@ def test_confirmation_must_be_new_after_submit():
     assert confirmed(form + "\nThank you for applying!", before=form)
     assert confirmed("Your application has been submitted.") and confirmed("תודה על הגשת המועמדות")
     assert not confirmed("Submit application")
+
+
+def test_linkedin_job_links_of_any_shape_get_the_careful_recipe():
+    for url in ("https://www.linkedin.com/jobs/view/4503127074/?trk=x", "https://il.linkedin.com/jobs/view/dev-at-yael-4503127074",
+                "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4503127074"):
+        recipe = pick_recipe(url, [])
+        assert (recipe.key, recipe.careful) == ("linkedin", True)
+        assert recipe.form_url(url) == "https://www.linkedin.com/jobs/view/4503127074/"
+        # an application from before this recipe was tried with the generic one, and Retry asks for the same again
+        assert pick_recipe(url, [], forced="generic").key == "linkedin"
+    assert pick_recipe("https://www.linkedin.com/in/dana", []) is GENERIC
+    assert not is_trusted("linkedin", {"trusted": {"linkedin": 3}})
 
 
 # ---------------------------------------------------------------- Greenhouse

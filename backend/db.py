@@ -54,7 +54,8 @@ keyword_index = Table(
         "category", "aliases", "profile_tier", "sections", "verified_part_ids")),
     *(Column(c, Integer, nullable=False, server_default="0") for c in ("n_parts", "n_verified", "n_resumes")))
 
-# JSON documents by key: keywords, custom_parts, status_overrides, generate_defaults, llm_provider, revision, built_at.
+# JSON documents by key: keywords, titles, custom_parts, status_overrides, generate_defaults, llm_provider, revision,
+# built_at.
 # JSON (not JSONB) keeps the key order as written.
 documents = Table(
     "documents", metadata,
@@ -73,6 +74,7 @@ jobs = Table(
     *(Column(c, Text, nullable=False, server_default="") for c in (
         "title", "company", "location", "posting", "notes")),
     Column("apply_url", Text, nullable=False, server_default=""),  # the application form's address, '' when unknown
+    Column("headline", Text, nullable=False, server_default=""),  # the resume's title when picked, '' to work it out
     Column("contacts", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("options", JSONB),  # null: use the saved defaults
     Column("edits", JSONB, nullable=False, server_default=text("'{}'::jsonb")),

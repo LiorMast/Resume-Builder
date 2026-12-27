@@ -14,7 +14,7 @@ from tools.generate import (BULLET_SECTIONS, ENTITY_KINDS, SUMMARY_SECTIONS, alt
                             find_entity, profile_entries, resume_entities, resume_slots, slot_id)
 from tools.keywords import tag_keywords
 from tools.library import add_part, new_part, replace_part
-from tools.llm import SHORTEN_INSTRUCTION, rewrite_part, write_summary
+from tools.llm import SHORTEN_INSTRUCTION, guess_title, rewrite_part, write_summary
 from tools.matching import coverage_gaps, rank_parts
 from tools.repository import suggest
 
@@ -45,7 +45,7 @@ def job_view(job: dict) -> dict:
     index = [{k: row[k] for k in INDEX_FIELDS} for row in store.data().index if row["keyword"] in wanted]
     return {"job": {**job, "coverage": cov}, "resume": resume, "options": resumes.options_for(job),
             "stale_edits": resumes.stale_edits(job, resume), "hidden": resumes.hidden(job), "keywords": index,
-            "shorts": resumes.shorts_for(job, resume)}
+            "shorts": resumes.shorts_for(job, resume), **resumes.title_choices(job, resume)}
 
 
 def _view(job_id: int):
@@ -142,11 +142,17 @@ def _contacts(value) -> list[dict]:
 
 @bp.patch("/jobs/<int:job_id>")
 def update_one(job_id: int):
-    get_job(job_id)
+    """Change a job's details. Its resume's title (`headline`, '' to take the posting's) goes when the job's title
+    changes."""
+    job = get_job(job_id)
     data = body()
     fields = {k: text_field(data, k) for k in ("title", "company", "location", "posting", "notes") if k in data}
     if "title" in fields and not fields["title"]:
         raise ApiError(400, "Give the job a title.")
+    if "headline" in data:
+        fields["headline"] = " ".join(text_field(data, "headline").split())
+    elif fields.get("title", job["title"]) != job["title"]:
+        fields["headline"] = ""
     if "apply_url" in data:
         fields["apply_url"] = _apply_url(data)
     if "contacts" in data:
@@ -158,6 +164,19 @@ def update_one(job_id: int):
             raise ApiError(400, "'removed' must be a list.")
         fields["removed"] = [str(s) for s in data["removed"]]
     store.update_job(job_id, **fields)
+    return _view(job_id)
+
+
+@bp.post("/jobs/<int:job_id>/title")
+def name_title(job_id: int):
+    """Ask the AI for the resume's title when the posting's own is unclear, and keep it for the job; the default when
+    it finds none. Sends the posting's title and text."""
+    job = get_job(job_id)
+    if resumes.title_unclear(job):
+        d = store.data()
+        title, _usage = llm_call("", lambda client: guess_title(client, job["title"], job["posting"],
+                                                                [t.name for t in d.titles], store.PgCache()))
+        store.set_guessed_headline(job_id, job["title"], title or resumes.default_title(d.profile))
     return _view(job_id)
 
 

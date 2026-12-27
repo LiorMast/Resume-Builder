@@ -15,7 +15,7 @@ TECH_CATEGORIES = ("Software Development", "Data & AI", "DevOps & Infrastructure
                    "IT & Support")
 
 
-def evaluate(jobs: Iterable[Job], profile: dict, rows: list[dict], keywords, options: dict) -> dict:
+def evaluate(jobs: Iterable[Job], profile: dict, rows: list[dict], keywords, titles, options: dict) -> dict:
     """For postings naming at least MIN_KEYWORDS dictionary keywords:
     postings, coverage (median share of wanted keywords the resume shows), backed (median share the profile backs,
     as the feed score), lost (backed but not shown), unbacked (wanted, nothing backs), headlines, and repeated
@@ -24,7 +24,7 @@ def evaluate(jobs: Iterable[Job], profile: dict, rows: list[dict], keywords, opt
     coverage, scores = [], []
     lost, unbacked, headlines, repeated = Counter(), Counter(), Counter(), 0
     for job in jobs:
-        r = generate(job.title, job.description, profile, rows, keywords, options)
+        r = generate(job.title, job.description, profile, rows, keywords, titles, options)
         wanted, shown = set(r["wanted"]), set(r["matched"])
         if len(wanted) < MIN_KEYWORDS:
             continue

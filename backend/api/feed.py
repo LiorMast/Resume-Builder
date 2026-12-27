@@ -198,4 +198,4 @@ def feed_titles():
     role = request.args.get("role", "").strip()
     if not role:
         raise ApiError(400, "Name the role.")
-    return jsonify(suggest_titles(role))
+    return jsonify(suggest_titles(role, store.data().titles))

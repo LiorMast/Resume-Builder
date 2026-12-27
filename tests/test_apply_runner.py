@@ -1,4 +1,6 @@
 """One application through its states, with a scripted browser (needs Postgres)."""
+import datetime as dt
+
 import pytest
 
 from backend import store
@@ -119,6 +121,22 @@ def test_dry_run_ends_filled_never_submits(tmp_path):
     runner.run(app, ctx(tmp_path, session))
     assert store.get_application(app["id"])["status"] == "filled" and not session.submitted
     assert ("filled", True) in events(app["id"]) and store.get_job(app["job_id"])["sent_version_id"] is None
+
+
+class NearMatch(FakeSession):
+    """A form that has no such option, and takes the nearest one."""
+    def fill(self, questions, answers, files):
+        answers[0].update(value="Daniela", source="guessed", known=False)
+        super().fill(questions, answers, files)
+
+
+def test_a_near_match_picked_while_filling_stops_for_review_even_on_a_trusted_site(tmp_path):
+    app = new_app()
+    session = NearMatch(KNOWN)
+    runner.run(app, ctx(tmp_path, session))
+    got = store.get_application(app["id"])
+    assert got["status"] == "review" and not session.submitted and "1 new answer to check" in got["needs"]
+    assert (got["answers"][0]["value"], got["answers"][0]["known"]) == ("Daniela", False)
 
 
 PHONE = [q("phone", "Phone")]
@@ -603,6 +621,11 @@ def test_what_needs_a_person_is_not_handed_over(tmp_path):
     assert store.get_application(app["id"])["error"] == runner.NO_LINK and recover.failures == []
 
 
+def test_a_page_where_nothing_can_work_fails_plainly_and_is_not_handed_over(tmp_path):
+    got, failures = failing(tmp_path, browser.DeadEnd("This job is no longer posted."))
+    assert (got["status"], got["error"], failures) == ("failed", "This job is no longer posted.", [])
+
+
 def test_a_repaired_failure_leaves_what_the_repair_wrote(tmp_path):
     app = new_app()
     context = ctx(tmp_path, FakeSession(KNOWN, fail_on="fill"))
@@ -682,3 +705,103 @@ def test_a_fix_is_kept_when_a_captcha_stops_the_run(tmp_path):
     fix = {"kind": "steps", "answers": [{"qid": "email", "value": "other@example.com"}]}
     got, _ = fixed_run(tmp_path, FakeSession(KNOWN, challenges=["captcha"]), fix)
     assert (got["status"], got["fix"]) == ("needs_you", fix)
+
+
+# ---------------------------------------------------------------- a careful site (LinkedIn): rarely, watched, by you
+CAREFUL_URL = "https://careful.example/jobs/1"
+
+
+class Careful(Recipe):
+    key, name, careful = "careful", "Careful", True
+
+    def matches(self, url):
+        return "careful.example" in url
+
+
+@pytest.fixture
+def careful(monkeypatch):
+    """A desktop, and a site whose recipe is careful, trusted as much as a site can be."""
+    monkeypatch.setattr(sites, "BUILTIN", [Greenhouse(), Careful()])
+    monkeypatch.setattr(browser, "has_display", lambda: True)
+    sites.trust("careful")
+
+
+def careful_run(tmp_path, *sessions, replies=(), no_window=False, **app_fields):
+    app = new_app(**app_fields)
+    store.update_application(app["id"], apply_url=CAREFUL_URL)
+    context = ctx(tmp_path, *sessions, replies=replies)
+    context.driver.no_window = no_window
+    runner.run(store.get_application(app["id"]), context)
+    return store.get_application(app["id"]), context
+
+
+@pytest.mark.parametrize("known_locked", [False, True])
+def test_a_careful_site_is_always_opened_in_a_shown_window(tmp_path, careful, known_locked):
+    store.put_doc("apply_settings", {"show_browser": False})
+    got, context = careful_run(tmp_path, FakeSession(KNOWN), no_window=known_locked)
+    assert context.driver.opened == [("careful", CAREFUL_URL, True)] and got["status"] == "review"
+
+
+def test_a_careful_site_is_never_opened_hidden(tmp_path, careful, monkeypatch):
+    got, context = careful_run(tmp_path, StartFailed(NO_WINDOW))
+    assert (got["status"], got["error"]) == ("failed", runner.NEEDS_WINDOW)
+    assert [headed for _, _, headed in context.driver.opened] == [True]
+    monkeypatch.setattr(browser, "has_display", lambda: False)
+    got, context = careful_run(tmp_path)
+    assert (got["error"], context.driver.opened) == (runner.NEEDS_WINDOW, [])
+
+
+def test_a_careful_site_is_opened_for_two_applications_a_day(tmp_path, careful):
+    first, _ = careful_run(tmp_path, FakeSession(KNOWN))
+    careful_run(tmp_path, FakeSession(KNOWN))
+    got, context = careful_run(tmp_path)
+    assert got["status"] == "failed" and "2 applications a day" in got["error"] and context.driver.opened == []
+    again = ctx(tmp_path, FakeSession(KNOWN))  # one of today's two may be opened again: to send it, once approved
+    runner.run(store.get_application(first["id"]), again)
+    assert len(again.driver.opened) == 1
+    with store.engine().begin() as c:  # a day later
+        c.execute(store.application_events.update().values(at=dt.datetime.now(dt.UTC) - dt.timedelta(hours=25)))
+    assert careful_run(tmp_path, FakeSession(KNOWN))[0]["status"] == "review"
+
+
+def test_a_careful_site_always_stops_for_you_and_sends_what_you_approved(tmp_path, careful):
+    session = FakeSession(KNOWN)
+    got, _ = careful_run(tmp_path, session)  # Automatic mode, every answer known, a site with approved submissions
+    assert got["status"] == "review" and not session.submitted and runner.ALWAYS_REVIEWED in got["needs"]
+    session = FakeSession(KNOWN)
+    app = approve_all(got)
+    store.update_application(app["id"], apply_url=CAREFUL_URL)
+    runner.run(store.get_application(app["id"]), ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "submitted" and session.submitted
+
+
+@pytest.mark.parametrize("check", ["captcha", "login", "code"])
+def test_a_careful_sites_checks_are_left_to_you_in_the_open_window(tmp_path, careful, check):
+    session = FakeSession(KNOWN, challenges=[check] * 4, solves="Solved it.", signs_in="signed in")
+    got, context = careful_run(tmp_path, session)
+    assert (session.captcha_tries, session.sign_ins, session.codes) == (0, 0, [])
+    assert got["status"] == "review" and len(context.driver.opened) == 1  # you did it, and the run went on
+    assert runner.CHECK_IS_YOURS in [e["message"] for e in store.list_events(got["id"])]
+
+
+def test_a_careful_sites_check_nobody_does_needs_you(tmp_path, careful):
+    session = FakeSession(KNOWN, challenges=["captcha"] * 400)
+    got, _ = careful_run(tmp_path, session)
+    assert (got["status"], got["waiting_for"], got["needs"]) == ("needs_you", "login", runner.CHECK_IS_YOURS)
+    assert session.captcha_tries == 0 and session.closed
+
+
+def test_a_careful_sites_check_nobody_does_after_submit_is_unsure(tmp_path, careful):
+    got, _ = careful_run(tmp_path, FakeSession(KNOWN))
+    app = approve_all(got)
+    store.update_application(app["id"], apply_url=CAREFUL_URL)
+    session = FakeSession(KNOWN, submit_result="", challenges=["", *["captcha"] * 400])
+    runner.run(store.get_application(app["id"]), ctx(tmp_path, session))
+    assert store.get_application(app["id"])["status"] == "unsure" and session.submitted
+
+
+@pytest.mark.parametrize("dry_run, status", [(False, "unsure"), (True, "failed")])
+def test_a_job_you_already_applied_to_can_be_marked_as_sent(tmp_path, dry_run, status):
+    got, failures = failing(tmp_path, browser.AlreadySent("You already applied to this job."), dry_run=dry_run)
+    assert (got["status"], got["error"], failures) == (status, "You already applied to this job.", [])
+    assert dry_run or got["needs"] == "You already applied to this job."

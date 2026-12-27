@@ -17,6 +17,7 @@ from backend.db import engine
 from tools import llm
 from tools.keywords import CATEGORIES, parse_keywords
 from tools.status import SEVERITY
+from tools.titles import comparable, default_titles
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDERS = {"gemini": ("GEMINI_API_KEY",), "groq": ("GROQ_API_KEY",), "nvidia": ("NVIDIA_API_KEY",),
@@ -93,6 +94,30 @@ def _check_keywords(value) -> list[str]:
     return errs
 
 
+def _check_titles(value) -> list[str]:
+    if not isinstance(value, dict):
+        return ["The dictionary must be an object of title: {aliases, keywords}."]
+    known, listed, errs = store.get_doc("keywords", {}), {}, []
+    for name, entry in value.items():
+        if not name.strip():
+            errs.append("Every group needs a name: the title it is for.")
+            continue
+        if not isinstance(entry, dict):
+            errs.append(f"{name}: must be an object.")
+            continue
+        lists = {k: entry.get(k, []) for k in ("aliases", "keywords")}
+        wrong = [k for k, v in lists.items() if not isinstance(v, list) or not all(isinstance(x, str) for x in v)]
+        if wrong:
+            errs += [f"{name}: {k} must be a list of text." for k in wrong]
+            continue
+        errs += [f"{name}: '{k}' is not in the keyword dictionary." for k in lists["keywords"] if k not in known]
+        for title in (name, *lists["aliases"]):
+            other = listed.setdefault(comparable(title).casefold(), name)
+            if other != name:
+                errs.append(f"{name}: '{title}' is also in {other}.")
+    return errs
+
+
 def _check_overrides(value) -> list[str]:
     if not isinstance(value, dict) or not isinstance(value.get("guards", []), list) \
             or not isinstance(value.get("overrides", {}), dict):
@@ -112,7 +137,8 @@ def _check_overrides(value) -> list[str]:
     return errs
 
 
-JSON_DOCS = {"keywords": (_check_keywords, {}), "status_overrides": (_check_overrides, {"guards": [], "overrides": {}})}
+JSON_DOCS = {"keywords": (_check_keywords, {}), "titles": (_check_titles, default_titles()),
+             "status_overrides": (_check_overrides, {"guards": [], "overrides": {}})}  # name -> check, default
 
 
 @bp.get("/settings/json/<key>")

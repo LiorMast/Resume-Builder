@@ -89,6 +89,18 @@ def test_parse_jsonld_unescapes_title():
     assert parse_jsonld(page)["title"] == "Backend – Team 7"
 
 
+@pytest.mark.parametrize("address, location", [
+    ([{"@type": "PostalAddress", "addressLocality": "קדימה צורן", "addressCountry": "IL"}, {"addressLocality": "Haifa"}],
+     "קדימה צורן, IL"),
+    ([], ""),
+])
+def test_parse_jsonld_takes_the_first_of_several_addresses(address, location):
+    job = {"@type": "JobPosting", "title": "QA", "description": "Testing.",
+           "jobLocation": {"@type": "Place", "address": address}}
+    page = f'<script type="application/ld+json">{json.dumps(job)}</script>'
+    assert parse_jsonld(page)["location"] == location
+
+
 def test_parse_comeet_page_reads_the_job_from_its_script():
     got = parse_comeet_page(COMEET % json.dumps(COMEET_JOB))
     assert (got["title"], got["company"], got["location"]) == ("Backend Engineer", "Acme", "Tel Aviv, Israel")

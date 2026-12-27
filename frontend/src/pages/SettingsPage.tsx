@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/api/client'
 import { keys, toastError, useApplySettings, useMeta, useSettings, useThemes } from '@/api/hooks'
@@ -156,14 +157,20 @@ function Data() {
   )
 }
 
-function JsonDoc({ docKey, label }: { docKey: string; label: string }) {
+/** A document edited as JSON. A change reaches the resumes `after` a rebuild of the parts, or right away. */
+function JsonDoc({ docKey, label, after }: { docKey: string; label: string; after?: 'rebuild' }) {
   const qc = useQueryClient()
   const { data } = useQuery({ queryKey: ['doc', docKey], queryFn: () => api<{ value: unknown }>(`/settings/json/${docKey}`) })
   const [draft, setDraft] = useState<{ value: unknown; valid: boolean } | null>(null)
   const [problems, setProblems] = useState<string[]>([])
   const save = useMutation({
     mutationFn: () => api(`/settings/json/${docKey}`, { method: 'PUT', json: { value: draft!.value } }),
-    onSuccess: () => { toast.success(`${label} saved. Rebuild the parts to apply it.`); setDraft(null); setProblems([]); qc.invalidateQueries({ queryKey: ['doc', docKey] }); qc.invalidateQueries({ queryKey: keys.meta }) },
+    onSuccess: () => {
+      toast.success(after === 'rebuild' ? `${label} saved. Rebuild the parts to apply it.` : `${label} saved`)
+      setDraft(null)
+      setProblems([])
+      for (const queryKey of [['doc', docKey], after === 'rebuild' ? keys.meta : ['job']]) qc.invalidateQueries({ queryKey })
+    },
     onError: (e) => (e instanceof ApiError && Array.isArray(e.data.problems) ? setProblems(e.data.problems as string[]) : toastError(e)),
   })
   if (!data) return null
@@ -183,8 +190,9 @@ export function SettingsPage() {
       {settings && <>
         <Section title="Resume defaults" description="How a new job's resume is generated. Each job can change these under Options.">
           <Defaults value={settings.generate_defaults} />
+          <p className="text-muted-foreground mt-4 text-[13px]">A resume is headed with its posting's job title. When a posting names none, it gets the Headline of <Link to="/profile" className="text-primary hover:underline">your profile</Link>.</p>
         </Section>
-        <Section title="AI provider" description="Used to rewrite sentences and write summaries. Your verified facts are sent; the posting never is.">
+        <Section title="AI provider" description="Used to rewrite sentences and write summaries, from your verified facts. A posting is sent only when its job title is unclear, to name the job.">
           <Provider value={settings.llm_provider} />
         </Section>
       </>}
@@ -195,10 +203,13 @@ export function SettingsPage() {
         <Data />
       </Section>
       <Section title="Keyword dictionary" description="Keywords, their category and the words that count as each one. Changes apply after a rebuild.">
-        <JsonDoc docKey="keywords" label="Keyword dictionary" />
+        <JsonDoc docKey="keywords" label="Keyword dictionary" after="rebuild" />
+      </Section>
+      <Section title="Title dictionary" description="Similar job titles, grouped, with the keywords that go with each group. It recognises a posting's title, offers others for the resume, and helps choose between equally fitting sentences.">
+        <JsonDoc docKey="titles" label="Title dictionary" />
       </Section>
       <Section title="Status rules" description="Guards (patterns that mark sentences as embellished and so on) and per-part status overrides.">
-        <JsonDoc docKey="status_overrides" label="Status rules" />
+        <JsonDoc docKey="status_overrides" label="Status rules" after="rebuild" />
       </Section>
     </div>
   )

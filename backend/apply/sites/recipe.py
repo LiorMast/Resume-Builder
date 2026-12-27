@@ -19,6 +19,9 @@ class Recipe:
     key = ""
     name = ""
     reads_form = True  # questions come from the page, so none means there is no form
+    # A site that watches for automation, where it could cost you your account: opened rarely and only in a shown
+    # window, never sent without your review, its checks left to you, and nothing tried again on its own (runner.py)
+    careful = False
 
     def matches(self, url: str) -> bool:
         return False
@@ -46,17 +49,26 @@ class Recipe:
     def submit_button(self, frame: Frame) -> Locator:
         raise NotImplementedError
 
+    def press(self, target: Locator) -> None:
+        human.click(target)
+
     def submit(self, frame: Frame) -> None:
         button = self.submit_button(frame)
         if not button.count():
             raise NotSent("No submit button was found on the form.")
         for _ in range(ENABLE_WAIT_MS // 500):  # a form may enable it a moment after its last answer
-            if button.first.is_enabled():
+            shows = button.first.is_visible()
+            if shows and button.first.is_enabled():
                 break
             frame.page.wait_for_timeout(500)
         else:
-            raise NotSent("Submit stays greyed out: the form still misses something (see the screenshot).")
-        human.click(button)
+            raise NotSent("Submit stays greyed out: the form still misses something (see the screenshot)." if shows else
+                          "The form's Submit isn't showing: the form may have closed (see the screenshot).")
+        self.press(button)
+
+    def challenge(self, page: Page) -> str:
+        """What the site wants from you before it goes on (browser.detect_challenge), or ""."""
+        return browser.detect_challenge(page)
 
     def outcome(self, page: Page, before: str = "") -> str:
         """"confirmed", "error" or "" (nothing seen yet); `before` is the page text from just before Submit."""

@@ -104,10 +104,12 @@ def _frames(page: Page, form: Frame) -> dict[str, str]:
     return out
 
 
-def capture(page: Page, form: Frame, watcher: Watcher) -> Evidence:
-    """Everything the page can still say. A page that is gone gives only what the watcher heard."""
+def capture(page: Page, form: Frame, watcher: Watcher, *, careful: bool = False) -> Evidence:
+    """Everything the page can still say. A page that is gone gives only what the watcher heard. A `careful` recipe's
+    page isn't resized for a picture of the whole form: the page would notice."""
     return Evidence(
         url=page.url, title=_or("", page.title), chrome=_or("", lambda: page.context.browser.version),
-        form_shot=_or(None, browser.form_shot, page, form), window_shot=_or(None, page.screenshot),
+        form_shot=_or(None, browser.window_shot, page) if careful else _or(None, browser.form_shot, page, form),
+        window_shot=_or(None, browser.window_shot, page),
         html=_frames(page, form), values=_or([], browser.read_values, form), errors=_or([], browser.form_errors, form),
         console=list(watcher.console), network=watcher.network())

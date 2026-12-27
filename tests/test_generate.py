@@ -181,28 +181,40 @@ def test_apply_changes_removes_whole_entries_and_skill_categories():
 
 
 # ---------------------------------------------------------------- tailoring to the feed's postings
-TITLE_ROWS = [_row("TTL-1", "Core Backend Engineer", section="title", entity="", kws=["Backend Development"]),
-              _row("TTL-2", "Forward Deployed Engineer – AI Agents", section="title", entity="",
-                   kws=["AI", "AI Agents", "Backend Development", "Linux"], uses=3)]
+def test_the_resume_takes_the_title_it_is_given_or_the_profiles_label():
+    title_part = _row("TTL-1", "Core Backend Engineer", section="title", entity="", kws=["Backend Development"])
+    r = generate_resume("Backend on Linux.", _profile(), [title_part], KWS, job_title="Senior Backend Engineer",
+                        headline="Backend Engineer")
+    assert r["title"] == "Backend Engineer"
+    r = generate_resume("Backend on Linux.", _profile(), [title_part], KWS, job_title="Senior Backend Engineer")
+    assert r["title"] == "Support Engineer"  # library titles are not used
 
 
-def test_headline_follows_the_job_title():
-    posting = "Backend work with AI agents on Linux."
-    assert generate_resume(posting, _profile(), TITLE_ROWS, KWS)["title"] == "Forward Deployed Engineer – AI Agents"
-    r = generate_resume(posting, _profile(), TITLE_ROWS, KWS, job_title="Senior Backend Engineer")
-    assert r["title"] == "Core Backend Engineer"
+EQUAL_ROWS = [_row("EXB-5", "Kept Linux machines running for many offices.", kws=["Linux"], uses=9),
+              _row("EXB-6", "Wrote Linux deployment scripts with Docker images.", kws=["Linux", "Docker"]),
+              _row("EXB-7", "Trained new colleagues about customer calls.", kws=["Docker", "Python"])]
 
 
-def test_headline_prefers_the_title_with_fewest_other_words():
-    rows = TITLE_ROWS + [_row("TTL-3", "Backend Engineer | B.Sc. Computer Science – GPA 95", section="title",
-                              entity="", kws=["Backend Development", "Linux"], uses=5)]
-    r = generate_resume("Backend on Linux.", _profile(), rows, KWS, job_title="Backend Engineer")
-    assert r["title"] == "Core Backend Engineer"
+def _sources(resume):
+    return [b["source"] for b in resume["sections"][0]["entries"][0]["bullets"]]
 
 
-def test_headline_falls_back_to_the_label_when_no_title_fits():
-    r = generate_resume("Backend work with AI agents.", _profile(), TITLE_ROWS, KWS, job_title="Data Scientist")
-    assert r["title"] == "Support Engineer"
+def test_title_keywords_choose_between_equally_matching_sentences():
+    plain = generate_resume("Linux", _profile(), EQUAL_ROWS, KWS)
+    assert _sources(plain)[0] == "part:EXB-5"                   # used in more resumes
+    r = generate_resume("Linux", _profile(), EQUAL_ROWS, KWS, title_keywords={"Docker", "Python"})
+    assert _sources(r)[:2] == ["part:EXB-6", "part:EXB-5"]      # EXB-7 has two of them, but nothing the posting asks for
+    assert r["wanted"] == plain["wanted"] == ["Linux"]          # and the title's own are not asked for
+
+
+def test_title_keywords_choose_the_summary():
+    rows = [_row("SUM-1", "Keeps Linux machines running.", section="summary", entity="", kws=["Linux"], uses=9),
+            _row("SUM-2", "Builds Linux containers.", section="summary", entity="", kws=["Linux", "Docker"])]
+    assert generate_resume("Linux", _profile(), rows, KWS)["summary"]["source"] == "part:SUM-1"
+    assert generate_resume("Linux", _profile(), rows, KWS, title_keywords={"Docker"})["summary"]["source"] == "part:SUM-2"
+    # a posting without text: the title alone chooses
+    assert generate_resume("", _profile(), rows, KWS, title_keywords={"Docker"})["summary"]["source"] == "part:SUM-2"
+    assert generate_resume("", _profile(), rows, KWS)["summary"]["source"] == "profile:basics.summary"
 
 
 def test_job_title_keywords_count_as_wanted():

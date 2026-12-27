@@ -44,6 +44,8 @@ class _Repair:
                          "fix": app["fix"], "result": "failed", "message": failure.message}] if app["fix"] else []
         self.report = Report(store.get_application(self.id), failure, ctx.folder if ctx else None)
         self.url, self.source = self.report.app["apply_url"], sites.source(self.report.recipe)
+        if self.report.recipe.careful:  # only diagnosed: opening the site again and again would give the app away
+            self.tries = self.code_tries = 0
 
     def run(self) -> None:
         done = 0

@@ -27,6 +27,8 @@ import { RemovableRow } from '@/features/workspace/RemovableRow'
 import { ShortenPanel } from '@/features/workspace/ShortenPanel'
 import { SimilarPanel } from '@/features/workspace/SimilarPanel'
 import { ThemePicker } from '@/features/workspace/ThemePicker'
+import { TitlePicker } from '@/features/workspace/TitlePicker'
+import { useTitleGuess } from '@/features/workspace/useTitleGuess'
 import { VersionsMenu } from '@/features/workspace/VersionsMenu'
 import { keywordPattern } from '@/lib/keywords'
 import { type Preview, themeOf, withPreview } from '@/lib/resume'
@@ -43,13 +45,14 @@ export function JobPage() {
   const error = job.error ?? themes.error
   if (job.isLoading || themes.isLoading) return <div className="text-muted-foreground flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Building the resume…</div>
   if (!view || !themes.data) return <EmptyState title="This job can't be shown">{error?.message}</EmptyState>
-  return <Workspace view={view} themes={themes.data} />
+  return <Workspace key={id} view={view} themes={themes.data} />
 }
 
 function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
   const { job, resume } = view
   const theme = themeOf(resume, themes)
   const change = useJobChange(job.id)
+  const naming = useTitleGuess(view)
   const qc = useQueryClient()
   const [tab, setTab] = useState<Tab>('details')
   const [slot, setSlot] = useState<string | null>(null)
@@ -171,6 +174,10 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
           theme={theme}
           highlight={highlight}
           selected={slot}
+          renderTitle={(content) => (
+            <TitlePicker title={resume.title} posting={view.posting_title} options={view.title_options} busy={naming}
+              onPick={(headline) => patch({ headline })}>{content}</TitlePicker>
+          )}
           renderItem={(item, content) => (
             <EditableItem edited={item.slot in job.edits || !!item.added} onEdit={() => setSlot(item.slot)}
               onRemove={item.slot === 'summary' ? undefined : () => remove(item.slot)}>
