@@ -11,22 +11,26 @@ import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { AddPostingDialog } from '@/features/feed/AddPostingDialog'
+import { BatchBar } from '@/features/feed/BatchBar'
 import { FeedCard } from '@/features/feed/FeedCard'
 import { FetchButton, FetchProgress } from '@/features/feed/FetchFeed'
 import { FilterChips } from '@/features/feed/FilterChips'
 import { FilterDrawer } from '@/features/feed/FilterDrawer'
 import { FilterPanel } from '@/features/feed/FilterPanel'
 import { useFeedView } from '@/features/feed/useFeedView'
+import { useTicks } from '@/features/feed/useTicks'
 import { ago } from '@/lib/feed'
 import { dateTime, plural } from '@/lib/format'
 import { SHOW_LABELS, SORT_LABELS } from '@/lib/labels'
 import { usePhone } from '@/lib/usePhone'
+import { cn } from '@/lib/utils'
 
 /** The open jobs that fit. The PC pages through them beside the filter panel; a phone has the search box and the filters behind
  *  icons, and adds the next jobs at the end of the list. */
 export function FeedPage() {
   const phone = usePhone()
   const view = useFeedView()
+  const ticks = useTicks()
   const { data, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage } =
     useFeedSearch({ facets: view.facets, show: view.show, sort: view.sort, page: view.page })
   const answer = data?.pages.at(-1)
@@ -50,7 +54,7 @@ export function FeedPage() {
   const chips = <FilterChips facets={view.facets} onChange={view.setFacets} />
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className={cn('mx-auto max-w-7xl', ticks.ids.length > 0 && 'max-md:pb-14')}>
       <PageHeader title="Job feed"
         description="Open jobs from the companies you follow, filtered by your search profile and scored by how many of each posting's keywords your resume backs up."
         more={<>{setup}<AddPostingDialog /></>}
@@ -110,6 +114,7 @@ export function FeedPage() {
                 {isFetching && <Loader2 className="size-3.5 animate-spin" />}
               </p>
             )}
+            <BatchBar ids={ticks.ids} onClear={ticks.clear} />
             {answer?.total === 0 && (view.show === 'new' ? (
               <EmptyState title="No new jobs for you"
                 action={<Button variant="outline" className="bg-card" onClick={() => view.setShow('feed')}>Show every job matching my profile</Button>}>
@@ -120,7 +125,9 @@ export function FeedPage() {
             ) : (
               <EmptyState title="Nothing matches these filters">Remove a filter, widen Posted, or turn on Keep jobs that don't say.</EmptyState>
             ))}
-            {data?.pages.flatMap((p) => p.results).map((r) => <FeedCard key={r.job.id} result={r} />)}
+            {data?.pages.flatMap((p) => p.results).map((r) => (
+              <FeedCard key={r.job.id} result={r} ticked={ticks.has(r.job.id)} onTick={(on) => ticks.toggle(r.job.id, on)} />
+            ))}
             {phone && hasNextPage && (
               <LoadMore loading={isFetchingNextPage} failed={isFetchNextPageError} onMore={fetchNextPage}>Show more jobs</LoadMore>
             )}

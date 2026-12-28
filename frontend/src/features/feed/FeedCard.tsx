@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import { keys, toastError } from '@/api/hooks'
 import type { FeedResult, FeedStatus } from '@/api/types'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Drawer } from '@/components/ui/drawer'
 import { ago } from '@/lib/feed'
@@ -26,13 +27,15 @@ function Tag({ children, className }: { children: React.ReactNode; className?: s
 const shortList = (items: string[], n: number) => items.slice(0, n).join(', ') + (items.length > n ? ` +${items.length - n}` : '')
 
 /** Change a posting's status; the feed reloads. Removing offers Undo. */
-function useFeedStatus() {
+function useFeedStatus(onRemoved: () => void) {
   const qc = useQueryClient()
   const set = useMutation({
     mutationFn: ({ id, status }: { id: string; status: FeedStatus }) => api('/feed/status', { json: { id, status: status || null } }),
     onSuccess: (_, { id, status }) => {
       qc.invalidateQueries({ queryKey: keys.feed })
-      if (status === 'removed') toast('Removed from the feed', { action: { label: 'Undo', onClick: () => set.mutate({ id, status: '' }) } })
+      if (status !== 'removed') return
+      onRemoved()
+      toast('Removed from the feed', { action: { label: 'Undo', onClick: () => set.mutate({ id, status: '' }) } })
     },
     onError: toastError,
   })
@@ -45,11 +48,17 @@ const ICON = 'max-md:w-10 max-md:border-0 max-md:bg-transparent! max-md:shadow-n
 
 /** One posting: what it is, how well the resume fits it, and what to do with it. On a phone it is short, and a tap on it opens
  *  the rest in a drawer. */
-export function FeedCard({ result }: { result: FeedResult }) {
+export function FeedCard({ result, ticked, onTick }: {
+  result: FeedResult
+  /** Ticked to be sent in a batch. */
+  ticked: boolean
+  /** Ticks or unticks it, or does what `on` says. */
+  onTick: (on?: boolean) => void
+}) {
   const { job, score, status } = result
   const phone = usePhone()
   const [reading, setReading] = useState(false)
-  const setStatus = useFeedStatus()
+  const setStatus = useFeedStatus(() => onTick(false))
   const tailor = useTailor()
   const place = job.city && job.region && job.city !== job.region ? `${job.city} (${job.region})` : job.city || job.region
   const posted = job.posted_at && `posted ${ago(job.posted_at)}`
@@ -86,19 +95,24 @@ export function FeedCard({ result }: { result: FeedResult }) {
     <article className="bg-card space-y-2.5 rounded-lg border p-4 max-md:space-y-1 max-md:px-3 max-md:pt-3 max-md:pb-1.5">
       <div className="space-y-2.5 max-md:relative max-md:space-y-1.5">
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
-            <div>
-              <h3 className="leading-snug font-semibold" dir="auto">
-                {phone ? <button type="button" className="text-start after:absolute after:inset-0" onClick={() => setReading(true)}>{job.title}</button> : job.title}
-              </h3>
-              <p className="text-muted-foreground text-[13px]" dir="auto">{company}</p>
-            </div>
-            <div className="flex flex-wrap gap-1 empty:hidden">
-              {!phone && sources}
-              {job.is_new && <Tag className="bg-warn/10 text-warn">New</Tag>}
-              {!phone && category}
-              {score.role && <Tag className="bg-edit/10 text-edit">{score.role}</Tag>}
-              {status === 'saved' && <Tag className="bg-ok/10 text-ok"><Bookmark className="size-3" />Saved</Tag>}
+          <div className="flex min-w-0 items-start gap-3">
+            {/* On a phone its touch area is 40px, and lies above the title's, which covers the card. */}
+            <Checkbox aria-label={`Tick ${job.title}`} checked={ticked} onCheckedChange={() => onTick()}
+              className="bg-background relative z-10 mt-0.5 max-md:after:absolute max-md:after:-inset-[13px]" />
+            <div className="min-w-0 space-y-1.5">
+              <div>
+                <h3 className="text-left leading-snug font-semibold" dir="auto">
+                  {phone ? <button type="button" className="[text-align:inherit] after:absolute after:inset-0" onClick={() => setReading(true)}>{job.title}</button> : job.title}
+                </h3>
+                <p className="text-muted-foreground text-left text-[13px]" dir="auto">{company}</p>
+              </div>
+              <div className="flex flex-wrap gap-1 empty:hidden">
+                {!phone && sources}
+                {job.is_new && <Tag className="bg-warn/10 text-warn">New</Tag>}
+                {!phone && category}
+                {score.role && <Tag className="bg-edit/10 text-edit">{score.role}</Tag>}
+                {status === 'saved' && <Tag className="bg-ok/10 text-ok"><Bookmark className="size-3" />Saved</Tag>}
+              </div>
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
