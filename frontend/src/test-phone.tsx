@@ -4,9 +4,15 @@ import { MemoryRouter } from 'react-router'
 import { vi } from 'vitest'
 import type { ApplicationSummary } from '@/api/types'
 
+const stubScreen = (narrow: boolean) => vi.stubGlobal('matchMedia', (media: string) =>
+  ({ media, matches: narrow && media.includes('max-width'), addEventListener() {}, removeEventListener() {} }))
+
+/** Makes `usePhone()` false, on a phone's stubs or none. Undo it with `vi.unstubAllGlobals()`. */
+export const stubPc = () => { stubScreen(false) }
+
 /** Makes `usePhone()` true and adds what jsdom lacks. Undo it with `vi.unstubAllGlobals()`. */
 export function stubPhone() {
-  vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: media.includes('max-width'), addEventListener() {}, removeEventListener() {} }))
+  stubScreen(true)
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('scrollTo', () => {})
   Element.prototype.scrollIntoView = () => {}

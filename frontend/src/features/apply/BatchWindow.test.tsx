@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useApplications } from '@/api/hooks'
 import type { ApplicationSummary, Doing } from '@/api/types'
 import { openBatchWindow } from '@/lib/batchWindow'
-import { application, renderAt, stubApi, stubPhone } from '@/test-phone'
+import { application, renderAt, stubApi, stubPc, stubPhone } from '@/test-phone'
 import { BatchWindow } from './BatchWindow'
 
 const SENT = application({
@@ -22,7 +22,7 @@ let stopped: number[]
 let refusal: Response | null
 
 beforeEach(() => {
-  vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }))
+  stubPc()
   applications = [SENT, QUEUED, WAITING]
   doing = null
   stopped = []

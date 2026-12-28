@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { type FeedQuery, useApplications, useJobs } from '@/api/hooks'
 import type { ApplyMode, BatchStarted, FeedResult, FeedSearch } from '@/api/types'
-import { renderAt, stubApi, stubPhone } from '@/test-phone'
+import { renderAt, stubApi, stubPc, stubPhone } from '@/test-phone'
 import { FeedPage } from './FeedPage'
 
 const result = (n: number) => ({
@@ -98,7 +98,6 @@ it('opens a job’s description on a tap', async () => {
   drawer.getByRole('button', { name: 'Tailor resume' })
 })
 
-const pc = () => vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }))
 const box = (n: number) => screen.getByRole('checkbox', { name: `Tick Job ${n}` })
 const tick = async (n: number) => fireEvent.click(await screen.findByRole('checkbox', { name: `Tick Job ${n}` }))
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
@@ -130,7 +129,7 @@ function App() {
 }
 
 it('keeps the ticks over pages and filters, and sends them in the order ticked', async () => {
-  pc()
+  stubPc()
   renderAt('/', <App />)
   await screen.findByText('Job 1')
   expect(screen.queryByText(/ticked$/)).toBeNull()
@@ -160,7 +159,7 @@ it('keeps the ticks over pages and filters, and sends them in the order ticked',
 })
 
 it('unticks one by one or all at once', async () => {
-  pc()
+  stubPc()
   renderAt('/', <FeedPage />)
   await tick(1)
   await tick(2)
@@ -173,7 +172,7 @@ it('unticks one by one or all at once', async () => {
 })
 
 it('says that every application stops for you in Review mode', async () => {
-  pc()
+  stubPc()
   mode = 'review'
   renderAt('/', <FeedPage />)
   await tick(1)
@@ -182,7 +181,7 @@ it('says that every application stops for you in Review mode', async () => {
 })
 
 it('names what was left out until you close it, and opens no window when nothing was added', async () => {
-  pc()
+  stubPc()
   const warned = vi.spyOn(toast, 'warning')
   batch = {
     batch: null, added: 0, left_out: [
@@ -191,11 +190,16 @@ it('names what was left out until you close it, and opens no window when nothing
       { title: '', company: '', reason: 'It is no longer in the feed.' },
     ],
   }
-  renderAt('/', <FeedPage />)
+  renderAt('/', <App />)
   await tick(1)
   await tick(2)
+  const before = { ...loaded }
   await send(2)
   await waitFor(() => expect(warned).toHaveBeenCalled())
+  await waitFor(() => expect(screen.queryByText('2 ticked')).toBeNull())
+  expect(box(1)).not.toBeChecked()
+  await waitFor(() => expect(loaded['/applications']).toBeGreaterThan(before['/applications']))
+  await waitFor(() => expect(loaded['/jobs']).toBeGreaterThan(before['/jobs']))
   const [title, options] = warned.mock.calls[0]
   expect(title).toBe('3 left out')
   expect(options).toMatchObject({ duration: Infinity, closeButton: true })
@@ -207,7 +211,7 @@ it('names what was left out until you close it, and opens no window when nothing
 })
 
 it('keeps the ticks when the server refuses', async () => {
-  pc()
+  stubPc()
   const failed = vi.spyOn(toast, 'error')
   batch = new Response(JSON.stringify({ error: 'Fill in your profile first.' }), { status: 409 })
   renderAt('/', <FeedPage />)
@@ -220,7 +224,7 @@ it('keeps the ticks when the server refuses', async () => {
 })
 
 it('can’t send again while a batch is under way, and finishes it after you left the feed', async () => {
-  pc()
+  stubPc()
   const answer = held()
   batch = answer.response
   renderAt('/', <App />)
@@ -239,7 +243,7 @@ it('can’t send again while a batch is under way, and finishes it after you lef
 })
 
 it('unticks a posting you remove from the feed', async () => {
-  pc()
+  stubPc()
   renderAt('/', <FeedPage />)
   await tick(1)
   await tick(2)
@@ -250,7 +254,7 @@ it('unticks a posting you remove from the feed', async () => {
 })
 
 it('unticks it even when its card is gone by the time the server answers', async () => {
-  pc()
+  stubPc()
   const answer = held()
   statusAnswer = answer.response
   renderAt('/', <FeedPage />)

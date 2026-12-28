@@ -98,7 +98,7 @@ export function FeedCard({ result, ticked, onTick }: {
           <div className="flex min-w-0 items-start gap-3">
             {/* On a phone its touch area is 40px, and lies above the title's, which covers the card. */}
             <Checkbox aria-label={`Tick ${job.title}`} checked={ticked} onCheckedChange={() => onTick()}
-              className="bg-background relative z-10 mt-0.5 max-md:after:absolute max-md:after:-inset-[13px]" />
+              className="relative z-10 mt-0.5 max-md:after:absolute max-md:after:-inset-[13px]" />
             <div className="min-w-0 space-y-1.5">
               <div>
                 <h3 className="text-left leading-snug font-semibold" dir="auto">
