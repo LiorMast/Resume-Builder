@@ -976,7 +976,6 @@ def test_a_cancel_made_while_the_page_hung_holds(tmp_path):
     assert (got["status"], got["turn"]) == ("cancelled", IN_BATCH)
 
 
-
 class HangsWhenAsked(Hangs):
     """Its page stops answering when asked for `asked` (a Session method)."""
     def __init__(self, asked, **kwargs):
@@ -1019,13 +1018,10 @@ def test_a_page_that_hangs_on_a_question_is_ended(tmp_path, asked, fix):
     assert (got["status"], got["turn"]) == ("queued", AGAIN) and "stopped answering" in got["error"]
 
 
-@pytest.mark.parametrize("asked", ["screenshot", "evidence"])
-def test_a_picture_that_hangs_is_left_out(tmp_path, asked):
-    app = batch_app(dry_run=True) if asked == "screenshot" else batch_app()
-    session = HangsWhenAsked(asked, fail_on="" if asked == "screenshot" else "fill")
-    got = once(tmp_path, app, session)
-    assert got["status"] == ("filled" if asked == "screenshot" else "queued")
-    assert ("filled", False) in events(app["id"]) if asked == "screenshot" else "broke during fill" in got["error"]
+def test_a_picture_that_hangs_is_left_out(tmp_path):
+    app = batch_app(dry_run=True)
+    got = once(tmp_path, app, HangsWhenAsked("screenshot"))
+    assert got["status"] == "filled" and ("filled", False) in events(app["id"])
 
 
 class CannotTell(FakeSession):
@@ -1053,3 +1049,65 @@ def test_a_fix_whose_page_cannot_be_asked_leaves_it_unsure(tmp_path, at, how):
     got = once(tmp_path, batch_app(fix={"kind": "steps", "answers": []}), CannotTell(at, how), Recover())
     assert (got["status"], got["turn"], got["needs"]) == ("unsure", IN_BATCH, runner.CANNOT_TELL)
     assert store.claim_application() is None
+
+
+class Breaks(FakeSession):
+    """Its page stops answering, or breaks, at the `nth` call of `asked`, and can't be asked anything after that."""
+    def __init__(self, asked, nth, how="hangs", **kwargs):
+        super().__init__(KNOWN, **kwargs)
+        self.asked_for, self.nth, self.how, self.calls, self.gone = asked, nth, how, 0, False
+
+    def _ask(self, name):
+        if self.gone:
+            raise RuntimeError("Target closed")
+        self.calls += name == self.asked_for
+        if name == self.asked_for and self.calls == self.nth:
+            self.gone = True
+            if self.how == "breaks":
+                raise RuntimeError("the page broke")
+            timing.doing().give_up()
+
+    def questions(self):
+        self._ask("questions")
+        return super().questions()
+
+    def values(self):
+        self._ask("values")
+        return super().values()
+
+    def already_sent(self):
+        self._ask("already_sent")
+        return super().already_sent()
+
+
+SECOND_PAGE = [[q("phone", "Phone")]]
+FIX = {"kind": "steps", "answers": []}
+# after page 1's fill: its second look at the values, page 2's questions, page 2's first look at the values
+AFTER_A_FILL = [("values", 2, ()), ("questions", 2, SECOND_PAGE), ("values", 3, SECOND_PAGE)]
+
+
+@pytest.mark.parametrize("asked, nth, pages", AFTER_A_FILL)
+@pytest.mark.parametrize("how", ["hangs", "breaks"])
+def test_a_run_that_breaks_after_a_fix_filled_is_unsure(tmp_path, asked, nth, pages, how):
+    recover = Recover()
+    got = once(tmp_path, batch_app(fix=FIX), Breaks(asked, nth, how, pages=pages), recover)
+    assert (got["status"], got["turn"], got["needs"]) == ("unsure", IN_BATCH, runner.CANNOT_TELL)
+    assert store.claim_application() is None
+    if how == "hangs":  # nothing to diagnose
+        assert recover.failures == []
+    else:  # the report keeps what broke
+        assert "the page broke" in recover.failures[0].trace
+
+
+class ThanksLate(FakeSession):
+    """Says nothing was sent right after the fill, and thanks you by the time the run has broken on page 2."""
+    def questions(self):
+        if self.page:
+            self.sent_early = True
+            raise RuntimeError("the page broke")
+        return super().questions()
+
+
+def test_a_late_thank_you_is_seen_when_the_run_breaks(tmp_path):
+    got = once(tmp_path, batch_app(fix=FIX), ThanksLate(KNOWN, pages=SECOND_PAGE))
+    assert (got["status"], got["needs"]) == ("unsure", runner.SENT_EARLY) and store.claim_application() is None

@@ -1,18 +1,20 @@
 """The self-repair: a failed application is diagnosed, fixed and tried again (needs Postgres)."""
+import datetime as dt
 import json
+import threading
 from pathlib import Path
 
 import pytest
 
 from backend import store
-from backend.apply import healing, runner, sites
+from backend.apply import healing, runner, sites, timing
 from backend.apply.browser import BrowserBusy
-from backend.apply.model import IN_BATCH
+from backend.apply.model import AGAIN, IN_BATCH
 from tests.fake_browser import FakeSession
 from tests.fake_llm import FakeClient
 from tests.test_apply_fixes import GOOD, reply, step
-from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, StartFailed, batch_app, careful, ctx,  # noqa: F401
-                                     new_app, q, seeded)
+from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, SECOND_PAGE, Breaks, StartFailed,  # noqa: F401
+                                     batch_app, careful, ctx, new_app, q, seeded)
 from tools.llm import LLMStop
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -351,3 +353,43 @@ def test_a_careful_site_is_diagnosed_but_never_run_again(tmp_path, careful):  # 
     got = store.get_application(app["id"])
     assert got["status"] == "failed" and len(context.driver.opened) == 1 and kinds(client) == [""]
     assert got["diagnosis"]["cause"] == "c" and got["fix"] is None
+
+
+@pytest.mark.parametrize("asked, status, turn", [("questions", "queued", AGAIN), ("values", "unsure", IN_BATCH)])
+def test_a_hang_during_a_repair_try_ends_the_repair_undiagnosed(tmp_path, asked, status, turn):
+    """Before the fix filled anything the batch job keeps its second try; after, it may have been sent."""
+    hung = Breaks(asked, 1 if asked == "questions" else 2)
+    got, client, _ = heal(tmp_path, [FakeSession(KNOWN, **BROKEN), hung], [steps()], app=batch_app())
+    assert len(client.calls) == 1 and (got["status"], got["turn"]) == (status, turn)
+
+
+def test_what_may_have_been_sent_is_submitting_while_claude_looks(tmp_path):
+    """Should the app stop then, it becomes unsure rather than going back in the queue."""
+    seen = []
+
+    def look(call):
+        [app] = store.list_applications()
+        seen.append(app["status"])
+        store.repair_stale(dt.timedelta(seconds=-1))  # the app stopped, and started again
+        seen.append(store.get_application(app["id"])["status"])
+        assert store.claim_application() is None
+        return reply(sent="unknown")
+    broken = Breaks("questions", 2, "breaks", pages=SECOND_PAGE)
+    got, _, _ = heal(tmp_path, [FakeSession(KNOWN, **BROKEN), broken], [steps(), look], app=batch_app())
+    assert seen == ["submitting", "unsure"] and got["status"] == "unsure"
+
+
+def test_a_diagnosis_leaves_the_step_of_a_new_run_to_be_watched():
+    """Marked as failed while its picture still hangs: Claude's look mustn't take the step's place."""
+    app = ended("submitted")
+    seen = []
+
+    def look(call):
+        seen.append(timing.doing(app["id"]).step)
+        return reply(sent="no")
+    with timing.run(app["id"]), timing.step("picture"):
+        other = threading.Thread(target=report_failed, args=(app, look))
+        other.start()
+        other.join(30)
+        seen.append(timing.doing(app["id"]).step)
+    assert seen == ["picture", "picture"]

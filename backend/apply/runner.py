@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Protocol
 
@@ -189,6 +189,7 @@ class _Run:
         self.given: list[dict] = []
         self.tried_sign_in = False
         self.clicked = False   # Submit was clicked: from here on nothing may be sent again on its own
+        self.fix_filled = False   # a fix started filling the form, which may send it on the way
         self.job = self.version = self.recipe = None
         self.profile = store.data().profile or {}
         self.fields = bank.load()
@@ -385,11 +386,10 @@ class _Run:
             return []
         with timing.step("fill"):
             before = self.session.values()
-        try:
-            with timing.step("fill"):
-                self.session.fill(questions, answers, files)
-        finally:
-            self.check_not_sent("fill")
+        self.fix_filled = True
+        with timing.step("fill"):
+            self.session.fill(questions, answers, files)
+        self.check_not_sent("fill")
         with timing.step("fill"):
             after = self.session.values()
         seen = self.fix.get("seen", [])
@@ -399,11 +399,10 @@ class _Run:
         return odd
 
     def next_page(self) -> bool:
-        try:
-            with timing.step("next page"):
-                return self.session.next_page()
-        finally:
-            self.check_not_sent("next page")
+        with timing.step("next page"):
+            went = self.session.next_page()
+        self.check_not_sent("next page")
+        return went
 
     def check_not_sent(self, step: str) -> None:
         """Only Submit may send. A fix that sent the form on its way there, or may have (its page can't be asked),
@@ -413,10 +412,26 @@ class _Run:
         try:
             with timing.step(step):
                 sent = self.session.already_sent()
-        except Exception:  # whatever else went wrong: not knowing comes first, or it could be sent again
-            self.fail("unsure", CANNOT_TELL, needs=CANNOT_TELL)
+        except Exception as e:  # whatever went wrong: not knowing means it may have been sent
+            hung = isinstance(e, timing.Hung)
+            self.fail("unsure", CANNOT_TELL, needs=CANNOT_TELL, explained=hung, passing=hung,
+                      trace="".join(traceback.format_exception(e)))
         if sent:
             self.fail("unsure", SENT_EARLY, needs=SENT_EARLY)
+
+    def after_a_break(self, failure: Failure) -> Failure:
+        """What a run that broke before Submit comes to. Once a fix has started filling, the page is asked once more
+        whether it was sent: a fix that sent the form, its reply still on the way, looked like nothing before."""
+        if not self.fix_filled or self.clicked or failure.status == "unsure":
+            return failure
+        try:
+            self.check_not_sent("fill")
+        except _Failed as e:
+            found = e.failure
+            return replace(failure, status="unsure", message=found.message, fields={**failure.fields, **found.fields},
+                           repairable=False, explained=failure.explained or found.explained,
+                           passing=failure.passing or found.passing, trace=failure.trace + found.trace)
+        return failure
 
     def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
         """End with the form filled but not sent, waiting for you (or end a dry run)."""
@@ -532,11 +547,11 @@ def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool
     except _Ended:
         pass
     except _Failed as e:
-        return e.failure
+        return work.after_a_break(e.failure)
     except (Stopped, browser.BrowserBusy):
         raise
     except Exception as e:  # anything the page or the code throws
-        return work.broke(e)
+        return work.after_a_break(work.broke(e))
     finally:
         if work.session is not None:
             work.session.close()

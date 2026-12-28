@@ -49,7 +49,7 @@ class _Repair:
 
     def run(self) -> None:
         done = 0
-        while self.failure:
+        while self.failure and not self.failure.passing:  # a hang: nothing to fix or diagnose
             kind = ""  # only a diagnosis: it can't be tried again, or no tries are wanted
             if self.failure.repairable and self.tries:
                 if done == self.tries:
@@ -91,7 +91,7 @@ class _Repair:
             runner.still_wanted(self.id)
             store.update_application(self.id, status="preparing", needs=needs)
         else:
-            store.update_application(self.id, needs=needs)
+            store.update_application(self.id, status="submitting", needs=needs)
         if reply := self.consult(kind):
             runner.still_wanted(self.id)
             self.report.diagnosed(reply)
@@ -205,7 +205,7 @@ def reported(app: dict, details: str, *, client=None) -> None:
         seen, error = _left_by_last_run(app)
         failure = runner.Failure("failed", f"{REPORTED[app['status']]} {details}", {}, trace=error, evidence=seen,
                                  questions=app["questions"], answers=app["answers"])
-        with timing.run(app["id"]):
+        with timing.run(app["id"], watched=False):  # a new run of it may be under way
             _Repair(app, None, failure, client).prepare()
     except Exception as e:  # a full disk, say: it is marked as failed all the same
         store.add_event(app["id"], "diagnosis", f"The diagnosis stopped: {type(e).__name__}: {e}")

@@ -27,7 +27,8 @@ LOGGERS = ("backend.apply", "tools.llm")  # what the file holds: the steps, and 
 log = logging.getLogger("backend.apply")
 clock = time.monotonic
 
-_run: ContextVar[tuple[int, dict[str, float]] | None] = ContextVar("run", default=None)  # its id, and seconds by step
+# the run's id, its seconds by step, and whether its step under way is the application's
+_run: ContextVar[tuple[int, dict[str, float], bool] | None] = ContextVar("run", default=None)
 _files: set[Path] = set()  # logs being written to
 # by application id; no lock: every access is one get, set or pop of one key, each atomic in Python
 _doing: dict[int, Doing] = {}
@@ -93,11 +94,12 @@ def _open() -> None:
 
 
 @contextmanager
-def run(app_id: int):
-    """Everything done for one application: its steps are logged under its number and added up at the end."""
+def run(app_id: int, *, watched: bool = True):
+    """Everything done for one application: its steps are logged under its number and added up at the end. One that is
+    not `watched` (a diagnosis in a thread of its own) doesn't show as the application's step under way."""
     _open()
     spent: dict[str, float] = {}
-    token, began = _run.set((app_id, spent)), clock()
+    token, began = _run.set((app_id, spent, watched)), clock()
     try:
         yield
     finally:
@@ -112,7 +114,8 @@ def step(name: str, detail: str = ""):
     """One thing an application waits on."""
     log.info("%s%s…", name, f" ({detail})" if detail else "")
     current, under_way, failed = _run.get(), Doing(name), ""
-    if current:
+    watched = current is not None and current[2]
+    if watched:
         _doing[current[0]] = under_way
     try:
         yield
@@ -123,8 +126,8 @@ def step(name: str, detail: str = ""):
         seconds = under_way.seconds
         if current:
             current[1][name] = current[1].get(name, 0.0) + seconds
-            if _doing.get(current[0]) is under_way:  # a diagnosis of the same application may have taken its place
-                _doing.pop(current[0], None)
+        if watched:
+            _doing.pop(current[0], None)
         log.info("%s: %.1f s%s", name, seconds, failed)
         if under_way.given_up:
             raise Hung(f"The page stopped answering ({name}).")

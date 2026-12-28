@@ -155,18 +155,18 @@ def test_a_step_given_up_on_ends_as_hung(log, raises):
             raise RuntimeError("Target closed")
 
 
-def test_another_thread_ending_a_step_of_the_same_application_leaves_this_one(log):
+def test_a_run_that_is_not_watched_leaves_the_step_under_way_alone(log):
     """A diagnosis of an application may still be running when it is tried again."""
     began, leave = threading.Event(), threading.Event()
 
     def diagnose():
-        with timing.run(43), timing.step("Claude's diagnosis"):
+        with timing.run(43, watched=False), timing.step("Claude's diagnosis"):
             began.set()
             leave.wait(5)
     other = threading.Thread(target=diagnose)
-    other.start()
-    assert began.wait(5)
     with timing.run(43), timing.step("fill"):
+        other.start()
+        assert began.wait(5) and timing.doing().step == "fill"
         leave.set()
         other.join()
         assert timing.doing().step == "fill"
