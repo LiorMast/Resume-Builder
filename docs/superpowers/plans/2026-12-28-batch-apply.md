@@ -505,8 +505,8 @@ How a row reads. "Resume" is done once there is a `version_id`.
 | submitted | done, done, done | `Sent 14:02`, ok | 1, by `submitted_at` |
 | preparing, no version | now, todo, todo | the step and its time, muted | 2 |
 | preparing | done, now, todo | same; `needs` instead of the step when it says something (a fix under way) | 2 |
-| submitting | done, now, todo during a form step (`start Chrome`, `load page`, `sign in`, `read questions`, any that starts with `AI `, `resume file`, `fill`, `next page`), else done, done, now | same, `needs` too (a run with a fix is `submitting` from its first fill on) | 2 |
-| approved, turn < 3 | done, done, todo | `Approved: next`, muted | 3, by id |
+| submitting | done, done, now during the step `submit`, else done, now, todo | same, `needs` too (a run with a fix is `submitting` from its first fill on) | 2 |
+| approved, turn < 3 | done, done, todo | `Approved: next`, muted | 3, by turn, then id |
 | queued, turn < 3 | by version, todo, todo | `needs` or `Queued`, muted | 4, by turn, then id |
 | queued or approved, turn 3 | done, failed, todo; failed, todo, todo without a version | `Failed: one more try later`, bad | end 1, by id |
 | review, needs_you | done, needs, todo | `needs` or `Needs you`, warn | end 2, by id |
