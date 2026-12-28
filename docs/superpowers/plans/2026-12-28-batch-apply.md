@@ -475,7 +475,7 @@ def test_a_batch_needs_postings(client, bad):
     assert client.post("/api/batches", json=bad).status_code == 400
 ```
 
-  Also: a second `start` while the first batch is queued gets the same number; without a profile the answer is 409 with the message `job_resume` gives, and nothing is created.
+  Also: a job marked as sent by hand on its page (`sent_at`, with no application) is left out with `ALREADY_SENT`; a second `start` while the first batch is queued gets the same number; without a profile the answer is 409 with the message `job_resume` gives, and nothing is created.
 
 - [ ] **Step 2: Run them.** Expected: FAIL with 404.
 - [ ] **Step 3: Implement.** For each id, in order: look the posting up; find its job by `posting.url` or any `also_at` address (`store.job_for_link`), else create one with the fields `useTailor` sends (`description` as `posting`); a link the app refuses is left out with that error's message. The turn is `LAST` when the recipe of `job.apply_url or posting.apply_url or posting.url` is careful. `ApplicationActive` gives the reason. Kick the worker once at the end.
