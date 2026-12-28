@@ -119,7 +119,8 @@ queued → resume → form → send → sent
 - At 10 minutes the app closes its own Chrome, which frees the step (tested with a page that never answers). The job
   goes to the end without fixes, since a hang isn't a mistake in the steps. If Submit was already pressed, it becomes
   **Check if sent** instead.
-- Steps with their own time limit are left alone: waiting for you (10 minutes) and Claude's or the AI's replies.
+- Steps with their own time limit are left alone: waiting for you (10 minutes) and Claude's or the AI's replies. Only a
+  page that stops answering while it waits for you is ended too, 10 minutes after your time is up.
 
 ## Gaps in the queue that walking away exposes
 
