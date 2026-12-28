@@ -255,7 +255,7 @@ def test_the_second_try_gets_fixes_only_if_none_were_tried(tmp_path, tries, repa
   - `timing.doing(app_id: int | None = None) -> Doing | None`: the step that application is in, by default the current run's; None between steps
   - `timing.Hung(Exception)`: raised by `step` when it ends, however it ends, after `give_up()`; its text is `The page stopped answering (fill).`
   - `Browser.kill() -> None`: stops the app's own Chrome from any thread; nothing when none runs
-  - `worker.STEP_LIMIT = 600`, `worker.BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in")`, `worker.end_a_hung_step() -> None`, `worker.doing() -> dict | None` (`{"id", "step", "seconds"}`, whole seconds, for the running application)
+  - `worker.STEP_LIMIT = 600`, `worker.BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in", "picture")`, `worker.end_a_hung_step() -> None`, `worker.doing() -> dict | None` (`{"id", "step", "seconds"}`, whole seconds, for the running application)
   - `GET /api/applications` gains `"doing"`: `worker.doing()`
 
 - [ ] **Step 1: Write the failing tests**
@@ -328,7 +328,7 @@ def test_a_page_that_hangs_gets_no_fixes(tmp_path, during, status, turn):
   In `tests/test_apply_browser.py` (marker `browser`, a profile in `tmp_path` through `APPLY_BROWSER_DIR`): `test_killing_chrome_frees_a_page_that_never_answers`: hidden `Browser().page(headed=False)`, a `threading.Timer(1, browser.kill)`, then `page.evaluate("() => new Promise(() => {})")` raises a Playwright error within 10 s, and the next `page(headed=False)` works. In `tests/test_apply_api.py`: the list carries `doing` as `worker.doing` gives it (patched), and null when nothing runs.
 
 - [ ] **Step 2: Run them.** Expected: FAIL, `timing` has no `doing`.
-- [ ] **Step 3: Implement.** The steps under way are a module dictionary by application id (a diagnosis may run in another thread at the same time). `_beat` calls `end_a_hung_step()` at each beat. `kill` kills `self._session.chrome.process`; the worker's next `page()` already starts Chrome again. `broke` makes `Hung` an explained, `passing` failure, `unsure` if Submit was clicked, as for any crash.
+- [ ] **Step 3: Implement.** The steps under way are a module dictionary by application id (a diagnosis may run in another thread at the same time). `_beat` calls `end_a_hung_step()` at each beat. `kill` kills `self._session.chrome.process`; the worker's next `page()` already starts Chrome again. Every question the runner asks the page happens inside a step, pictures and evidence too (`picture`), so none can hang unseen. With a fix in use, a page that can't be asked whether it was sent early makes the application `unsure`. `broke` makes `Hung` an explained, `passing` failure, `unsure` if Submit was clicked, as for any crash.
 - [ ] **Step 4: Run them.** Expected: PASS.
 - [ ] **Step 5: Run the whole suite, commit** `A page that stops answering no longer holds up the queue`.
 
@@ -514,7 +514,7 @@ How a row reads. "Resume" is done once there is a `version_id`.
 | failed | done, failed, todo; failed, todo, todo without a version | `Stuck: ` and the error, bad | end 3, by id |
 | cancelled | by version, todo, todo | `Cancelled`, muted | end 4, by id |
 
-A step's words: `resume` Building the resume, `start Chrome` Opening the browser, `load page` Opening the form, `read questions` Reading the form, `resume file` Making the PDF, `fill` Filling the form, `next page` Going to the next page, `submit` Sending, `captcha` Solving a captcha, `sign in` Signing in, `waiting for you` Waiting for you in the browser, `Claude's diagnosis` Finding out why it failed, and any that starts with `AI ` Answering new questions. The time follows after ` · `. Between steps the text is the status label. From 300 seconds on, except `waiting for you`, the text is `No progress for 5 min` in warn, with the minutes it has really been.
+A step's words: `resume` Building the resume, `start Chrome` Opening the browser, `load page` Opening the form, `read questions` Reading the form, `resume file` Making the PDF, `fill` Filling the form, `next page` Going to the next page, `submit` Sending, `captcha` Solving a captcha, `sign in` Signing in, `picture` Taking a picture of the page, `waiting for you` Waiting for you in the browser, `Claude's diagnosis` Finding out why it failed, and any that starts with `AI ` Answering new questions. The time follows after ` · `. Between steps the text is the status label. From 300 seconds on, except `waiting for you`, the text is `No progress for 5 min` in warn, with the minutes it has really been.
 
 `sent` counts submitted; `needsYou` counts review, needs_you, unsure and failed; `running` is true while any is queued, preparing, approved or submitting.
 
