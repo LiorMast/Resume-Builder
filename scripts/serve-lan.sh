@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Start Resume Builder for every device on the local network (phone, laptop…).
 # Starts Postgres, applies migrations, builds the frontend when its sources changed, then serves on port 8000.
-# Other devices need the access key in the link this prints; this machine does not.
-#   scripts/serve-lan.sh [--port 8000]
+# Other devices need the access key in the link this prints; this machine does not, except with a tunnel.
+#   scripts/serve-lan.sh [--port 8000] [--tunnel]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

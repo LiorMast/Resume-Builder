@@ -3,6 +3,7 @@
 Development:  .venv/bin/flask --app backend run --debug        (with `npm run dev` in frontend/)
 Local use:    .venv/bin/python -m backend                       (serves frontend/dist on 127.0.0.1:8000)
 On the LAN:   scripts/serve-lan.sh                              (other devices need the access key it prints)
+Anywhere:     .venv/bin/python -m backend --tunnel              (through a tunnel; every device needs the key)
 """
 from __future__ import annotations
 
@@ -46,28 +47,32 @@ def _from_this_machine() -> bool:
 
 
 def create_app(lan_key: str | None = None) -> Flask:
-    """With `lan_key`, other devices on the network may use the app once they show that key (?key=… once, then a
-    cookie). Without it, only this machine may."""
+    """With `lan_key`, other devices may use the app once they show that key (?key=… once, then a cookie). Without it,
+    only this machine may. `app.config["TUNNEL_HOST"]` names the tunnel's address while one leads here."""
     load_env_file(ROOT / ".env")
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024  # screenshots
+    app.config["TUNNEL_HOST"] = None
     app.json.sort_keys = False
 
     def allowed_host(name: str) -> bool:
-        # Names other than localhost are refused even on the LAN: that is what blocks DNS rebinding.
-        return name in LOCAL_NAMES or (lan_key is not None and _is_ip(name))
+        # Names other than localhost and the tunnel's are refused even on the LAN: that is what blocks DNS rebinding.
+        return name in LOCAL_NAMES or (lan_key is not None and (_is_ip(name) or name == app.config["TUNNEL_HOST"]))
 
     @app.before_request
     def guard():
-        """Personal data and no login: only this machine, or LAN devices holding the key, may use the app (also
-        blocks DNS rebinding and cross-site form posts)."""
-        if not allowed_host(_hostname(request.host)):
+        """Personal data and no login: only this machine, or devices holding the key, may use the app (also blocks DNS
+        rebinding and cross-site form posts). A tunnel's requests come from this machine as well, so while there is one
+        everybody needs the key."""
+        host, tunnel = _hostname(request.host), app.config["TUNNEL_HOST"]
+        if not allowed_host(host):
             return jsonify(error="Open the app by its address (localhost or an IP)."), 403
-        if lan_key is not None and not _from_this_machine():
+        if lan_key is not None and (tunnel or not _from_this_machine()):
             given = request.args.get("key")
             if given is not None and _same(given, lan_key):
                 resp = redirect(request.path)  # drop the key from the address bar and history
-                resp.set_cookie(KEY_COOKIE, lan_key, max_age=365 * 24 * 3600, httponly=True, samesite="Strict")
+                resp.set_cookie(KEY_COOKIE, lan_key, max_age=365 * 24 * 3600, httponly=True, samesite="Strict",
+                                secure=host == tunnel)
                 return resp
             if not _same(request.cookies.get(KEY_COOKIE, ""), lan_key):
                 return jsonify(error="Open the link with the access key that the server printed."), 401

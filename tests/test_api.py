@@ -490,6 +490,23 @@ def test_lan_mode_needs_the_key_from_other_devices():
     assert create_app().test_client().get("/api/meta", headers=host).status_code == 403  # LAN mode off
 
 
+def test_a_tunnel_needs_the_key_from_everyone():
+    from backend import create_app
+    app = create_app(lan_key="s3cret")
+    app.config["TUNNEL_HOST"] = "calm-blue-sky.trycloudflare.com"
+    visitor = app.test_client()  # a tunnel's requests come from this machine
+    host = {"Host": "calm-blue-sky.trycloudflare.com"}
+    for name in ("calm-blue-sky.trycloudflare.com", "127.0.0.1:8000", "localhost"):  # a visitor may claim any name
+        assert visitor.get("/api/meta", headers={"Host": name}).status_code == 401
+    cookie = visitor.get("/?key=s3cret", headers=host).headers["Set-Cookie"]
+    assert "HttpOnly" in cookie and "Secure" in cookie
+    assert visitor.get("/api/meta", headers=host, base_url="https://calm-blue-sky.trycloudflare.com").status_code == 200
+    assert visitor.get("/api/meta", headers={"Host": "other.trycloudflare.com"}).status_code == 403
+    here = app.test_client()
+    assert "Secure" not in here.get("/?key=s3cret", headers={"Host": "127.0.0.1:8000"}).headers["Set-Cookie"]  # http
+    assert here.get("/api/meta", headers={"Host": "127.0.0.1:8000"}).status_code == 200
+
+
 def test_remove_and_restore_a_whole_entry_and_a_skill_category(client):
     view = _job(client)
     jid = view["job"]["id"]

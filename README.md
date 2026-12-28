@@ -18,7 +18,8 @@ for each one from `verified` facts and parts.
 This repository holds the code, tests, docs and keyword dictionary only. Your profile, parts, verdict cache, jobs and
 saved resumes live in a Postgres database in a Docker volume outside the repository; the source resumes stay in
 `reference material/`. `.gitignore` keeps all of them, `.env` and any exports out. The app answers on 127.0.0.1 only
-unless you start it with `scripts/serve-lan.sh`, which lets other devices in with an access key. The auto-apply data
+unless you start it with `scripts/serve-lan.sh` or a tunnel, which let other devices in with an access key. What passes
+through a Cloudflare tunnel is encrypted on the way, but Cloudflare itself could read it. The auto-apply data
 (field bank, recorded macros, applications) is not part of any export. Outside the repository, the browser that sends
 applications keeps its sign-ins in `~/.local/share/resume-builder/browser` (`APPLY_BROWSER_DIR` moves it), and each
 failed application leaves a report in `~/.local/share/resume-builder/diagnoses` (`APPLY_DIAGNOSES_DIR` moves it). A
@@ -37,6 +38,9 @@ cp .env.example .env              # Claude Code, installed and signed in, needs 
 make db                           # Postgres 18 on 127.0.0.1:5433 (docker compose) + migrations
 .venv/bin/flask --app backend import-files    # one time: components/ and profile/ into the database
 sudo apt install tesseract-ocr tesseract-ocr-heb   # reading screenshots (Hebrew needs the -heb pack)
+# only for make serve-tunnel: Cloudflare's tunnel program (this is the one for x86-64 Linux)
+curl -fLo ~/.local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+chmod +x ~/.local/bin/cloudflared
 make test                         # pytest (DB tests use the resume_builder_test database) + frontend tests
 ```
 
@@ -51,7 +55,16 @@ them back.
 make serve     # build the frontend and open http://127.0.0.1:8000
 make dev       # Flask on :5000 + Vite on http://127.0.0.1:5173 with hot reload
 scripts/serve-lan.sh   # also for your phone or laptop on the same network (or: make serve-lan)
+make serve-tunnel      # also from anywhere, through a free Cloudflare tunnel (scripts/serve-lan.sh --tunnel: both)
 ```
+
+The tunnel gives the app an https address on the internet without an account or a domain. It prints a link with the
+access key: open it once on each device, and share it with nobody, because it gives full access to your data. While a
+tunnel is open this computer needs the key too, so open the link printed for it. The address is a new one at each start
+and stops working when the app stops. For one that stays the same, run a tunnel of your own to port 8000 (a Cloudflare
+tunnel on your domain, Tailscale Funnel, ngrok) and give the app its address:
+`make serve ARGS="--tunnel https://jobs.example.com"`. To make every old link useless, delete `LAN_ACCESS_KEY` from
+`.env` and start the app again.
 
 Start the app from your desktop session, not over SSH: the browser that sends applications, Sign in to a site and the
 macro recorder open windows there. Without a display the browser runs hidden, and an application that hits a captcha
@@ -237,8 +250,8 @@ documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, 
 
 ### On a phone
 
-Start `scripts/serve-lan.sh` and open the address it prints. On a screen narrower than 768 px the same pages take a phone
-layout; a phone held sideways is usually wider and gets the PC one.
+Start `scripts/serve-lan.sh` (at home) or `make serve-tunnel` (anywhere) and open the address it prints. On a screen
+narrower than 768 px the same pages take a phone layout; a phone held sideways is usually wider and gets the PC one.
 
 - The bar at the bottom has the feed, Jobs, Add a job, Applications (with how many wait for you) and More, which holds the
   other pages. It and the top bar slide away while you scroll down.
