@@ -170,6 +170,18 @@ def test_a_job_you_track_is_used_again_under_its_forms_address(client):  # noqa:
     assert [a["job_id"] for a in store.list_applications()] == [by_link, by_form]
 
 
+@pytest.mark.parametrize("status, reason", [("submitted", ALREADY_SENT), ("review", IN_PROGRESS), ("failed", None)])
+def test_a_job_is_known_by_the_form_its_application_found(client, status, reason):  # noqa: F811
+    """Added by its careers page, it has no form address of its own: only the run that looked for the form has it."""
+    jid = _job(client, url="https://acme.example/careers/dev")["job"]["id"]
+    app = store.create_application(jid, None, mode="auto", dry_run=False)
+    store.update_application(app["id"], status=status, apply_url=FORM + "?utm_source=mail")
+    out = start(client, posting("The form", FORM))
+    assert [x["reason"] for x in out["left_out"]] == ([reason] if reason else [])
+    assert [j["id"] for j in store.list_jobs()] == [jid]
+    assert [a["job_id"] for a in store.list_applications()] == [jid] * (1 if reason else 2)
+
+
 def test_a_posting_without_a_link_is_left_out(client):  # noqa: F811
     assert start(client, posting("Dev", "", apply_url="https://a.example/form")) == {
         "batch": None, "added": 0, "left_out": [{"title": "Dev", "company": "Acme", "reason": NO_LINK}]}

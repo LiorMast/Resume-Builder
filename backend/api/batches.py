@@ -26,25 +26,31 @@ class LeftOut(Exception):
     """Why one posting stays out of the batch."""
 
 
-def _tracked(posting: Job) -> dict | None:
-    """The job you already track under any of the posting's addresses, one of its links or its form's; None when there
-    is none. A posting can be tracked more than once, so all those jobs are looked at: LeftOut when any of them was sent
-    (by the app, or marked so by hand) or has an application in progress, so that it is not applied to again through
-    another."""
+def _known_as(posting: Job, applications: list[dict]) -> list[dict]:
+    """The jobs you track under any of the posting's addresses: first those with it as a link, then those with it as
+    their form's address, given on the job or found by a run of one of its applications."""
     urls = [posting.url, posting.apply_url, *(other.get("url") for other in posting.also_at)]
     wanted = [address for url in urls if url and (address := _key(url))]
     tracked = store.list_jobs()  # read for each posting: one before it in the batch may have made a job
-    jobs = [job for address in wanted for job in tracked if address in [x["normalized_url"] for x in job["links"]]]
-    jobs += [job for job in tracked if job["apply_url"] and _key(job["apply_url"]) in wanted]
-    if not jobs:
-        return None
+    by_link = [job for address in wanted for job in tracked if address in [x["normalized_url"] for x in job["links"]]]
+    forms = [(job["id"], job["apply_url"]) for job in tracked] + [(a["job_id"], a["apply_url"]) for a in applications]
+    by_form = {job_id for job_id, url in forms if url and _key(url) in wanted}
+    return by_link + [job for job in tracked if job["id"] in by_form]
+
+
+def _tracked(posting: Job) -> dict | None:
+    """The job you already track for this posting, None when there is none. A posting can be tracked more than once, so
+    all those jobs are looked at: LeftOut when any of them was sent (by the app, or marked so by hand) or has an
+    application in progress, so that it is not applied to again through another."""
+    applications = store.list_applications()
+    jobs = _known_as(posting, applications)
     ids = {job["id"] for job in jobs}
-    statuses = {app["status"] for app in store.list_applications() if app["job_id"] in ids}  # not only the newest
+    statuses = {app["status"] for app in applications if app["job_id"] in ids}  # not only the newest
     if statuses & set(SENT) or any(job["sent_at"] for job in jobs):
         raise LeftOut(ALREADY_SENT)
     if statuses & set(ACTIVE):
         raise LeftOut(IN_PROGRESS)
-    return jobs[0]
+    return jobs[0] if jobs else None
 
 
 def _queue(posting: Job, batch: int, mode: str, recorded: list[dict]) -> None:
