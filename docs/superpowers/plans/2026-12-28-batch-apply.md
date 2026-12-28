@@ -17,18 +17,10 @@
 - Turns: 0 by hand, 1 batch, 2 the batch's LinkedIn postings, 3 second try. A hung step: amber at 5 minutes, ended at 10.
 - Work on a branch in its own worktree, with the main folder's Python by its full path in place of `.venv/bin/python` below, and `npm --prefix frontend ci` once. The main folder has uncommitted changes that aren't part of this (`README.md`, `backend/feed/*`, `tests/test_feed.py`, `tools/titles.py`): never stage, stash or change them.
 - Never send a real application, and never touch the `resume_builder` database: don't run `make db`, `make serve` or `make test` (each migrates it), nor the app without `DATABASE_URL` set to a database of your own.
-- Tests stay off the shared test database, whose tables lack the new columns. Make three once: `for p in a b c; do docker exec resume-builder-db createdb -U resume resume_builder_batch_$p; done`. While working, run the test files a task names with `TEST_DATABASE_URL=postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_batch_a`. After a change to `backend/db.py`, drop and create the three again.
-- **The whole suite** (before each commit) runs in four parts at once, each with its own database. Build the frontend first when it changed (`npm --prefix frontend run build`: the PDF tests print from it).
-
-  ```bash
-  db=postgresql+psycopg://resume:resume@127.0.0.1:5433/resume_builder_batch; out=$(mktemp -d)
-  TEST_DATABASE_URL=${db}_a .venv/bin/python -m pytest -q -m "browser and not network" > $out/1 2>&1 & p1=$!
-  TEST_DATABASE_URL=${db}_b .venv/bin/python -m pytest -q -m "not browser and not network" tests/test_apply_*.py > $out/2 2>&1 & p2=$!
-  TEST_DATABASE_URL=${db}_c .venv/bin/python -m pytest -q -m "not browser and not network" --ignore-glob='*/test_apply_*' > $out/3 2>&1 & p3=$!
-  npm --prefix frontend test -- --run > $out/4 2>&1 & p4=$!
-  for p in $p1 $p2 $p3 $p4; do wait $p || echo "a part failed"; done; tail -n 5 $out/*
-  ```
-
+- Tests stay off the shared test database, whose tables lack the new columns: they run on databases named `resume_builder_test_batch_*` (`tests/test_api.py` checks that the name contains `resume_builder_test`). `suite.sh`, in this plan's workspace under `.superpowers/sdd/`, knows them. Run it from the worktree's root:
+  - `suite.sh py ARGS…`: pytest with ARGS, while working.
+  - `suite.sh newdb`: empties the test databases; needed after a change to `backend/db.py`.
+  - `suite.sh`: **the whole suite** (before each commit), about 80 s. The browser tests are shared out over nine processes, beside the apply tests, the rest and the frontend's. Build the frontend first when it changed (`npm --prefix frontend run build`: the PDF tests print from it).
 - Style: 120 columns, `from __future__ import annotations`, docstrings in plain words that say why. Interface copy in sentence case.
 - Commits end with the attribution line from the session's instructions.
 
@@ -150,7 +142,7 @@ def test_build_goes_on_with_the_default_title(client, ai):
 ### Task 3: The runner builds the resume, and a failed batch job gets one more try
 
 **Files:**
-- Modify: `backend/apply/runner.py`, `backend/apply/sites/__init__.py`, `backend/api/applications.py` (`_back_in_queue`)
+- Modify: `backend/apply/runner.py`, `backend/apply/sites/__init__.py`, `backend/api/applications.py` (`_back_in_queue`, `approve`)
 - Test: `tests/test_apply_runner.py`, `tests/test_apply_api.py`, `tests/test_apply_sites.py`
 
 **Interfaces:**
@@ -238,7 +230,7 @@ def test_the_second_try_gets_fixes_only_if_none_were_tried(tmp_path, tries, repa
     assert len(asked) == repairs
 ```
 
-  Also there: a job without a link ends `failed` with `NO_LINK` and turn 1; with the `careful` fixture, a careful site that breaks while filling ends `failed` whatever its turn. In `tests/test_apply_sites.py`: `is_careful` is true for `linkedin`, false for `comeet`, `generic` and an unknown key. In `tests/test_apply_api.py`: after `/retry` and after `/here`, an application with `batch=1, turn=AGAIN` has turn 0 and still batch 1.
+  Also there: a job without a link ends `failed` with `NO_LINK` and turn 1; with the `careful` fixture, a careful site that breaks while filling ends `failed` whatever its turn. In `tests/test_apply_sites.py`: `is_careful` is true for `linkedin`, false for `comeet`, `generic` and an unknown key. In `tests/test_apply_api.py`: after `/retry` and after `/here`, an application with `batch=1, turn=AGAIN` has turn 0 and still batch 1; after `/approve`, one in review with turn `AGAIN` has turn 0 (you dealt with it, so it goes first), and one with turn `IN_BATCH` keeps it (it still has its second try).
 
 - [ ] **Step 2: Run them.** Expected: FAIL (`version_id` None fails with `GONE`; no `ONE_MORE_TRY`).
 - [ ] **Step 3: Implement.**
@@ -516,13 +508,13 @@ How a row reads. "Resume" is done once there is a `version_id`.
 | submitting | done, now, todo during a form step (`start Chrome`, `load page`, `read questions`, `resume file`, `fill`, `next page`), else done, done, now | same | 2 |
 | approved, turn < 3 | done, done, todo | `Approved: next`, muted | 3, by id |
 | queued, turn < 3 | by version, todo, todo | `needs` or `Queued`, muted | 4, by turn, then id |
-| queued or approved, turn 3 | done, failed, todo | `Failed: one more try later`, bad | end 1, by id |
+| queued or approved, turn 3 | done, failed, todo; failed, todo, todo without a version | `Failed: one more try later`, bad | end 1, by id |
 | review, needs_you | done, needs, todo | `needs` or `Needs you`, warn | end 2, by id |
 | unsure | done, done, needs | `Check if it was sent`, warn | end 2, by id |
 | failed | done, failed, todo; failed, todo, todo without a version | `Stuck: ` and the error, bad | end 3, by id |
 | cancelled | by version, todo, todo | `Cancelled`, muted | end 4, by id |
 
-A step's words: `resume` Building the resume, `start Chrome` Opening the browser, `load page` Opening the form, `read questions` Reading the form, `resume file` Making the PDF, `fill` Filling the form, `next page` Going to the next page, `submit` Sending, `captcha` Solving a captcha, `sign in` Signing in, `waiting for you` Waiting for you in the browser, `Claude's diagnosis` Finding out why it failed, and any that starts with `AI ` Answering new questions. The time follows after ` · `. Between steps the text is the status label. From 300 seconds on, except `waiting for you`, the text is `No progress for 5 min` in warn.
+A step's words: `resume` Building the resume, `start Chrome` Opening the browser, `load page` Opening the form, `read questions` Reading the form, `resume file` Making the PDF, `fill` Filling the form, `next page` Going to the next page, `submit` Sending, `captcha` Solving a captcha, `sign in` Signing in, `waiting for you` Waiting for you in the browser, `Claude's diagnosis` Finding out why it failed, and any that starts with `AI ` Answering new questions. The time follows after ` · `. Between steps the text is the status label. From 300 seconds on, except `waiting for you`, the text is `No progress for 5 min` in warn, with the minutes it has really been.
 
 `sent` counts submitted; `needsYou` counts review, needs_you, unsure and failed; `running` is true while any is queued, preparing, approved or submitting.
 
@@ -596,7 +588,7 @@ Exact copy:
 - Review: `Your setting is Review, so every application stops for you before it is sent. Keep this computer on until the batch is done.`
 - Left out: a warning toast, `2 left out`, with `<title>, <company>: <reason>` for each; for one that has left the feed, only the reason.
 
-- [ ] **Step 1: Write the failing tests** in `FeedPage.test.tsx`: ticks on page 1 are still there after going to page 2 and changing a filter, and the bar counts both; `Send 2` asks, then posts `{ postings: ['j3', 'j1'] }` in the order ticked, clears the ticks and opens the window (`rb.batch.window` is no longer small); Review mode shows the Review text; a `left_out` answer shows the toast (mock `sonner`), and with `added: 0` the window stays as it was; **removing a ticked posting unticks it**; on a phone, tapping the checkbox doesn't open the description.
+- [ ] **Step 1: Write the failing tests** in `FeedPage.test.tsx`: ticks on page 1 are still there after going to page 2 and changing a filter, and the bar counts both; `Send 2` asks, then posts `{ postings: ['j3', 'j1'] }` in the order ticked, clears the ticks and opens the window (`rb.batch.window` is no longer small); Review mode shows the Review text; a `left_out` answer shows the toast (mock `sonner`), and with `added: 0` the window stays as it was; after sending, the applications and jobs are asked for again; **removing a ticked posting unticks it**; on a phone, tapping the checkbox doesn't open the description.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.** On the PC the bar sticks to the top of the list; on a phone it is a `PhoneActionBar`, and the page gets its `max-md:pb-14`. The checkbox's touch area on a phone is at least 40 px and lies above the title's tap area.
 - [ ] **Step 4: Run them, typecheck, lint.** Expected: PASS, clean.
@@ -610,7 +602,7 @@ Exact copy:
 - Modify: `README.md` (the **Applications** and **Job feed** entries of "The app"; leave the **Job search setup** entry alone, it has uncommitted changes elsewhere)
 
 - [ ] **Step 1: Describe it in the README:** ticking and sending; what a job does when it needs you or fails; the second try and "stuck"; the order of the queue; the window and Stop; hung steps; that the queue goes on when the app starts and the computer has to stay on; that LinkedIn jobs need an unlocked desktop.
-- [ ] **Step 2: See it run, with made-up data.** Create the database `resume_builder_batch_demo`, bring it up with `DATABASE_URL=… .venv/bin/alembic upgrade head` (this also proves the migration on an empty database), and fill it with a throwaway script in the scratch folder: the tests' profile, 25 made-up postings, and a batch with one application for each row of Task 7's table. Build the frontend and serve with `APPLY_WORKER=0 DATABASE_URL=… .venv/bin/flask --app backend run --port 8010` (not `python -m backend`, which would fetch the feed).
+- [ ] **Step 2: See it run, with made-up data.** Create the database `resume_builder_test_batch_demo`, bring it up with `DATABASE_URL=… .venv/bin/alembic upgrade head` (this also proves the migration on an empty database), and fill it with a throwaway script in the scratch folder: the tests' profile, 25 made-up postings, and a batch with one application for each row of Task 7's table. Build the frontend and serve with `APPLY_WORKER=0 DATABASE_URL=… .venv/bin/flask --app backend run --port 8010` (not `python -m backend`, which would fetch the feed).
 - [ ] **Step 3: Check in a browser**, at 1440 × 900 and 390 × 844, light and dark: ticking across pages, the bar, the question, the window open and minimized over the feed, a job page and Applications, long and Hebrew titles, the phone line and its drawer. Fix what looks wrong and take a screenshot of each.
 - [ ] **Step 4: Run the whole suite, typecheck and lint one last time.** Expected: all pass.
-- [ ] **Step 5: Commit** `README: sending postings as a batch`. Drop the four `resume_builder_batch_*` databases made for this work. After merging, the shared test database needs its tables made anew once (`docker exec resume-builder-db psql -U resume -d resume_builder_test -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`), and the next `make serve` migrates the real one: tell the user both, and ask before the first.
+- [ ] **Step 5: Commit** `README: sending postings as a batch`. Drop the `resume_builder_test_batch_*` databases made for this work. After merging, the shared test database needs its tables made anew once (`docker exec resume-builder-db psql -U resume -d resume_builder_test -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"`), and the next `make serve` migrates the real one: tell the user both, and ask before the first.
