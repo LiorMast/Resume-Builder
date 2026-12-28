@@ -1111,3 +1111,16 @@ class ThanksLate(FakeSession):
 def test_a_late_thank_you_is_seen_when_the_run_breaks(tmp_path):
     got = once(tmp_path, batch_app(fix=FIX), ThanksLate(KNOWN, pages=SECOND_PAGE))
     assert (got["status"], got["needs"]) == ("unsure", runner.SENT_EARLY) and store.claim_application() is None
+
+
+@pytest.mark.parametrize("sent, status, turn", [(True, "unsure", IN_BATCH), (False, "queued", AGAIN)])
+def test_a_fix_that_finds_no_submit_asks_whether_it_sent(tmp_path, sent, status, turn):
+    """The thank-you may have taken the form's place, Submit and all, after the look that followed the fill."""
+    class NoSubmit(FakeSession):
+        def submit(self):
+            self.sent_early = sent
+            return super().submit()
+    got = once(tmp_path, batch_app(fix=FIX), NoSubmit(KNOWN, not_sent="No submit button was found on the form."))
+    assert (got["status"], got["turn"]) == (status, turn)
+    if sent:
+        assert got["needs"] == runner.SENT_EARLY and store.claim_application() is None

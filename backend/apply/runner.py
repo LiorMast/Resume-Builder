@@ -422,7 +422,7 @@ class _Run:
     def after_a_break(self, failure: Failure) -> Failure:
         """What a run that broke before Submit comes to. Once a fix has started filling, the page is asked once more
         whether it was sent: a fix that sent the form, its reply still on the way, looked like nothing before."""
-        if not self.fix_filled or self.clicked or failure.status == "unsure":
+        if not self.fix_filled or failure.status != "failed":  # `failed` after `clicked`: Submit was not found
             return failure
         try:
             self.check_not_sent("fill")
