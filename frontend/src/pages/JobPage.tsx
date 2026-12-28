@@ -215,7 +215,7 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
         {paper}
-        <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:overflow-y-auto">
+        <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem-var(--dock))] lg:overflow-y-auto">
           {editor || (
             <Tabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
               <TabsList className="w-full">

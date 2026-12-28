@@ -17,6 +17,8 @@
 /* Desk, panels and ink; one blue for actions; one colour per kind of status; a highlighter for keywords. */
 :root {
   --phone-nav: calc(3.5rem + env(safe-area-inset-bottom)); /* the height of the phone's navigation bar */
+  --dock-line: 2.75rem; /* the height of the line that something marked `data-docked` keeps at the bottom */
+  --dock: 0px; /* the top of what is docked at the bottom: other bars stand on it, and pages end above it */
   --radius: 0.5rem;
   --background: #f4f5f7;
   --foreground: #1c1f26;
@@ -41,6 +43,17 @@
   --bad: #b91c1c;
   --edit: #7c3aed;
   --mark: #fde68a;
+}
+:root:has([data-docked]) {
+  --dock: calc(var(--dock-line) + 0.75rem);
+}
+@media (max-width: 767.98px) {
+  :root {
+    --dock: var(--phone-nav);
+  }
+  :root:has([data-docked]) {
+    --dock: calc(var(--phone-nav) + var(--dock-line));
+  }
 }
 
 .dark {

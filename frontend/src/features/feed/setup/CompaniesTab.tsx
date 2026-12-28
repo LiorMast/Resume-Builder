@@ -109,7 +109,7 @@ export function CompaniesTab({ data }: { data: FeedCompanies }) {
         footer={opened && <div className="flex gap-2"><Button className="flex-1" onClick={() => setOpen(-1)}>Done</Button>{remove(opened)}</div>}>
         {opened && <RowDetails row={opened} columns={details} className="gap-y-4" />}
       </DetailDrawer>
-      <div className="max-md:bg-background bars-hidden:bottom-0 flex gap-2 max-md:sticky max-md:bottom-(--phone-nav) max-md:-mx-4 max-md:border-t max-md:px-4 max-md:py-2">
+      <div className="max-md:bg-background bars-hidden:bottom-0 flex gap-2 max-md:sticky max-md:bottom-(--dock) max-md:-mx-4 max-md:border-t max-md:px-4 max-md:py-2">
         <Button variant="outline" className="bg-card" onClick={() => { setRows([...rows, BLANK]); setOpen(rows.length) }}><Plus />Add a company</Button>
         <Button disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
           {save.isPending ? <Loader2 className="animate-spin" /> : <Save />}Save companies

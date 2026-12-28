@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { toastError, useApplications, useJobs, useMeta } from '@/api/hooks'
 import { Button } from '@/components/ui/button'
+import { BatchWindow } from '@/features/apply/BatchWindow'
 import { useHideOnScroll } from '@/lib/useHideOnScroll'
 import { cn } from '@/lib/utils'
 import { PAGES } from './nav'
@@ -89,8 +90,9 @@ export function AppShell() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <RebuildBanner />
-        <main className="flex-1 px-4 py-6 max-md:pt-0 max-md:pb-[calc(var(--phone-nav)+1.5rem)] md:px-8"><Outlet /></main>
+        <main className="flex-1 px-4 pt-6 pb-[calc(var(--dock)+1.5rem)] max-md:pt-0 md:px-8"><Outlet /></main>
       </div>
+      <BatchWindow />
       <PhoneNav needs={needs} />
       {/* A page opens at its top, and one you come back to where you left it. */}
       <ScrollRestoration getKey={(l) => l.pathname + l.search} />

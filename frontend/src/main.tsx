@@ -53,7 +53,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <RouterProvider router={router} />
-        <Toaster position="bottom-right" mobileOffset={{ bottom: 'calc(var(--phone-nav) + 4rem)' }} />
+        <Toaster position="bottom-center" offset={{ bottom: 'calc(var(--dock) + 1.5rem)' }} mobileOffset={{ bottom: 'calc(var(--dock) + 4rem)' }} />
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

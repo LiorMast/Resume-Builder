@@ -2,14 +2,9 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { ApplicationStatus, ApplicationSummary, Doing } from '@/api/types'
 import { StageTrack, type StageState } from '@/components/StageTrack'
+import { application as app } from '@/test-phone'
 import { batchView, STAGES } from './batch'
 import { clockTime, duration } from './format'
-
-const app = (a: Partial<ApplicationSummary> & { id: number }): ApplicationSummary => ({
-  job_id: a.id, job_title: `Job ${a.id}`, company: 'Acme', version_id: 1, status: 'queued', mode: 'auto', dry_run: false,
-  attended: false, recipe: '', apply_url: '', needs: '', waiting_for: '', error: '', created_at: '', updated_at: '',
-  submitted_at: null, heartbeat_at: null, batch: 1, turn: 1, ...a,
-})
 
 /** The one row of a batch of one, `step` being what the server says it is doing. */
 function row(a: Partial<ApplicationSummary>, step?: string, seconds = 12) {

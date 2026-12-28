@@ -32,3 +32,13 @@ export function StageTrack({ stages }: { stages: { label: string; state: StageSt
     </span>
   )
 }
+
+/** The stages' names once, above the tracks of a list. Each is as wide as a symbol and a line, which centres it over its
+ *  symbol. Not read out: the symbols say their stage. */
+export function StageNames({ labels }: { labels: string[] }) {
+  return (
+    <span aria-hidden className="text-muted-foreground -mx-3 inline-flex text-[11px]">
+      {labels.map((label) => <span key={label} className="w-10 text-center">{label}</span>)}
+    </span>
+  )
+}
