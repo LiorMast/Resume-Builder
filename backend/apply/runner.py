@@ -25,7 +25,7 @@ from backend.apply.evidence import Evidence, OpenFailed, for_the_record
 from backend.apply.files import resume_file
 from backend.apply.fixes import unexplained
 from backend.apply.locate import resolve_apply_url
-from backend.apply.model import AGAIN, IN_BATCH, settings
+from backend.apply.model import AGAIN, BY_HAND, IN_BATCH, settings
 from humanbrowser import StartFailed
 
 CHALLENGE_WAIT = 600   # seconds a person has to clear a challenge while watching
@@ -41,6 +41,7 @@ CANNOT_TELL = ("The page stopped answering while a fix was at work, which may ha
                "sent.")
 TIMED_OUT = "Nobody answered in 10 minutes."
 ONE_MORE_TRY = "It failed: one more try once the rest of the batch is done."
+SENT_BY_YOU = "You marked the job as sent while it waited, so the app did not send it."
 DAILY_CAREFUL = 2      # applications a day on a site whose recipe is careful
 TOO_MANY = (f"On this site the app works on at most {DAILY_CAREFUL} applications a day, so your account there doesn't look "
             "automated: try again tomorrow, or apply by hand.")
@@ -241,6 +242,9 @@ class _Run:
 
     def start(self, approving: bool) -> None:
         self.job = store.get_job(self.app["job_id"])
+        # a batch waits for hours, and you may have applied meanwhile; what you ask for yourself still runs
+        if self.job and self.job["sent_at"] and self.app["batch"] and self.app["turn"] != BY_HAND:
+            self.end("cancelled", "cancelled", SENT_BY_YOU, needs="")
         version_id = self.app["version_id"]
         # a batch job is queued without one; what you approved is never swapped for a resume you haven't seen
         if self.job and not version_id and self.app["batch"] and not approving:

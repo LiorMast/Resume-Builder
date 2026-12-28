@@ -126,6 +126,50 @@ def test_a_job_added_by_its_form_link_is_used_again(client):  # noqa: F811
     assert [a["job_id"] for a in store.list_applications()] == [jid] and len(store.list_jobs()) == 1
 
 
+FORM = "https://www.comeet.com/jobs/acme/11.111/dev/22.222"
+
+
+def two_postings():
+    """The same job posted twice: on the company's own page, which names the form, and as the form itself."""
+    return posting("On the site", "https://acme.example/careers/dev", apply_url=FORM), posting("The form", FORM)
+
+
+@pytest.mark.parametrize("first", [0, 1], ids=["site first", "form first"])
+def test_one_form_is_applied_to_once_in_a_batch(client, first):  # noqa: F811
+    ids = two_postings()
+    out = start(client, ids[first], ids[1 - first])
+    assert out["added"] == 1 and [x["reason"] for x in out["left_out"]] == [IN_PROGRESS]
+    assert len(store.list_applications()) == len(store.list_jobs()) == 1
+
+
+@pytest.mark.parametrize("first", [0, 1], ids=["site first", "form first"])
+@pytest.mark.parametrize("by_hand", [False, True], ids=["by the app", "by hand"])
+def test_a_form_sent_earlier_is_not_applied_to_again(client, first, by_hand):  # noqa: F811
+    ids = two_postings()
+    start(client, ids[first])
+    [app] = store.list_applications()
+    if by_hand:
+        store.update_application(app["id"], status="cancelled")
+        store.update_job(app["job_id"], sent_at=dt.datetime.now(dt.UTC))
+    else:
+        store.update_application(app["id"], status="submitted")
+    assert [x["reason"] for x in start(client, ids[1 - first])["left_out"]] == [ALREADY_SENT]
+    assert len(store.list_applications()) == 1
+
+
+def test_a_job_you_track_is_used_again_under_its_forms_address(client):  # noqa: F811
+    """One tracked under the posting's own link comes first, and a form address that can't be read is passed over."""
+    store.create_job(title="Broken", apply_url="http://[")
+    by_form = store.create_job(title="Dev", apply_url=FORM + "?utm_source=mail")
+    on_site, form = two_postings()
+    assert start(client, form)["added"] == 1
+    assert [a["job_id"] for a in store.list_applications()] == [by_form]
+    store.update_application(store.list_applications()[0]["id"], status="failed")
+    by_link = _job(client, url="https://acme.example/careers/dev")["job"]["id"]
+    assert start(client, on_site)["added"] == 1
+    assert [a["job_id"] for a in store.list_applications()] == [by_link, by_form]
+
+
 def test_a_posting_without_a_link_is_left_out(client):  # noqa: F811
     assert start(client, posting("Dev", "", apply_url="https://a.example/form")) == {
         "batch": None, "added": 0, "left_out": [{"title": "Dev", "company": "Acme", "reason": NO_LINK}]}

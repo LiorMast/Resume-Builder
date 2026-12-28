@@ -11,10 +11,10 @@ from backend.api import ApiError, body, bp
 from backend.api.applications import ALREADY_SENT, IN_PROGRESS
 from backend.api.jobs import NO_PROFILE, _link, new_job
 from backend.apply import sites, worker
+from backend.apply.locate import _key
 from backend.apply.model import ACTIVE, IN_BATCH, LAST, SENT, settings
 from backend.feed import data
 from backend.feed.pool import Job
-from backend.postings import PostingError, normalize_url
 
 NOT_THERE = "It is no longer in the feed."
 NO_LINK = "It has no link to apply at."
@@ -27,24 +27,24 @@ class LeftOut(Exception):
 
 
 def _tracked(posting: Job) -> dict | None:
-    """The job you already track under any of the posting's addresses, None when there is none. A posting can be
-    tracked more than once, so all those jobs are looked at: LeftOut when any of them was sent (by the app, or marked
-    so by hand) or has an application in progress, so that it is not applied to again through another."""
-    ids = []
-    for url in [posting.url, posting.apply_url, *(other.get("url") for other in posting.also_at)]:
-        try:
-            job_id = store.job_for_link(normalize_url(url)[0]) if url else None
-        except PostingError:
-            continue
-        if job_id is not None:
-            ids.append(job_id)
-    jobs = [store.get_job(job_id) for job_id in ids]
+    """The job you already track under any of the posting's addresses, one of its links or its form's; None when there
+    is none. A posting can be tracked more than once, so all those jobs are looked at: LeftOut when any of them was sent
+    (by the app, or marked so by hand) or has an application in progress, so that it is not applied to again through
+    another."""
+    urls = [posting.url, posting.apply_url, *(other.get("url") for other in posting.also_at)]
+    wanted = [address for url in urls if url and (address := _key(url))]
+    tracked = store.list_jobs()  # read for each posting: one before it in the batch may have made a job
+    jobs = [job for address in wanted for job in tracked if address in [x["normalized_url"] for x in job["links"]]]
+    jobs += [job for job in tracked if job["apply_url"] and _key(job["apply_url"]) in wanted]
+    if not jobs:
+        return None
+    ids = {job["id"] for job in jobs}
     statuses = {app["status"] for app in store.list_applications() if app["job_id"] in ids}  # not only the newest
     if statuses & set(SENT) or any(job["sent_at"] for job in jobs):
         raise LeftOut(ALREADY_SENT)
     if statuses & set(ACTIVE):
         raise LeftOut(IN_PROGRESS)
-    return jobs[0] if jobs else None
+    return jobs[0]
 
 
 def _queue(posting: Job, batch: int, mode: str, recorded: list[dict]) -> None:

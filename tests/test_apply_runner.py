@@ -886,6 +886,46 @@ def test_an_approved_job_keeps_its_answers_for_the_second_try(tmp_path):
     assert (got["status"], got["turn"], got["answers"]) == ("approved", AGAIN, answers)
 
 
+def mark_as_sent(app):
+    """What picking the version under "The resume you sent" does."""
+    store.update_job(app["job_id"], sent_at=dt.datetime.now(dt.UTC))
+
+
+@pytest.mark.parametrize("waits", ["queued", "approved", "second try"])
+def test_a_job_you_marked_as_sent_while_it_waited_is_not_sent(tmp_path, waits):
+    app = batch_app(mode="review" if waits == "approved" else "auto")
+    if waits == "approved":
+        got = once(tmp_path, app, FakeSession(KNOWN))
+        store.update_application(app["id"], status="approved", answers=[dict(a, known=True) for a in got["answers"]])
+    elif waits == "second try":
+        once(tmp_path, app, FakeSession(KNOWN, fail_on="fill"))
+    else:
+        store.update_application(app["id"], status="queued")
+    mark_as_sent(app)
+    versions, context = store.list_versions(), ctx(tmp_path, FakeSession(KNOWN))
+    runner.run(store.claim_application(), context)
+    got = store.get_application(app["id"])
+    assert (got["status"], got["needs"], got["error"]) == ("cancelled", "", "")
+    assert context.driver.opened == [] and store.list_versions() == versions  # no browser, and no resume
+    last = store.list_events(app["id"])[-1]
+    assert (last["kind"], last["message"]) == ("cancelled", runner.SENT_BY_YOU)
+    assert store.claim_application() is None
+
+
+def test_a_job_marked_as_sent_does_not_stop_the_batchs_next_one(tmp_path):
+    ids = in_batch("Marked"), in_batch("Not marked")
+    mark_as_sent(store.get_application(ids[0]))
+    for _ in ids:
+        once(tmp_path, store.claim_application(), FakeSession(KNOWN))
+    assert [store.get_application(i)["status"] for i in ids] == ["cancelled", "submitted"]
+
+
+def test_what_you_ask_for_yourself_is_sent_whatever_the_job_is_marked_as(tmp_path):
+    app = batch_app(BY_HAND)
+    mark_as_sent(app)
+    assert once(tmp_path, app, FakeSession(KNOWN))["status"] == "submitted"
+
+
 @pytest.mark.parametrize("session, status", [
     (FakeSession(KNOWN, submit_result=""), "unsure"),                  # it may have been sent
     (browser.DeadEnd("This job is no longer posted."), "failed"),      # nothing could work
