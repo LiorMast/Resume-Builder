@@ -934,8 +934,8 @@ def test_the_second_try_gets_fixes_only_if_none_were_tried(tmp_path, tries, repa
 
 class Hangs(FakeSession):
     """Its page stops answering in `fill` or `submit`, and the worker gives up on it."""
-    def __init__(self, during):
-        super().__init__(KNOWN)
+    def __init__(self, during, **kwargs):
+        super().__init__(KNOWN, **kwargs)
         self.during, self.gone = during, False
 
     def give_up(self):
@@ -976,8 +976,80 @@ def test_a_cancel_made_while_the_page_hung_holds(tmp_path):
     assert (got["status"], got["turn"]) == ("cancelled", IN_BATCH)
 
 
-def test_a_page_that_hangs_under_a_fix_is_not_asked_whether_it_sent(tmp_path):
-    """The check after a fix's fill would fail on the dead page and bury why the run ended."""
-    fix = {"kind": "steps", "answers": []}
-    got = once(tmp_path, batch_app(fix=fix), Hangs("fill"))
+
+class HangsWhenAsked(Hangs):
+    """Its page stops answering when asked for `asked` (a Session method)."""
+    def __init__(self, asked, **kwargs):
+        super().__init__("", **kwargs)
+        self.asked_for = asked
+
+    def _ask(self, name):
+        if self.gone:
+            raise RuntimeError("Target closed")
+        if name == self.asked_for:
+            self.give_up()
+
+    def evidence(self):
+        self._ask("evidence")
+        return super().evidence()
+
+    def values(self):
+        self._ask("values")
+        return super().values()
+
+    def challenge(self):
+        self._ask("challenge")
+        return super().challenge()
+
+    def screenshot(self):
+        self._ask("screenshot")
+        return super().screenshot()
+
+
+def test_a_hang_while_the_evidence_is_taken_leaves_the_failure_as_it_was(tmp_path):
+    recover = Recover()
+    got = once(tmp_path, batch_app(), HangsWhenAsked("evidence", fail_on="fill"), recover)
+    assert (got["status"], got["turn"], got["error"]) == ("queued", AGAIN, "the page broke during fill")
+    assert recover.failures[0].evidence is None
+
+
+@pytest.mark.parametrize("asked, fix", [("values", {"kind": "steps", "answers": []}), ("challenge", None)])
+def test_a_page_that_hangs_on_a_question_is_ended(tmp_path, asked, fix):
+    got = once(tmp_path, batch_app(fix=fix), HangsWhenAsked(asked))
     assert (got["status"], got["turn"]) == ("queued", AGAIN) and "stopped answering" in got["error"]
+
+
+@pytest.mark.parametrize("asked", ["screenshot", "evidence"])
+def test_a_picture_that_hangs_is_left_out(tmp_path, asked):
+    app = batch_app(dry_run=True) if asked == "screenshot" else batch_app()
+    session = HangsWhenAsked(asked, fail_on="" if asked == "screenshot" else "fill")
+    got = once(tmp_path, app, session)
+    assert got["status"] == ("filled" if asked == "screenshot" else "queued")
+    assert ("filled", False) in events(app["id"]) if asked == "screenshot" else "broke during fill" in got["error"]
+
+
+class CannotTell(FakeSession):
+    """A page that, after a fix's fill or Next, can't be asked whether it was sent early."""
+    def __init__(self, at, how):
+        super().__init__(KNOWN, pages=[[q("phone", "Phone")]])
+        self.at, self.how, self.went = at, how, False
+
+    def next_page(self):
+        self.went = True
+        return super().next_page()
+
+    def already_sent(self):
+        if self.went != (self.at == "next page"):
+            return False
+        if self.how == "hangs":
+            timing.doing().give_up()
+            return False
+        raise RuntimeError("Target closed")
+
+
+@pytest.mark.parametrize("at", ["fill", "next page"])
+@pytest.mark.parametrize("how", ["raises", "hangs"])
+def test_a_fix_whose_page_cannot_be_asked_leaves_it_unsure(tmp_path, at, how):
+    got = once(tmp_path, batch_app(fix={"kind": "steps", "answers": []}), CannotTell(at, how), Recover())
+    assert (got["status"], got["turn"], got["needs"]) == ("unsure", IN_BATCH, runner.CANNOT_TELL)
+    assert store.claim_application() is None

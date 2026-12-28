@@ -91,8 +91,11 @@ class PlaywrightSession:
         return browser.read_values(self.frame)
 
     def already_sent(self) -> bool:
-        """Whether the page thanks you for applying in words that weren't there when the form opened."""
-        return self.recipe.outcome(self.page, self._opened) == "confirmed"
+        """Whether the page thanks you for applying in words that weren't there when the form opened. A page that can't
+        be asked raises: a recipe's look skips what it can't read, which would pass for "no"."""
+        sent = self.recipe.outcome(self.page, self._opened) == "confirmed"
+        self.page.evaluate("1")
+        return sent
 
     def close(self) -> None:
         try:
@@ -120,10 +123,12 @@ class PlaywrightDriver:
         except browser.DeadEnd:
             page.close()
             raise
-        except Hung:  # its Chrome was stopped: the page can show nothing
+        except Hung:  # Chrome was stopped: nothing to look at. Nothing was filled in yet, so nothing was sent
             raise
         except Exception as e:
-            frame = page.main_frame if recipe.careful else browser.best_frame(page)  # finding the best marks the page
-            seen = evidence.capture(page, frame, watcher, careful=recipe.careful)
+            def look() -> evidence.Evidence:
+                frame = page.main_frame if recipe.careful else browser.best_frame(page)  # finding the best marks it
+                return evidence.capture(page, frame, watcher, careful=recipe.careful)
+            seen = evidence.for_the_record(look, evidence.Evidence())
             page.close()
             raise evidence.OpenFailed(str(e) or type(e).__name__, seen) from e

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
-import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +21,7 @@ from typing import Callable, Protocol
 from backend import resumes, store
 from backend.apply import ai, bank, browser, sites, timing
 from backend.apply.answers import CHOICES, normalize, resolve, unknown
-from backend.apply.evidence import Evidence, OpenFailed
+from backend.apply.evidence import Evidence, OpenFailed, for_the_record
 from backend.apply.files import resume_file
 from backend.apply.fixes import unexplained
 from backend.apply.locate import resolve_apply_url
@@ -38,6 +37,8 @@ UNTRUSTED = "This site has no approved submission yet"
 FORM_ERROR = "The form shows an error after Submit: see the screenshot and the log."
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
 SENT_EARLY = "The page says thank you before Submit: the fix may have sent it. Check whether it was sent."
+CANNOT_TELL = ("The page stopped answering while a fix was at work, which may have sent it. Check whether it was "
+               "sent.")
 TIMED_OUT = "Nobody answered in 10 minutes."
 ONE_MORE_TRY = "It failed: one more try once the rest of the batch is done."
 DAILY_CAREFUL = 2      # applications a day on a site whose recipe is careful
@@ -167,10 +168,7 @@ def _page_of(qid: str) -> int:
 
 
 def _picture(session: Session | None) -> bytes | None:
-    try:
-        return session.screenshot() if session is not None else None
-    except Exception:  # a screenshot is a nice-to-have; the event still records what happened
-        return None
+    return for_the_record(session.screenshot) if session is not None else None
 
 
 def still_wanted(app_id: int) -> None:
@@ -207,7 +205,7 @@ class _Run:
                 evidence=None, **fields) -> Failure:
         opened = self.session is not None or evidence is not None
         if evidence is None and self.session is not None and not explained:
-            evidence = self.session.evidence()
+            evidence = for_the_record(self.session.evidence)
         return Failure(status, message, fields, repairable=opened and status != "unsure" and not explained,
                        explained=explained, passing=passing, trace=trace, evidence=evidence,
                        shot=evidence.form_shot if evidence else _picture(self.session), questions=self.asked,
@@ -272,7 +270,9 @@ class _Run:
                 raise
             store.add_event(self.id, "opened", WENT_HIDDEN)
             self.session = self.ctx.driver.open(self.recipe.key, url, headed=False, fix=self.fix)
-        if kind := self.session.challenge():
+        with timing.step("load page"):
+            kind = self.session.challenge()
+        if kind:
             self.clear(kind)
 
     def approved(self, questions: list[dict]) -> dict[str, dict]:
@@ -383,14 +383,17 @@ class _Run:
             with timing.step("fill"):
                 self.session.fill(questions, answers, files)
             return []
-        before = self.session.values()
+        with timing.step("fill"):
+            before = self.session.values()
         try:
             with timing.step("fill"):
                 self.session.fill(questions, answers, files)
         finally:
-            self.check_not_sent()
+            self.check_not_sent("fill")
+        with timing.step("fill"):
+            after = self.session.values()
         seen = self.fix.get("seen", [])
-        odd = [o for o in unexplained(before, self.session.values(), questions, answers) if o not in seen]
+        odd = [o for o in unexplained(before, after, questions, answers) if o not in seen]
         if odd:  # you are shown them now: they don't stop the next run
             self.fix["seen"] = seen + odd
         return odd
@@ -400,13 +403,19 @@ class _Run:
             with timing.step("next page"):
                 return self.session.next_page()
         finally:
-            self.check_not_sent()
+            self.check_not_sent("next page")
 
-    def check_not_sent(self) -> None:
-        """Only Submit may send. A fix that sent the form on its way there leaves it for you to check."""
-        if isinstance(sys.exception(), timing.Hung):
-            return  # the page is gone: asking it would only bury why the run ended
-        if self.fix and self.session.already_sent():
+    def check_not_sent(self, step: str) -> None:
+        """Only Submit may send. A fix that sent the form on its way there, or may have (its page can't be asked),
+        leaves it for you to check. `step`: the one the fix was at."""
+        if not self.fix:
+            return
+        try:
+            with timing.step(step):
+                sent = self.session.already_sent()
+        except Exception:  # whatever else went wrong: not knowing comes first, or it could be sent again
+            self.fail("unsure", CANNOT_TELL, needs=CANNOT_TELL)
+        if sent:
             self.fail("unsure", SENT_EARLY, needs=SENT_EARLY)
 
     def stop(self, questions: list[dict], answers: list[dict], needs: str) -> None:
@@ -436,7 +445,8 @@ class _Run:
             said = f" The form says: {'; '.join(self.session.errors)}" if self.session.errors else ""
             if result == "error":
                 self.fail("review", FORM_ERROR + said, needs=FORM_ERROR)
-            kind = self.session.challenge()
+            with timing.step("submit"):
+                kind = self.session.challenge()
             if not kind or kind == "login":  # after Submit, a password box is more often "make an account" than a gate
                 self.fail("unsure", NO_CONFIRMATION + said, needs=NO_CONFIRMATION)
             self.clear(kind)
@@ -450,17 +460,19 @@ class _Run:
         if self.recipe.careful:
             return self.leave_to_you()
         needs = NEEDS_YOU[kind]
-        cleared = ""
+        cleared, left = "", kind  # what cleared it, and what the page asks for after that
         if kind == "captcha":
             with timing.step("captcha"):
                 cleared = self.session.solve_captcha()
+                left = self.session.challenge() if cleared else kind
         if kind == "login" and not self.tried_sign_in:  # once a run: wrong passwords can lock the account
             self.tried_sign_in = True
             with timing.step("sign in"):
                 result = self.session.sign_in()
-            cleared = SIGNED_IN if result == "signed in" else ""
+                if result == "signed in":
+                    cleared, left = SIGNED_IN, self.session.challenge()
             needs = SIGN_IN_REFUSED if result == "refused" else needs
-        if cleared and (left := self.session.challenge()) != kind:
+        if cleared and left != kind:
             store.add_event(self.id, "challenge", cleared)
             if left and not self.clicked:  # a captcha after signing in, say (after Submit, after_submit looks again)
                 self.clear(left)
@@ -477,7 +489,8 @@ class _Run:
                     raise _Cancelled
                 if not (reply or "").startswith("code:"):
                     raise _TimedOut
-                self.session.enter_code(reply.removeprefix("code:"))
+                with timing.step("sign in"):
+                    self.session.enter_code(reply.removeprefix("code:"))
                 return
             if not self.cleared_by_you(kind):
                 raise _TimedOut

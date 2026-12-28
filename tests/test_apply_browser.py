@@ -13,7 +13,7 @@ pytest.importorskip("playwright.sync_api")
 
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 
-from backend.apply import browser, driver, runner, sites, timing  # noqa: E402
+from backend.apply import browser, driver, evidence, runner, sites, timing  # noqa: E402
 from backend.apply.sites import Recipe  # noqa: E402
 from humanbrowser import chrome  # noqa: E402
 from humanbrowser.captchas import Result  # noqa: E402
@@ -1531,6 +1531,8 @@ def test_killing_chrome_frees_a_page_that_never_answers(tmp_path, monkeypatch, c
                 session.page.evaluate("() => new Promise(() => {})")
             assert time.monotonic() - began < 10
             assert runner._picture(session) is None
+            with pytest.raises(PlaywrightError):  # "no" would let what may have been sent be sent again
+                session.already_sent()
             session.close()
             assert shared.page(headed=False).evaluate("1 + 1") == 2
         finally:
@@ -1565,3 +1567,62 @@ def test_a_page_that_never_loads_ends_as_hung(tmp_path, monkeypatch, chromium):
 
 def test_killing_a_browser_that_is_not_running_does_nothing():
     browser.Browser().kill()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_chrome_can_be_killed_from_the_moment_it_is_up(tmp_path, monkeypatch, fails):
+    """The download setting is the first thing asked of it, and nothing else limits how long that may take."""
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    shared, reachable = browser.Browser(), []
+
+    class Asked(NoChrome):
+        def send(self, *args):
+            reachable.append(shared._session is self)
+            if fails:
+                raise PlaywrightError("Target closed")
+
+        def close(self):
+            pass
+    monkeypatch.setattr(browser.humanbrowser, "launch", lambda profile, **kw: Asked())
+    shared._playwright = NoChrome()
+    if fails:
+        with pytest.raises(PlaywrightError):
+            shared.page(headed=False)
+    else:
+        shared.page(headed=False)
+    assert reachable == [True] and (shared._session is None) == fails
+
+
+class Fails(Recipe):
+    """A form that can't be opened."""
+    key = "fails"
+
+    def open(self, page, url):
+        raise browser.FillError("No form here.")
+
+
+def test_a_hang_while_a_form_that_did_not_open_is_looked_at_keeps_why(tmp_path, monkeypatch, chromium):
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: Fails())
+    monkeypatch.setattr(driver.evidence, "capture",
+                        lambda page, *args, **kwargs: page.evaluate("() => new Promise(() => {})"))
+
+    def work():
+        shared = browser.Browser()
+
+        def give_up():  # what worker.end_a_hung_step does
+            assert timing.doing(43).step == "picture"
+            timing.doing(43).give_up()
+            shared.kill()
+        timer = threading.Timer(5, give_up)
+        try:
+            with timing.run(43), pytest.raises(evidence.OpenFailed, match="No form here") as got:
+                timer.start()
+                driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
+            assert got.value.evidence == evidence.Evidence()
+        finally:
+            timer.cancel()
+            shared.close()
+
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(work).result(60)

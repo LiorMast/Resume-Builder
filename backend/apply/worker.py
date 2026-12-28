@@ -29,7 +29,8 @@ PAUSE = (3, 8)      # seconds between two applications
 AI_TIMEOUT = 45     # seconds one AI request may take while an application waits on it (one retry after)
 STEP_LIMIT = 600    # seconds a step in the browser may take before its page is taken to have stopped answering
 # the steps that wait on the browser alone: the others (an AI request, you) have limits of their own
-BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in")
+BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in",
+                 "picture")
 
 _browser = Browser()
 _commands: queue.Queue = queue.Queue()

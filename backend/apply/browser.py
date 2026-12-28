@@ -116,12 +116,13 @@ class Browser:
                 self.no_window = self.no_window or headed
                 raise
             self.no_window = self.no_window and not headed
+            self._session, self._headed = session, headed  # from here on `kill` reaches it
             try:
                 session.browser.new_browser_cdp_session().send("Browser.setDownloadBehavior", {"behavior": "deny"})
             except PlaywrightError:
+                self._session = None
                 session.close()
                 raise
-            self._session, self._headed = session, headed
         page = self._session.new_page()
         if headed and not maximize(page):
             log.warning("the browser window did not maximize: going on with it as it is")

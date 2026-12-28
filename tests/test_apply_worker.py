@@ -156,3 +156,14 @@ def test_a_beat_that_fails_at_one_thing_still_does_the_other(monkeypatch, broken
     monkeypatch.setattr(worker, "end_a_hung_step", does("end_a_hung_step"))
     worker._beat(TwoBeats())
     assert done == ["heartbeat", "end_a_hung_step"] * 2
+
+
+def test_a_hung_picture_is_ended_too(monkeypatch):
+    now, killed = [0.0], []
+    monkeypatch.setattr(timing, "clock", lambda: now[0])
+    monkeypatch.setattr(worker, "_current", 43)
+    monkeypatch.setattr(worker._browser, "kill", lambda: killed.append(True))
+    with timing.run(43), pytest.raises(timing.Hung), timing.step("picture"):
+        now[0] += worker.STEP_LIMIT + 1
+        worker.end_a_hung_step()
+    assert killed
