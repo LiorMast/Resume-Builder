@@ -1,0 +1,118 @@
+"""Starting a batch: ticked feed postings become tracked jobs with applications in the send queue."""
+import datetime as dt
+
+import pytest
+
+from backend import store
+from backend.api.applications import ALREADY_SENT, IN_PROGRESS
+from backend.api.batches import NOT_THERE
+from backend.apply import worker
+from backend.apply.model import IN_BATCH, LAST
+from backend.feed import boards, data
+from tests.test_api import _job, client  # noqa: F401  (the app with a profile, parts and keywords)
+
+pytestmark = pytest.mark.usefixtures("db")
+
+
+def posting(title, url, **kw):
+    job = boards.manual_job(title, "Acme", url, "Haifa", "We use Python.")
+    for name, value in kw.items():
+        setattr(job, name, value)
+    data.add_jobs([job])
+    return job.id
+
+
+def start(client, *ids):  # noqa: F811
+    r = client.post("/api/batches", json={"postings": list(ids)})
+    assert r.status_code == 201, r.json
+    return r.json
+
+
+def test_ticked_postings_join_the_queue_in_order(client, monkeypatch):  # noqa: F811
+    kicks = []
+    monkeypatch.setattr(worker, "kick", lambda: kicks.append(1))
+    b, a = posting("B", "https://b.example/1", apply_url="https://b.example/form"), posting("A", "https://a.example/1")
+    assert start(client, b, a) == {"batch": 1, "added": 2, "left_out": []}
+    assert kicks == [1]
+    apps = store.list_applications()[::-1]
+    assert [(x["job_title"], x["status"], x["mode"], x["batch"], x["turn"], x["version_id"]) for x in apps] == [
+        ("B", "queued", "auto", 1, IN_BATCH, None), ("A", "queued", "auto", 1, IN_BATCH, None)]
+    job = store.get_job(apps[0]["job_id"])
+    assert (job["company"], job["location"], job["posting"], job["apply_url"], job["links"][0]["url"]) == (
+        "Acme", "Haifa", "We use Python.", "https://b.example/form", "https://b.example/1")
+
+
+def test_linkedin_postings_go_last(client):  # noqa: F811
+    start(client, posting("L", "https://www.linkedin.com/jobs/view/4100000001"))
+    assert store.list_applications()[0]["turn"] == LAST
+
+
+def test_a_job_you_track_is_used_again_under_any_of_its_links(client):  # noqa: F811
+    jid = _job(client, url="https://other.example/7")["job"]["id"]
+    ticked = posting("Dev", "https://a.example/1",
+                     also_at=[{"source": "lever", "url": "https://other.example/7", "id": "x"}])
+    assert start(client, ticked)["added"] == 1
+    assert [a["job_id"] for a in store.list_applications()] == [jid] and len(store.list_jobs()) == 1
+
+
+def test_what_cannot_be_sent_is_left_out_and_named(client):  # noqa: F811
+    one, two = posting("One", "https://a.example/1"), posting("Two", "https://a.example/2")
+    start(client, one, two)
+    store.update_application(store.list_applications()[-1]["id"], status="submitted")
+    assert start(client, one, two, "manual:gone") == {"batch": None, "added": 0, "left_out": [
+        {"title": "One", "company": "Acme", "reason": ALREADY_SENT},
+        {"title": "Two", "company": "Acme", "reason": IN_PROGRESS},
+        {"title": "", "company": "", "reason": NOT_THERE}]}
+
+
+def test_a_job_marked_as_sent_by_hand_is_not_applied_to_again(client):  # noqa: F811
+    jid = _job(client, url="https://a.example/1")["job"]["id"]
+    store.update_job(jid, sent_at=dt.datetime.now(dt.UTC))
+    assert start(client, posting("Dev", "https://a.example/1"))["left_out"] == [
+        {"title": "Dev", "company": "Acme", "reason": ALREADY_SENT}]
+    assert store.list_applications() == []
+
+
+def test_a_job_sent_under_another_of_the_links_is_not_applied_to_again(client):  # noqa: F811
+    _job(client, url="https://a.example/1")
+    sent = _job(client, url="https://other.example/7")["job"]["id"]
+    store.update_job(sent, sent_at=dt.datetime.now(dt.UTC))
+    ticked = posting("Dev", "https://a.example/1",
+                     also_at=[{"source": "lever", "url": "https://other.example/7", "id": "x"}])
+    assert [x["reason"] for x in start(client, ticked)["left_out"]] == [ALREADY_SENT]
+    assert store.list_applications() == []
+
+
+@pytest.mark.parametrize("broken", [{"url": "http://["}, {"apply_url": "http://["}, {"apply_url": "javascript:x"},
+                                    {"url": "mailto:jobs@example.com"}])
+def test_a_link_the_app_refuses_leaves_only_that_posting_out(client, broken):  # noqa: F811
+    bad = posting("Bad", broken.get("url", "https://a.example/1"), apply_url=broken.get("apply_url", ""))
+    out = start(client, bad, posting("Good", "https://a.example/2"))
+    assert out["added"] == 1 and [x["title"] for x in out["left_out"]] == ["Bad"] and out["left_out"][0]["reason"]
+    assert [j["title"] for j in store.list_jobs()] == ["Good"]
+
+
+def test_what_is_sent_later_joins_a_batch_still_at_work(client):  # noqa: F811
+    assert start(client, posting("A", "https://a.example/1"))["batch"] == 1
+    assert start(client, posting("B", "https://a.example/2"))["batch"] == 1
+
+
+def test_the_mode_is_the_one_in_settings(client):  # noqa: F811
+    client.put("/api/apply/settings", json={"mode": "review"})
+    start(client, posting("A", "https://a.example/1"))
+    assert store.list_applications()[0]["mode"] == "review"
+
+
+def test_without_a_profile_nothing_is_created():
+    from backend import create_app
+    app = create_app()
+    app.testing = True
+    r = app.test_client().post("/api/batches", json={"postings": [posting("A", "https://a.example/1")]})
+    assert (r.status_code, r.json["error"]) == (409, "There is no profile yet: import your files first "
+                                                     "(flask import-files).")
+    assert store.list_jobs() == [] and store.list_applications() == []
+
+
+@pytest.mark.parametrize("bad", [{}, {"postings": []}, {"postings": "x"}, {"postings": [1]}])
+def test_a_batch_needs_postings(client, bad):  # noqa: F811
+    assert client.post("/api/batches", json=bad).status_code == 400

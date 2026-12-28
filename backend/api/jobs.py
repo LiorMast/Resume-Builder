@@ -21,6 +21,7 @@ from tools.repository import suggest
 INDEX_FIELDS = ("keyword", "category", "aliases", "profile_tier", "n_verified", "n_parts")
 CONTACT_FIELDS = ("name", "role", "email", "phone")
 PARTS_LIMIT = 60
+NO_PROFILE = "There is no profile yet: import your files first (flask import-files)."
 
 
 # ---------------------------------------------------------------- shared helpers
@@ -32,7 +33,7 @@ def job_resume(job: dict, short=()) -> dict:
     try:
         return resumes.job_resume(job, short)
     except resumes.NoProfile:
-        raise ApiError(409, "There is no profile yet: import your files first (flask import-files).") from None
+        raise ApiError(409, NO_PROFILE) from None
 
 
 def job_view(job: dict) -> dict:
@@ -113,17 +114,22 @@ def list_jobs():
     return jsonify(store.list_jobs())
 
 
-@bp.post("/jobs")
-def create_job():
-    data = body()
+def new_job(data: dict) -> int:
+    """A tracked job from a posting's fields: title, company, location, posting, url and apply_url. Raises ApiError
+    for a field the app refuses, and store.LinkTaken when another job has the link."""
     title = text_field(data, "title")
     if not title:
         raise ApiError(400, "Give the job a title.")
     url = text_field(data, "url")
+    return store.create_job(_link(url) if url else None, title=title, company=text_field(data, "company"),
+                            location=text_field(data, "location"), posting=text_field(data, "posting"),
+                            apply_url=_apply_url(data))
+
+
+@bp.post("/jobs")
+def create_job():
     try:
-        job_id = store.create_job(_link(url) if url else None, title=title, company=text_field(data, "company"),
-                                  location=text_field(data, "location"), posting=text_field(data, "posting"),
-                                  apply_url=_apply_url(data))
+        job_id = new_job(body())
     except store.LinkTaken as e:
         raise _link_taken(e) from None
     return jsonify(job_view(store.get_job(job_id))), 201

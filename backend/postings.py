@@ -48,7 +48,10 @@ def normalize_url(url: str) -> tuple[str, str]:
         raise PostingError("That does not look like a web link.")
     if "://" not in url:
         url = "https://" + url
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # such as an unclosed [ in the host
+        raise PostingError("That does not look like a web link.") from None
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise PostingError("That does not look like a web link.")
     host = parts.hostname.lower().removeprefix("www.")
