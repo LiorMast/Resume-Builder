@@ -1,7 +1,9 @@
 """backend/postings.py: offline, against small HTML fixtures and generated images."""
 import io
 import json
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -165,6 +167,92 @@ def test_fetch_posting_reports_errors_instead_of_raising(monkeypatch):
     monkeypatch.setattr(postings, "fetch_html", fail)
     got = postings.fetch_posting("https://alljobs.co.il/job/1")
     assert got["error"] == "The site answered 999." and not got["complete"] and got["text"] == ""
+
+
+class _Page:
+    """An answer of httpx or curl_cffi, read in chunks."""
+    encoding = "utf-8"
+
+    def __init__(self, status=200, text="", headers=None):
+        self.status_code, self._text, self.headers = status, text, headers or {}
+        self.is_redirect = "location" in self.headers
+
+    def iter_bytes(self):
+        yield self._text.encode()
+
+    iter_content = iter_bytes
+
+
+CHALLENGE = _Page(429, "Just a moment...", {"cf-mitigated": "challenge"})
+
+
+@pytest.fixture
+def sites(monkeypatch):
+    """Fake sites: {address: page} as a plain client and as Chrome get them, and the requests made of each."""
+    plain, chrome, asked = {}, {}, []
+
+    def client(name, pages):
+        class Client:
+            def __init__(self, **_):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            @contextmanager
+            def stream(self, method, url, **kw):
+                asked.append((name, url))
+                if name == "chrome":
+                    assert kw["impersonate"] == "chrome" and kw["allow_redirects"] is False
+                if isinstance(pages[url], Exception):
+                    raise pages[url]
+                yield pages[url]
+        return Client
+
+    monkeypatch.setattr(postings.httpx, "Client", client("plain", plain))
+    monkeypatch.setattr(postings.curl_requests, "Session", client("chrome", chrome))
+    monkeypatch.setattr(postings, "behind_cloudflare", set())
+    monkeypatch.setattr(postings.socket, "getaddrinfo", lambda host, _: [
+        (0, 0, 0, "", ("127.0.0.1" if host == "localhost" else "93.184.216.34", 0))])
+    return SimpleNamespace(plain=plain, chrome=chrome, asked=asked)
+
+
+def test_a_challenged_page_is_read_again_as_chrome(sites):
+    a, b = "https://acme.wd5.myworkdayjobs.com/a", "https://acme.wd5.myworkdayjobs.com/b"
+    sites.plain[a] = CHALLENGE
+    sites.chrome.update({a: _Page(text=JSONLD), b: _Page(text="second")})
+    got = postings.fetch_posting(a)
+    assert got["complete"] and got["error"] is None and got["source"] == "jobposting"
+    assert postings.fetch_html(b) == "second"
+    assert sites.asked == [("plain", a), ("chrome", a), ("chrome", b)]  # then Chrome's way at once on that site
+
+
+def test_a_page_without_the_check_is_read_once(sites):
+    sites.plain.update({"https://acme.com/ok": _Page(text="fine"), "https://acme.com/busy": _Page(429)})
+    assert postings.fetch_html("https://acme.com/ok") == "fine"
+    with pytest.raises(PostingError, match="blocks automatic reading") as e:  # its own limit, not Cloudflare's check
+        postings.fetch_html("https://acme.com/busy")
+    assert e.value.status == 429 and [name for name, _ in sites.asked] == ["plain", "plain"]
+
+
+def test_a_page_that_challenges_chrome_too_is_reported(sites):
+    url = "https://acme.com/job"
+    sites.plain[url] = sites.chrome[url] = CHALLENGE
+    assert postings.fetch_posting(url)["error"] == "The site blocks automatic reading."
+    sites.chrome[url] = postings.curl_requests.RequestsError("timed out")
+    assert postings.fetch_posting(url)["error"] == "The page could not be loaded."
+
+
+def test_a_redirect_behind_the_check_is_checked_too(sites):
+    url = "https://acme.com/job"
+    sites.plain[url] = CHALLENGE
+    sites.chrome[url] = _Page(302, headers={"location": "http://localhost/admin"})
+    with pytest.raises(PostingError, match="public"):
+        postings.fetch_html(url)
+    assert sites.asked == [("plain", url), ("chrome", url)]
 
 
 def test_fetch_html_refuses_local_addresses():

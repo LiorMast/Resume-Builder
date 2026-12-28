@@ -422,7 +422,7 @@ class _Answer:
 
 
 def test_a_challenged_api_call_is_made_again_as_chrome_makes_it(monkeypatch):
-    monkeypatch.setattr(B, "_behind_cloudflare", set())
+    monkeypatch.setattr(B, "behind_cloudflare", set())
     plain, chrome = [], []
     answers = {"https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/jobs": _Answer(429, challenge=True),
                "https://salesforce.wd12.myworkdayjobs.com/wday/cxs/salesforce/Ext/jobs": _Answer(200, {"total": 1})}

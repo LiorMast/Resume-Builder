@@ -21,8 +21,8 @@ from bs4 import BeautifulSoup
 
 from backend.feed.detect import detect_country, detect_employment, detect_work_model, find_cities, find_regions
 from backend.feed.pool import Job, finish, iso, now_utc, parse_time
-from backend.postings import (PostingError, comeet_fields, fetch_html, html_to_text, linkedin_posting_url, node_text,
-                              parse_jsonld, parse_linkedin, parse_posting, tidy_text)
+from backend.postings import (PostingError, behind_cloudflare, challenged, comeet_fields, fetch_html, html_to_text,
+                              linkedin_posting_url, node_text, parse_jsonld, parse_linkedin, parse_posting, tidy_text)
 from tools.pace import Pacer
 
 ATS = ("greenhouse", "lever", "ashby", "comeet", "smartrecruiters", "jobvite", "successfactors", "radancy",
@@ -123,23 +123,16 @@ def http_get(url: str, body: dict | None = None, timeout: float = 20) -> object:
         return fetch_html(url, FEED_MAX_BYTES)
     method = "POST" if body is not None else "GET"
     resp = None
-    if host not in _behind_cloudflare:
+    if host not in behind_cloudflare:
         resp = httpx.request(method, url, json=body, timeout=timeout, follow_redirects=True,
                              headers={"User-Agent": "resume-builder-job-fetcher/1.0", "Accept": "application/json"})
-    if resp is None or _challenged(resp):
-        _behind_cloudflare.add(host)  # its next calls go the browser's way at once
+    if resp is None or challenged(resp):
+        behind_cloudflare.add(host)  # its next calls go the browser's way at once
         resp = _past_cloudflare(method, url, body, timeout)
-        if _challenged(resp):
+        if challenged(resp):
             raise PostingError("The site blocks automatic reading (a Cloudflare bot check).", resp.status_code)
     resp.raise_for_status()
     return resp.json()
-
-
-_behind_cloudflare: set[str] = set()  # API hosts that challenged a plain call (while the app runs)
-
-
-def _challenged(resp) -> bool:
-    return resp.headers.get("cf-mitigated") == "challenge"
 
 
 def _past_cloudflare(method: str, url: str, body: dict | None, timeout: float):

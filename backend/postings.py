@@ -11,10 +11,12 @@ import ipaddress
 import json
 import re
 import socket
+from contextlib import contextmanager
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
+from curl_cffi import requests as curl_requests
 
 TIMEOUT = 10.0
 MAX_BYTES = 3_000_000
@@ -72,12 +74,40 @@ def _check_public(url: str) -> None:
             raise PostingError("Only public web pages can be read.")
 
 
+behind_cloudflare: set[str] = set()  # hosts that challenged a plain request (while the app runs)
+
+
+def challenged(resp) -> bool:
+    """True when Cloudflare's bot check answered instead of the site."""
+    return resp.headers.get("cf-mitigated") == "challenge"
+
+
+@contextmanager
+def _get_page(client: httpx.Client, url: str):
+    """(answer, its body in chunks) of one GET, redirects not followed. A site whose bot check stops the plain request
+    (NVIDIA's Workday) is asked again as Chrome asks, through curl_cffi, and from then on at once."""
+    host = urlsplit(url).hostname
+    if host not in behind_cloudflare:
+        with client.stream("GET", url) as resp:
+            if not challenged(resp):
+                yield resp, resp.iter_bytes()
+                return
+        behind_cloudflare.add(host)
+    try:
+        with curl_requests.Session() as chrome, chrome.stream(
+                "GET", url, timeout=TIMEOUT, impersonate="chrome", allow_redirects=False,
+                headers={"Accept-Language": HEADERS["Accept-Language"]}) as resp:
+            yield resp, resp.iter_content()
+    except curl_requests.RequestsError:
+        raise PostingError("The page could not be loaded.") from None
+
+
 def fetch_html(url: str, max_bytes: int = MAX_BYTES) -> str:
     """The page at `url` (following up to 5 redirects, each checked), at most `max_bytes` (3 MB)."""
     with httpx.Client(headers=HEADERS, timeout=TIMEOUT, follow_redirects=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
             _check_public(url)
-            with client.stream("GET", url) as resp:
+            with _get_page(client, url) as (resp, chunks):
                 if resp.is_redirect:
                     url = urljoin(url, resp.headers["location"])
                     continue
@@ -86,7 +116,7 @@ def fetch_html(url: str, max_bytes: int = MAX_BYTES) -> str:
                 if resp.status_code >= 400:
                     raise PostingError(f"The site answered {resp.status_code}.", resp.status_code)
                 body = b""
-                for chunk in resp.iter_bytes():
+                for chunk in chunks:
                     body += chunk
                     if len(body) > max_bytes:
                         break

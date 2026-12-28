@@ -117,8 +117,9 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
 ### The app
 
 - **Jobs**: every job you're tailoring a resume for. Add one by pasting its link (LinkedIn, AllJobs, Drushim or a
-  company site): the app reads the posting from the page, or you paste its text or a screenshot (read with Tesseract,
-  nothing is sent to an LLM), then fill in whatever it wasn't sure about. A link or posting you already have is
+  company site, also one behind Cloudflare's bot check such as NVIDIA's): the app reads the posting from the page, or
+  you paste its text or a screenshot (read with Tesseract, nothing is sent to an LLM), then fill in whatever it wasn't
+  sure about. A link or posting you already have is
   spotted, and a second link can be attached to the same job.
 - **A job** shows how many of the posting's keywords its resume covers (hover a keyword to see it highlighted on the
   page; click a missing one to find library sentences that would cover it) and the resume itself. No sentence appears
