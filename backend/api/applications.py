@@ -163,7 +163,7 @@ def retry(app_id: int):
     app = _app(app_id)
     _wrong_state(app, ("failed", "cancelled", "needs_you"), "Only a failed, cancelled or waiting application can be "
                                                             "tried again.")
-    return jsonify(_back_in_queue(app))
+    return jsonify(_back_in_queue(app, attended=False))  # still set after an I'm here you cancelled
 
 
 @bp.post("/applications/<int:app_id>/here")

@@ -132,6 +132,16 @@ def test_what_you_put_back_in_the_queue_goes_first(client, action):  # noqa: F81
     assert (got["turn"], got["batch"]) == (BY_HAND, 1)
 
 
+@pytest.mark.parametrize("status, action", [("needs_you", "here"), ("unsure", "submit-again")])
+def test_retry_does_not_wait_for_you_because_an_earlier_run_would_have(client, status, action):  # noqa: F811
+    _, app = _send(client)
+    base = f"/api/applications/{app['id']}"
+    store.update_application(app["id"], status=status)
+    assert client.post(f"{base}/{action}").json["attended"] is True
+    client.post(f"{base}/cancel")  # before its turn came
+    assert client.post(f"{base}/retry").json["attended"] is False
+
+
 def test_submit_again_takes_a_batch_job_out_of_the_batch_turns(client):  # noqa: F811
     """With no second try: it may have been sent once, so it is never sent again with nobody watching."""
     _, app = _send(client)

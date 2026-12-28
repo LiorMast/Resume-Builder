@@ -54,3 +54,17 @@ it('offers it when sending is unsure, and not for an application that already fa
   await waitFor(() => expect((screen.getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(false))
   expect(screen.queryByRole('button', { name: 'It failed…' })).toBeNull()
 })
+
+it('tells a batch job whose resume is still to be built from one whose saved version was deleted', async () => {
+  app = { ...app, status: 'queued', version_id: null, batch: 1 }
+  show()
+  await screen.findByText('No resume has been built for it yet.')
+  cleanup()
+  const built = { id: 5, at: '2026-12-28T10:00:00+00:00', kind: 'resume', message: 'Built the resume.', has_shot: false }
+  for (const deleted of [{ batch: 1, events: [built] }, { batch: null }]) {
+    app = { ...app, status: 'submitted', events: [], ...deleted }
+    show()
+    await screen.findByText('The saved version was deleted.')
+    cleanup()
+  }
+})

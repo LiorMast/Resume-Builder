@@ -48,6 +48,8 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
   const shot = app && [...app.events].reverse().find((e) => e.has_shot)
   const answers = new Map(app?.answers.map((a) => [a.qid, a]))
   const reviewing = app?.status === 'review'
+  // A batch job's resume is built when its turn comes, which its log then says.
+  const unbuilt = app && app.batch !== null && !app.events.some((e) => e.kind === 'resume')
 
   // Always in reach on a phone: at the bottom of the drawer.
   const actions = app && (
@@ -143,7 +145,11 @@ export function ReviewPanel({ id, onClose }: { id: number; onClose: () => void }
               <a href={`/api/versions/${app.version_id}/download?format=pdf`} className="text-primary inline-flex items-center gap-1.5 text-[13px] hover:underline">
                 <ExternalLink className="size-3.5" />The version this application sends (.pdf)
               </a>
-            ) : <p className="text-muted-foreground text-[13px]">The saved version was deleted.</p>}
+            ) : (
+              <p className="text-muted-foreground text-[13px]">
+                {unbuilt ? 'No resume has been built for it yet.' : 'The saved version was deleted.'}
+              </p>
+            )}
           </Section>
 
           {shot && (

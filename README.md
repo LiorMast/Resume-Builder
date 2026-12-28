@@ -203,13 +203,14 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
     postings, then second tries. A batch sent while one still has jobs queued or running joins it.
     A job that needs you waits at the end, and the next one starts. A failing one gets the fixes first, then goes to the
     end for one more try (without new fixes if some were tried); if that fails too it is **stuck**, and **Retry** is up
-    to you. There is no second try where it can't help or could harm (a closed job, no link, LinkedIn), and what may
-    have been sent is never sent again on its own.
+    to you. There is no second try where it can't help or could harm (a closed job, no link, LinkedIn), what may have
+    been sent is never sent again on its own, and a job you mark as sent yourself while it waits is not sent.
     A window at the bottom right of every page shows each job's stage, how long its step has taken and what is wrong;
-    pressing a row opens the application. It minimizes to one line (on a phone that line opens a drawer) and can be
-    closed once nothing is queued or running. **Stop** cancels what is still queued in one go; the job running is left
-    to finish and gets no second try. A step without progress for 5 minutes is marked, and one in the browser is ended
-    at 10: the job has then failed, with nothing to fix, or is **Check if sent** if Submit was pressed.
+    pressing a row opens the application. It minimizes to one line and can be closed once nothing is queued or running.
+    On a phone it is a line above the navigation that opens a drawer. **Stop** cancels what is still queued in one go;
+    the job running is left to finish and gets no second try. A step without progress for 5 minutes is marked, and one
+    in the browser is ended at 10: the job goes to the end for its one more try, without fixes, or is **Check if sent**
+    if Submit was pressed.
     Starting the app goes on with the queue, a batch included, so keep the computer on until it is done. LinkedIn jobs
     need an unlocked desktop.
   - **Field bank**: what forms are filled with: your profile's details plus fields such as notice period, salary
