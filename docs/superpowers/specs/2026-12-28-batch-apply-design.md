@@ -146,7 +146,8 @@ then with that message.
   /api/applications` gains `doing: {id, step, seconds}`. The worker's heartbeat thread reads it to end a hung step.
 - **The window** needs no other call: it reads the applications list the app already asks for every 3 seconds. One
   function in `frontend/src/lib` turns that list into ordered rows with stages, and is tested without a page.
-- **Stop** uses the existing cancel call, from the last job up.
+- **Stop** is one call, `POST /api/batches/<number>/stop`: one database update cancels what is still waiting for its
+  turn, so a job that starts at that moment is left to finish. If that one fails, it gets no second try: the batch is over.
 - The README describes batches, the window and the new order of the queue.
 
 ## Tests

@@ -30,7 +30,7 @@
 2. **A posting tracked under another board's link** should reuse that job, not apply a second time. (Task 6)
 3. **A ticked posting that has left the feed** by the time Send is pressed should be left out by name of the reason, not fail the batch. (Task 6)
 4. **Removing a ticked posting from the feed** should untick it, so it isn't sent unseen. (Task 9)
-5. **Stop pressed as a job starts sending**: that job is refused with a 409; the others are still cancelled and no error shows. (Task 8)
+5. **Stop pressed as a job starts**: that job is left to finish, without a second try; the others are cancelled and no error shows. (Task 8)
 
 ---
 
@@ -496,7 +496,7 @@ def test_a_batch_needs_postings(client, bad):
   - types: `ApplicationSummary` gains `batch: number | null` and `turn: number`; `interface Doing { id: number; step: string; seconds: number }`; `ApplicationList.doing: Doing | null`; `interface BatchStarted { batch: number | null; added: number; left_out: { title: string; company: string; reason: string }[] }`
   - `format.ts`: `duration(seconds: number): string`: `12 s`, from 60 on `1 min` (rounded down); `clockTime(iso: string): string`: `14:02`
   - `StageTrack.tsx`: `type StageState = 'todo' | 'now' | 'done' | 'needs' | 'failed'`; `StageTrack({ stages }: { stages: { label: string; state: StageState }[] })`: symbols joined by a line, each read out as `Form: needs you` (words: `not yet`, `under way`, `done`, `needs you`, `failed`). It knows nothing about applications.
-  - `batch.ts`: `STAGES = ['Resume', 'Form', 'Send']`; `interface BatchRow { id: number; title: string; company: string; stages: StageState[]; text: string; tone: Tone; atEnd: boolean }`; `interface BatchView { number: number; rows: BatchRow[]; sent: number; needsYou: number; running: boolean; queued: number[] }` (`queued`: ids Stop cancels, last in the queue first); `batchView(list: ApplicationList): BatchView | null` (the newest batch; null when there is none)
+  - `batch.ts`: `STAGES = ['Resume', 'Form', 'Send']`; `interface BatchRow { id: number; title: string; company: string; stages: StageState[]; text: string; tone: Tone; atEnd: boolean }`; `interface BatchView { number: number; rows: BatchRow[]; sent: number; needsYou: number; running: boolean; queued: boolean }` (`queued`: a job still waits for its turn, so Stop has something to cancel); `batchView(list: ApplicationList): BatchView | null` (the newest batch; null when there is none)
 
 How a row reads. "Resume" is done once there is a `version_id`.
 
@@ -531,7 +531,7 @@ it('puts the rows in the order of the queue', () => {
   const view = batchView({ applications: list, needs_you: 0, doing: null })!
   expect(view.rows.map((r) => r.id)).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1, 10])
   expect(view.rows.filter((r) => r.atEnd).map((r) => r.id)).toEqual([3, 2, 1, 10])
-  expect([view.sent, view.needsYou, view.running, view.queued]).toEqual([2, 2, true, [3, 4, 5, 6]])
+  expect([view.sent, view.needsYou, view.running, view.queued]).toEqual([2, 2, true, true])
 })
 it('shows the newest batch only', …)            // batches 1 and 2 and one sent by hand: number 2, its rows only; none → null
 it('says when a step makes no progress', …)     // 299 s "Filling the form · 4 min"; 300 s "No progress for 5 min", warn
@@ -560,9 +560,9 @@ What it does:
 - **PC:** a `region` named `Batch`, fixed bottom right, about 560 px wide and at most 60% of the screen high, scrolling inside, never modal. Header: `Batch · 6 jobs`, `2 sent · 2 at the end`, Stop, Minimize, and Close in place of Stop once nothing runs. Minimized: one button, `Batch: 3 of 8 done · 2 need you`, which opens it.
 - **Phone:** that one line sits right above the navigation bar, below an action bar if the page has one, slides away with the bars, and opens a `Drawer` with the same rows and Stop. `AppShell` leaves room for it below the content while it shows.
 - A closed batch stays hidden unless it runs again. A row is a link to `/applications?open=<id>` with the full text as its `title`; `End of the queue` heads the first row that is at the end.
-- **Stop:** `ConfirmDialog`, title `Stop the batch?`, text `The jobs still queued are cancelled. The one running is left to finish.`, confirm `Stop`, destructive. It posts `/applications/<id>/cancel` for each of `queued`, one after the other in that order; a 409 is passed over, another error shows once, and the applications and jobs reload.
+- **Stop:** `ConfirmDialog`, title `Stop the batch?`, text `The jobs still queued are cancelled. The one running is left to finish.`, confirm `Stop`, destructive. It posts `/batches/<number>/stop`, which in one transaction cancels the batch's applications that are `queued` or `approved` (each with the event `Cancelled.`) and gives those `preparing` or `submitting` the turn AGAIN, so that a failure doesn't queue them again. `_one_more_try` reads the turn anew for that. An error shows as a toast; the applications and jobs reload.
 
-- [ ] **Step 1: Write the failing tests** with `renderAt` and `stubApi` from `@/test-phone`, and `matchMedia` stubbed to not match for the PC: the open window lists each job's title, company, stages and text; Minimize gives the one line and it opens again; no Close while running, and after Close nothing shows until the batch runs again; `openBatchWindow()` shows a closed one; Stop asks, then cancels in the order of `queued` and goes on past a 409 without a toast; a row links to its application; on a phone the line opens a dialog named `Batch · 3 jobs`; with no batch nothing renders.
+- [ ] **Step 1: Write the failing tests** with `renderAt` and `stubApi` from `@/test-phone`, and `matchMedia` stubbed to not match for the PC: the open window lists each job's title, company, stages and text; Minimize gives the one line and it opens again; no Close while running, and after Close nothing shows until the batch runs again; `openBatchWindow()` shows a closed one; Stop asks, then posts to the batch's `stop` once; on the server, Stop leaves started, waiting and ended jobs and other batches alone, and a job that was running fails without a second try; a row links to its application; on a phone the line opens a dialog named `Batch · 3 jobs`; with no batch nothing renders.
 - [ ] **Step 2: Run them.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run them, typecheck, lint.** Expected: PASS, clean.
