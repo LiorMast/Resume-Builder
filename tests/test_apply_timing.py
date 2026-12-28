@@ -136,3 +136,37 @@ def test_the_log_does_not_repeat_itself_elsewhere(log, caplog):
             pass
     assert log().count("#43 done in") == 3
     assert logging.getLogger("backend.apply").level <= logging.INFO
+
+
+def test_the_step_under_way_can_be_asked_for(log, clock):
+    with timing.run(43):
+        assert timing.doing(43) is None
+        with timing.step("fill"):
+            clock(12)
+            assert (timing.doing(43).step, timing.doing().seconds, timing.doing(7)) == ("fill", 12.0, None)
+        assert timing.doing(43) is None
+
+
+@pytest.mark.parametrize("raises", [False, True])  # the freed call may fail, or its error be swallowed
+def test_a_step_given_up_on_ends_as_hung(log, raises):
+    with timing.run(43), pytest.raises(timing.Hung, match="stopped answering"), timing.step("fill"):
+        timing.doing().give_up()
+        if raises:
+            raise RuntimeError("Target closed")
+
+
+def test_another_thread_ending_a_step_of_the_same_application_leaves_this_one(log):
+    """A diagnosis of an application may still be running when it is tried again."""
+    began, leave = threading.Event(), threading.Event()
+
+    def diagnose():
+        with timing.run(43), timing.step("Claude's diagnosis"):
+            began.set()
+            leave.wait(5)
+    other = threading.Thread(target=diagnose)
+    other.start()
+    assert began.wait(5)
+    with timing.run(43), timing.step("fill"):
+        leave.set()
+        other.join()
+        assert timing.doing().step == "fill"

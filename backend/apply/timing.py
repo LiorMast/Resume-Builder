@@ -7,6 +7,9 @@
 A step is logged as it starts too, so one that hangs shows while it does. Steps don't go inside one another: a run's
 last line adds them up, and "other" is the time no step accounts for. The log says what was done and for how long, never
 the questions, the answers or the text of an error (it may quote either).
+
+The step an application is in can be asked for (`doing`), from any thread: the web page shows it, and the worker gives
+up on one that hangs, which then ends as `Hung`.
 """
 from __future__ import annotations
 
@@ -26,6 +29,34 @@ clock = time.monotonic
 
 _run: ContextVar[tuple[int, dict[str, float]] | None] = ContextVar("run", default=None)  # its id, and seconds by step
 _files: set[Path] = set()  # logs being written to
+# by application id; no lock: every access is one get, set or pop of one key, each atomic in Python
+_doing: dict[int, Doing] = {}
+
+
+class Hung(Exception):
+    """The step was given up on: its page stopped answering."""
+
+
+class Doing:
+    """A step under way."""
+
+    def __init__(self, step: str):
+        self.step, self.began, self.given_up = step, clock(), False
+
+    @property
+    def seconds(self) -> float:
+        return clock() - self.began
+
+    def give_up(self) -> None:
+        """Have the step end as Hung, however the call it is stuck in ends."""
+        self.given_up = True
+
+
+def doing(app_id: int | None = None) -> Doing | None:
+    """The step this application is in (by default the current run's), None between steps."""
+    if app_id is None and (current := _run.get()):
+        app_id = current[0]
+    return _doing.get(app_id)
 
 
 def home() -> Path:
@@ -80,14 +111,20 @@ def run(app_id: int):
 def step(name: str, detail: str = ""):
     """One thing an application waits on."""
     log.info("%s%s…", name, f" ({detail})" if detail else "")
-    began, failed = clock(), ""
+    current, under_way, failed = _run.get(), Doing(name), ""
+    if current:
+        _doing[current[0]] = under_way
     try:
         yield
     except BaseException as e:
         failed = f", {type(e).__name__}"
         raise
     finally:
-        seconds = clock() - began
-        if current := _run.get():
+        seconds = under_way.seconds
+        if current:
             current[1][name] = current[1].get(name, 0.0) + seconds
+            if _doing.get(current[0]) is under_way:  # a diagnosis of the same application may have taken its place
+                _doing.pop(current[0], None)
         log.info("%s: %.1f s%s", name, seconds, failed)
+        if under_way.given_up:
+            raise Hung(f"The page stopped answering ({name}).")

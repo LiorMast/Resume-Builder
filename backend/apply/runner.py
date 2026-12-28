@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -202,13 +203,13 @@ class _Run:
         store.add_event(self.id, kind, message, _picture(self.session))
         raise _Ended
 
-    def failure(self, status: str, message: str, *, explained: bool = False, trace: str = "", evidence=None,
-                **fields) -> Failure:
+    def failure(self, status: str, message: str, *, explained: bool = False, passing: bool = False, trace: str = "",
+                evidence=None, **fields) -> Failure:
         opened = self.session is not None or evidence is not None
         if evidence is None and self.session is not None and not explained:
             evidence = self.session.evidence()
         return Failure(status, message, fields, repairable=opened and status != "unsure" and not explained,
-                       explained=explained, trace=trace, evidence=evidence,
+                       explained=explained, passing=passing, trace=trace, evidence=evidence,
                        shot=evidence.form_shot if evidence else _picture(self.session), questions=self.asked,
                        answers=self.given)
 
@@ -218,7 +219,8 @@ class _Run:
     def broke(self, e: Exception) -> Failure:
         """What anything the page or the code throws (or nobody answering) makes of the application."""
         error, trace = str(e) or type(e).__name__, "".join(traceback.format_exception(e))
-        explained = isinstance(e, (_TimedOut, browser.DeadEnd))
+        hung = isinstance(e, timing.Hung)  # its Chrome was stopped: nothing to diagnose, and it may go better later
+        explained = hung or isinstance(e, (_TimedOut, browser.DeadEnd))
         if isinstance(e, browser.AlreadySent) and not self.app["dry_run"]:  # you can mark it as sent
             return self.failure("unsure", error, error=error, needs=error, explained=True)
         if isinstance(e, _TimedOut):
@@ -226,7 +228,7 @@ class _Run:
         if self.clicked and not isinstance(e, browser.NotSent):  # it may have been sent: never failed (Retry resends)
             return self.failure("unsure", f"{NO_CONFIRMATION} {error}", error=error, needs=NO_CONFIRMATION,
                                 explained=explained, trace=trace)
-        return self.failure("failed", error, error=error, needs="", explained=explained, trace=trace,
+        return self.failure("failed", error, error=error, needs="", explained=explained, passing=hung, trace=trace,
                             evidence=e.evidence if isinstance(e, OpenFailed) else None)
 
     # ---- steps
@@ -402,6 +404,8 @@ class _Run:
 
     def check_not_sent(self) -> None:
         """Only Submit may send. A fix that sent the form on its way there leaves it for you to check."""
+        if isinstance(sys.exception(), timing.Hung):
+            return  # the page is gone: asking it would only bury why the run ended
         if self.fix and self.session.already_sent():
             self.fail("unsure", SENT_EARLY, needs=SENT_EARLY)
 

@@ -81,7 +81,8 @@ def list_applications():
     if any(a["status"] in ("queued", "approved") for a in apps):
         worker.kick()
     return jsonify({"applications": apps,
-                    "needs_you": sum(a["status"] in ("review", "needs_you", "unsure") for a in apps)})
+                    "needs_you": sum(a["status"] in ("review", "needs_you", "unsure") for a in apps),
+                    "doing": worker.doing()})
 
 
 @bp.get("/applications/<int:app_id>")

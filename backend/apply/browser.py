@@ -127,6 +127,14 @@ class Browser:
             log.warning("the browser window did not maximize: going on with it as it is")
         return page
 
+    def kill(self) -> None:
+        """Stop the app's own Chrome at once, from any thread: a call stuck on a page that stopped answering then fails,
+        and the next `page` starts Chrome again. Only the process: Playwright's objects belong to the thread that made
+        them."""
+        session = self._session  # read once: its own thread may let go of it meanwhile
+        if session is not None and session.chrome is not None:
+            session.chrome.process.kill()
+
     def close(self) -> None:
         if self._session is not None:
             self._session.close()

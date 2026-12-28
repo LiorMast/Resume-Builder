@@ -4,7 +4,7 @@ import datetime as dt
 import pytest
 
 from backend import store
-from backend.apply import bank, browser, files, runner, sites
+from backend.apply import bank, browser, files, runner, sites, timing
 from backend.apply.ai import NOT_SET_UP
 from backend.apply.evidence import Evidence, OpenFailed
 from backend.apply.model import AGAIN, BY_HAND, IN_BATCH, LAST
@@ -930,3 +930,54 @@ def test_the_second_try_gets_fixes_only_if_none_were_tried(tmp_path, tries, repa
     once(tmp_path, batch_app(), FakeSession(KNOWN, fail_on="fill"), recover)
     once(tmp_path, store.claim_application(), FakeSession(KNOWN, fail_on="fill"), recover)
     assert len(asked) == repairs
+
+
+class Hangs(FakeSession):
+    """Its page stops answering in `fill` or `submit`, and the worker gives up on it."""
+    def __init__(self, during):
+        super().__init__(KNOWN)
+        self.during, self.gone = during, False
+
+    def give_up(self):
+        self.gone = True
+        timing.doing().give_up()
+
+    def fill(self, *args):
+        super().fill(*args)
+        if self.during == "fill":
+            self.give_up()
+
+    def submit(self):
+        if self.during == "submit":
+            self.give_up()
+        return super().submit()
+
+    def already_sent(self):
+        if self.gone:
+            raise RuntimeError("Target closed")
+        return super().already_sent()
+
+
+@pytest.mark.parametrize("during, status, turn", [("fill", "queued", AGAIN), ("submit", "unsure", IN_BATCH)])
+def test_a_page_that_hangs_gets_no_fixes(tmp_path, during, status, turn):
+    recover = Recover()
+    got = once(tmp_path, batch_app(), Hangs(during), recover)
+    assert (got["status"], got["turn"], recover.failures) == (status, turn, []) and "stopped answering" in got["error"]
+
+
+def test_a_cancel_made_while_the_page_hung_holds(tmp_path):
+    app = batch_app()
+
+    class Cancelled(Hangs):
+        def give_up(self):
+            store.update_application(app["id"], status="cancelled")
+            super().give_up()
+    got = once(tmp_path, app, Cancelled("fill"))
+    assert (got["status"], got["turn"]) == ("cancelled", IN_BATCH)
+
+
+def test_a_page_that_hangs_under_a_fix_is_not_asked_whether_it_sent(tmp_path):
+    """The check after a fix's fill would fail on the dead page and bury why the run ended."""
+    fix = {"kind": "steps", "answers": []}
+    got = once(tmp_path, batch_app(fix=fix), Hangs("fill"))
+    assert (got["status"], got["turn"]) == ("queued", AGAIN) and "stopped answering" in got["error"]

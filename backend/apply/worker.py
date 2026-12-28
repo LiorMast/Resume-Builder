@@ -2,7 +2,7 @@
 
 It starts on demand (kick) and stops after a minute with nothing to do. Requests from the web threads (cancel, an
 emailed code) reach it through a queue it reads while it waits; the recorder borrows the browser profile with
-release_browser / resume_browser.
+release_browser / resume_browser. The heartbeat thread also ends a browser step that hangs.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from backend import store
-from backend.apply import healing, runner
+from backend.apply import healing, runner, timing
 from backend.apply.browser import BUSY, Browser, BrowserBusy
 from backend.apply.driver import PlaywrightDriver
 
@@ -27,6 +27,9 @@ IDLE_SLEEP = 2      # seconds between looks for work
 IDLE_EXIT = 60      # seconds with nothing to do before the thread ends
 PAUSE = (3, 8)      # seconds between two applications
 AI_TIMEOUT = 45     # seconds one AI request may take while an application waits on it (one retry after)
+STEP_LIMIT = 600    # seconds a step in the browser may take before its page is taken to have stopped answering
+# the steps that wait on the browser alone: the others (an AI request, you) have limits of their own
+BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in")
 
 _browser = Browser()
 _commands: queue.Queue = queue.Queue()
@@ -104,6 +107,26 @@ def run_in_foreground(app_id: int) -> None:
         shutil.rmtree(ctx.folder, ignore_errors=True)
 
 
+def doing() -> dict | None:
+    """The running application's step under way: {"id", "step", "seconds"}; None when there is none."""
+    app_id = _current
+    if app_id is None or (under_way := timing.doing(app_id)) is None:
+        return None
+    return {"id": app_id, "step": under_way.step, "seconds": int(under_way.seconds)}
+
+
+def end_a_hung_step() -> None:
+    """Give up on a browser step that has run too long, and stop Chrome so the call it is stuck in returns."""
+    app_id = _current
+    under_way = None if app_id is None else timing.doing(app_id)
+    if (under_way is None or under_way.given_up or under_way.step not in BROWSER_STEPS
+            or under_way.seconds <= STEP_LIMIT):
+        return
+    under_way.give_up()  # before the kill, so that the freed call finds it given up
+    timing.log.warning("#%s %s: the page stopped answering, stopping Chrome", app_id, under_way.step)
+    _browser.kill()
+
+
 def _beat(stop: threading.Event) -> None:
     while not stop.wait(HEARTBEAT):
         if (app_id := _current) is not None:
@@ -111,6 +134,10 @@ def _beat(stop: threading.Event) -> None:
                 store.heartbeat(app_id)
             except Exception:  # a missed beat only matters after two minutes; keep beating
                 pass
+        try:
+            end_a_hung_step()
+        except Exception as e:  # keep beating
+            timing.log.warning("could not end a hung step: %s", type(e).__name__)
 
 
 def _hold_for_recorder() -> None:

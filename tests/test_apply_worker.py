@@ -6,7 +6,7 @@ import time
 import pytest
 
 from backend import store
-from backend.apply import runner, worker
+from backend.apply import runner, timing, worker
 from backend.apply.browser import BUSY, BrowserBusy
 from tests.fake_browser import FakeDriver, FakeSession
 from tests.test_apply_runner import KNOWN, URL, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
@@ -112,3 +112,47 @@ def test_nothing_is_looked_into_when_the_worker_is_off(monkeypatch):
     monkeypatch.setattr(worker.healing, "reported", lambda *a: pytest.fail("asked Claude"))
     worker.look_into({"id": 7}, "No email came.")
     assert not worker.is_looking_into(7)
+
+
+def test_only_a_page_that_hangs_is_ended(monkeypatch):
+    now, killed = [0.0], []
+    monkeypatch.setattr(timing, "clock", lambda: now[0])
+    monkeypatch.setattr(worker, "_current", 43)
+    monkeypatch.setattr(worker._browser, "kill", lambda: killed.append(now[0]))
+    with timing.run(43):
+        with timing.step("Claude's diagnosis"):  # it has a limit of its own
+            now[0] += 2 * worker.STEP_LIMIT
+            worker.end_a_hung_step()
+        with pytest.raises(timing.Hung), timing.step("fill"):
+            now[0] += worker.STEP_LIMIT
+            worker.end_a_hung_step()
+            assert killed == []
+            now[0] += 1
+            worker.end_a_hung_step()
+            worker.end_a_hung_step()
+            assert len(killed) == 1 and worker.doing() == {"id": 43, "step": "fill", "seconds": 601}
+    assert worker.doing() is None
+
+
+@pytest.mark.parametrize("broken", ["heartbeat", "end_a_hung_step"])
+def test_a_beat_that_fails_at_one_thing_still_does_the_other(monkeypatch, broken):
+    done = []
+
+    def does(name):
+        def call(*args):
+            done.append(name)
+            if name == broken:
+                raise RuntimeError("broken")
+        return call
+
+    class TwoBeats:
+        left = 2
+
+        def wait(self, seconds):
+            self.left -= 1
+            return self.left < 0
+    monkeypatch.setattr(worker, "_current", 43)
+    monkeypatch.setattr(store, "heartbeat", does("heartbeat"))
+    monkeypatch.setattr(worker, "end_a_hung_step", does("end_a_hung_step"))
+    worker._beat(TwoBeats())
+    assert done == ["heartbeat", "end_a_hung_step"] * 2

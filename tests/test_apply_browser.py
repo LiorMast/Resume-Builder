@@ -3,6 +3,7 @@ import http.server
 import json
 import statistics
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -12,7 +13,8 @@ pytest.importorskip("playwright.sync_api")
 
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 
-from backend.apply import browser, driver  # noqa: E402
+from backend.apply import browser, driver, runner, sites, timing  # noqa: E402
+from backend.apply.sites import Recipe  # noqa: E402
 from humanbrowser import chrome  # noqa: E402
 from humanbrowser.captchas import Result  # noqa: E402
 from humanbrowser.errors import StartFailed  # noqa: E402
@@ -1502,3 +1504,64 @@ def test_linkedin_never_presses_through_what_covers_a_button(page, linkedin):
     with pytest.raises(browser.FillError, match="could not be reached"):
         recipe.questions(frame, LI_JOB)
     assert _seen(page, "click") == []
+
+
+class Stuck(Recipe):
+    """A form that never answers once opened."""
+    key = "stuck"
+
+    def open(self, page, url):
+        page.evaluate("() => new Promise(() => {})")
+
+
+def test_killing_chrome_frees_a_page_that_never_answers(tmp_path, monkeypatch, chromium):
+    """In a thread of its own, as in the worker (this one has the tests' Playwright). The runner then takes a picture
+    and closes the session on the dead page, and the next page starts Chrome again."""
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+
+    def work():
+        shared = browser.Browser()
+        try:
+            recipe = sites.pick_recipe(FORM.as_uri(), [])
+            session = driver.PlaywrightSession(recipe, shared.page(headed=False), FORM.as_uri())
+            timer = threading.Timer(1, shared.kill)
+            timer.start()
+            began = time.monotonic()
+            with pytest.raises(PlaywrightError):
+                session.page.evaluate("() => new Promise(() => {})")
+            assert time.monotonic() - began < 10
+            assert runner._picture(session) is None
+            session.close()
+            assert shared.page(headed=False).evaluate("1 + 1") == 2
+        finally:
+            shared.close()
+
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(work).result(60)
+
+
+def test_a_page_that_never_loads_ends_as_hung(tmp_path, monkeypatch, chromium):
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: Stuck())
+
+    def work():
+        shared = browser.Browser()
+
+        def give_up():  # what worker.end_a_hung_step does
+            timing.doing(43).give_up()
+            shared.kill()
+        timer = threading.Timer(5, give_up)
+        try:
+            with timing.run(43), pytest.raises(timing.Hung, match="load page"):
+                timer.start()
+                driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
+        finally:
+            timer.cancel()
+            shared.close()
+
+    with ThreadPoolExecutor(1) as pool:
+        pool.submit(work).result(60)
+
+
+def test_killing_a_browser_that_is_not_running_does_nothing():
+    browser.Browser().kill()

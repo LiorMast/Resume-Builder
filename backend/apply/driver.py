@@ -10,7 +10,7 @@ from playwright.sync_api import Page
 from backend.apply import browser, evidence, fixes, signin, sites
 from backend.apply.browser import Browser
 from backend.apply.sites import Recipe
-from backend.apply.timing import step
+from backend.apply.timing import Hung, step
 from humanbrowser import captchas, vision
 from tools import llm
 
@@ -119,6 +119,8 @@ class PlaywrightDriver:
                 return PlaywrightSession(recipe, page, url, watcher)
         except browser.DeadEnd:
             page.close()
+            raise
+        except Hung:  # its Chrome was stopped: the page can show nothing
             raise
         except Exception as e:
             frame = page.main_frame if recipe.careful else browser.best_frame(page)  # finding the best marks the page

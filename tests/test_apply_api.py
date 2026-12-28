@@ -286,3 +286,9 @@ def test_shot_is_png(client):  # noqa: F811
     listing = client.get("/api/applications").json
     assert listing["needs_you"] == 1 and listing["applications"][0]["id"] == app["id"]
     assert client.get("/api/applications/999999").status_code == 404
+
+
+def test_the_list_says_what_the_running_application_is_doing(client, monkeypatch):  # noqa: F811
+    assert client.get("/api/applications").json["doing"] is None
+    monkeypatch.setattr(worker, "doing", lambda: {"id": 43, "step": "fill", "seconds": 12})
+    assert client.get("/api/applications").json["doing"] == {"id": 43, "step": "fill", "seconds": 12}
