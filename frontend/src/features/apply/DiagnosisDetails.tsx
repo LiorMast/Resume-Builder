@@ -1,9 +1,9 @@
 import { Copy } from 'lucide-react'
-import { toast } from 'sonner'
 import type { Diagnosis } from '@/api/types'
 import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { FIX_LABEL, STATUS_LABEL, statusTone } from '@/lib/apply'
+import { copyText } from '@/lib/copy'
 
 /** What a failed application's self-repair found: the cause, each try and how it ended, the change that would fix the
  * recipe for good, and the folder with the whole report. */
@@ -36,7 +36,7 @@ export function DiagnosisDetails({ diagnosis: d }: { diagnosis: Diagnosis }) {
       )}
       <div className="flex items-center gap-2">
         <code dir="ltr" className="bg-muted min-w-0 rounded px-1.5 py-0.5 text-xs break-all">{d.folder}</code>
-        <Button size="xs" variant="ghost" onClick={() => navigator.clipboard.writeText(d.folder).then(() => toast.success('Copied'))}>
+        <Button size="xs" variant="ghost" onClick={() => copyText(d.folder)}>
           <Copy />Copy path
         </Button>
       </div>

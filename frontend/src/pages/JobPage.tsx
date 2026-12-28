@@ -1,41 +1,44 @@
-import { Loader2, Plus, Save, Scissors, Undo2 } from 'lucide-react'
+import { EllipsisVertical, Files, Library, Loader2, type LucideIcon, NotebookPen, Plus, Scissors, Wrench, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { toast } from 'sonner'
-import { api, qs, slotPath } from '@/api/client'
+import { api, slotPath } from '@/api/client'
 import { useJob, useJobChange, useThemes } from '@/api/hooks'
 import type { JobView, Theme } from '@/api/types'
 import { EmptyState } from '@/components/EmptyState'
-import { InlineEdit } from '@/components/InlineEdit'
-import { KeywordChips } from '@/components/KeywordChips'
+import { PhoneActionBar } from '@/components/PhoneActionBar'
+import { PhoneBar } from '@/components/PhoneBar'
 import { ResumePaper } from '@/components/ResumePaper'
+import { ToolList } from '@/components/ToolList'
 import { Button } from '@/components/ui/button'
+import { Drawer } from '@/components/ui/drawer'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ApplicationChip } from '@/features/apply/ApplicationChip'
 import { SendButton } from '@/features/apply/SendButton'
-import { CoverageBar } from '@/features/jobs/CoverageBar'
-import { PageMeter, useFit } from '@/features/jobs/PageMeter'
-import { DownloadButtons } from '@/features/resumes/DownloadButtons'
-import { DefaultThemeButton } from '@/features/themes/DefaultThemeButton'
+import { useFit } from '@/features/jobs/PageMeter'
 import { DetailsPanel } from '@/features/workspace/DetailsPanel'
 import { EditableItem } from '@/features/workspace/EditableItem'
 import { EditPanel } from '@/features/workspace/EditPanel'
+import { JobHeading } from '@/features/workspace/JobHeading'
+import { JobNotices } from '@/features/workspace/JobNotices'
+import { JobTools } from '@/features/workspace/JobTools'
+import { KeywordPanel } from '@/features/workspace/KeywordPanel'
 import { LibraryPanel, type LibraryFilter } from '@/features/workspace/LibraryPanel'
-import { OptionsPopover } from '@/features/workspace/OptionsPopover'
 import { PostingSheet } from '@/features/workspace/PostingSheet'
 import { ProfilePopover } from '@/features/workspace/ProfilePopover'
 import { RemovableRow } from '@/features/workspace/RemovableRow'
 import { ShortenPanel } from '@/features/workspace/ShortenPanel'
 import { SimilarPanel } from '@/features/workspace/SimilarPanel'
-import { ThemePicker } from '@/features/workspace/ThemePicker'
 import { TitlePicker } from '@/features/workspace/TitlePicker'
 import { useTitleGuess } from '@/features/workspace/useTitleGuess'
-import { VersionsMenu } from '@/features/workspace/VersionsMenu'
 import { keywordPattern } from '@/lib/keywords'
-import { type Preview, themeOf, withPreview } from '@/lib/resume'
-import { useQueryClient } from '@tanstack/react-query'
-import { keys } from '@/api/hooks'
+import { entryOf, type Preview, themeOf, withPreview } from '@/lib/resume'
+import { usePhone } from '@/lib/usePhone'
+import { cn } from '@/lib/utils'
 
 type Tab = 'details' | 'shorten' | 'library' | 'similar'
+/** The drawer that is open on a phone; `tab` has the panel of the tabs that was asked for. */
+type PhoneDrawer = 'keywords' | 'tools' | 'tab' | null
 
 export function JobPage() {
   const id = Number(useParams().id)
@@ -48,15 +51,18 @@ export function JobPage() {
   return <Workspace key={id} view={view} themes={themes.data} />
 }
 
+/** The resume being tailored, with everything around it. On the PC the tools are above it and the panels beside it; on a phone
+ *  the resume has the screen, and they open in drawers. */
 function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
   const { job, resume } = view
   const theme = themeOf(resume, themes)
   const change = useJobChange(job.id)
   const naming = useTitleGuess(view)
-  const qc = useQueryClient()
+  const phone = usePhone()
   const [tab, setTab] = useState<Tab>('details')
+  const [drawer, setDrawer] = useState<PhoneDrawer>(null)
   const [slot, setSlot] = useState<string | null>(null)
-  const [hover, setHover] = useState<string | null>(null)
+  const [marked, setMarked] = useState<string | null>(null)  // the keyword highlighted on the sheet
   const [libFilter, setLibFilter] = useState<LibraryFilter>({})
   // Text shown on the sheet before it is saved (the editor or the Shorten tab); downloading saves it first.
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -67,11 +73,11 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
   const shown = fit.resume
 
   const aliases = useMemo(() => new Map(view.keywords.map((k) => [k.keyword, k.aliases])), [view.keywords])
-  const highlight = hover ? keywordPattern(hover, aliases.get(hover)) : null
+  const highlight = marked ? keywordPattern(marked, aliases.get(marked)) : null
   const patch = (json: object, opts?: { onSuccess?: () => void }) =>
     change.mutate(() => api<JobView>(`/jobs/${job.id}`, { method: 'PATCH', json }), opts)
   // Opening another tool closes the editor, which otherwise takes over the sidebar.
-  const show = (t: Tab) => { setSlot(null); setTab(t) }
+  const show = (t: Tab) => { setSlot(null); setTab(t); setDrawer('tab') }
   const library = (f: LibraryFilter) => { setLibFilter(f); show('library') }
   const closeEdit = (gone: (slot: string) => boolean) => { if (slot && gone(slot)) setSlot(null) }
   const removed = (message: string) => toast(message, { action: { label: 'Undo', onClick: () => patch({ removed: job.removed }) } })
@@ -85,136 +91,138 @@ function Workspace({ view, themes }: { view: JobView; themes: Theme[] }) {
   })
   const savePreview = () => (preview?.commit ? change.mutateAsync(preview.commit) : Promise.resolve())
 
+  // On a phone a stray tap or swipe leaves the editor, so an edit that wasn't applied is only dropped after asking.
+  const mayLeaveEdit = () => !phone || !preview?.commit || window.confirm('Drop this change? It was not applied.')
+  const edit = (s: string) => { if (s !== slot && mayLeaveEdit()) setSlot(s) }
+  // Marks a keyword and goes to the first place that has it.
+  const find = (keyword: string) => {
+    setMarked(keyword)
+    setDrawer(null)
+    requestAnimationFrame(() => document.querySelector('main mark.kw')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }
+
+  const panels: Record<Tab, { label: string; icon: LucideIcon; body: React.ReactNode }> = {
+    details: { label: 'Details', icon: NotebookPen, body: <DetailsPanel view={view} /> },
+    shorten: { label: 'Shorten', icon: Scissors, body: <ShortenPanel view={view} /> },
+    library: { label: 'Library', icon: Library, body: <LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /> },
+    similar: { label: 'Similar', icon: Files, body: <SimilarPanel view={view} /> },
+  }
+  const tools = <JobTools view={view} themes={themes} theme={theme} resume={shown} short={fit.used} beforeDownload={savePreview} />
+  const send = <SendButton jobId={job.id} short={fit.used} application={job.application} beforeSend={savePreview} />
+  const keywords = (
+    <KeywordPanel resume={resume} pages={fit.pages} goal={view.options.page_goal} shortened={fit.used.length} onShorten={() => show('shorten')}
+      active={marked} onHover={phone ? undefined : setMarked} onPick={phone ? find : undefined} onGap={(keyword) => library({ keyword })} />
+  )
+  const editor = slot && (
+    <EditPanel key={slot} view={view} slot={slot} onDone={() => toast.success('Applied')} onClose={() => setSlot(null)}
+      onRemove={slot === 'summary' ? undefined : () => remove(slot)} onPreview={setPreview} />
+  )
+  const paper = (
+    <ResumePaper
+      resume={shown}
+      theme={theme}
+      highlight={highlight}
+      selected={slot}
+      className="max-md:-mx-4 max-md:rounded-none"
+      renderTitle={(content) => (
+        <TitlePicker title={resume.title} posting={view.posting_title} options={view.title_options} busy={naming}
+          onPick={(headline) => patch({ headline })}>{content}</TitlePicker>
+      )}
+      renderItem={(item, content) => (
+        <EditableItem edited={item.slot in job.edits || !!item.added} selected={slot === item.slot} onEdit={() => edit(item.slot)}
+          onRemove={item.slot === 'summary' ? undefined : () => remove(item.slot)}>
+          {content}
+        </EditableItem>
+      )}
+      renderEntryTitle={(entity, content) => (
+        <RemovableRow label="Remove this entry from the resume" onRemove={() => hide(entity, 'Removed the entry')}>{content}</RemovableRow>
+      )}
+      renderSkill={(label, content) => (
+        <RemovableRow label={`Remove ${label} from the resume`} onRemove={() => hide(`skills:${label}`, `Removed ${label}`)}>{content}</RemovableRow>
+      )}
+      renderEntryEnd={(entity) => (
+        <ProfilePopover view={view} entity={entity} onLibrary={() => library({ entity })} trigger={
+          <button type="button" className="mt-0.5 ml-5 flex items-center gap-1 font-sans text-xs text-[#2563eb] opacity-70 hover:opacity-100 max-md:py-2.5 max-md:pr-4 max-md:text-[13px]">
+            <Plus className="size-3" />Add a bullet
+          </button>
+        } />
+      )}
+    />
+  )
+
+  if (phone) {
+    const control = (name: PhoneDrawer) => ({ open: drawer === name, onOpenChange: (o: boolean) => setDrawer(o ? name : null) })
+    return (
+      <div className={cn('space-y-3', slot ? 'pb-[60svh]' : 'pb-14')}>
+        {fit.measurer}
+        <PhoneBar back="/jobs" title={[job.title, job.company].filter(Boolean).join(' · ')}>
+          <Drawer title="This job" trigger={<Button variant="ghost" size="icon" aria-label="This job: notes, contacts and more"><EllipsisVertical className="size-5" /></Button>}>
+            <div className="space-y-5">
+              <JobHeading view={view} />
+              {job.application && <p className="text-[13px]">Application: <ApplicationChip application={job.application} /></p>}
+              <PostingSheet view={view} />
+              {panels.details.body}
+            </div>
+          </Drawer>
+        </PhoneBar>
+        <JobNotices view={view} />
+        {paper}
+
+        <PhoneActionBar>
+          {marked && (
+            <Button variant="outline" size="sm" className="min-w-0 shrink" aria-label={`Stop marking ${marked}`} onClick={() => setMarked(null)}>
+              <mark className="kw truncate">{marked}</mark><X />
+            </Button>
+          )}
+          <Drawer {...control('keywords')} title="Keywords and length" trigger={
+            <Button variant="ghost" size="sm" className={cn('text-[13px] tabular-nums', marked && 'hidden')} aria-label="Keywords and length">
+              {resume.matched.length}/{resume.wanted.length} keywords · {fit.pages ?? '…'}/{view.options.page_goal} pp
+            </Button>
+          }>{keywords}</Drawer>
+          <span className="flex-1" />
+          <Drawer {...control('tools')} title="Tools" trigger={<Button variant="outline" size="icon" aria-label="Tools"><Wrench /></Button>}>
+            <ToolList>
+              {tools}
+              {(['shorten', 'library', 'similar'] as const).map((t) => {
+                const { label, icon: Icon, body } = panels[t]
+                return <Drawer key={t} title={label} trigger={<Button variant="outline" className="bg-card"><Icon />{label}</Button>}>{body}</Drawer>
+              })}
+            </ToolList>
+          </Drawer>
+          {send}
+        </PhoneActionBar>
+
+        <Drawer {...control('tab')} title={panels[tab].label}>{panels[tab].body}</Drawer>
+        <Drawer beside open={!!slot} title={(slot && entryOf(resume, slot)) || 'Professional summary'}
+          onOpenChange={(open, details) => { if (open) return; if (mayLeaveEdit()) setSlot(null); else details.cancel() }}>
+          {editor}
+        </Drawer>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-[1320px]">
+      {fit.measurer}
       <header className="mb-4 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <InlineEdit value={job.title} required placeholder="Job title" onSave={(title) => patch({ title })} className="text-xl font-semibold tracking-tight" />
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-1">
-              <InlineEdit value={job.company} placeholder="Company" onSave={(company) => patch({ company })} />
-              <span>·</span>
-              <InlineEdit value={job.location} placeholder="Location" onSave={(location) => patch({ location })} />
-              {job.links.map((l) => (
-                <a key={l.id} href={l.url} target="_blank" rel="noreferrer" className="text-primary ml-2 text-[13px] hover:underline">{l.host}</a>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <PostingSheet view={view} />
-            <ThemePicker resume={shown} themes={themes} value={theme.id} onPick={(id) => patch({ options: { ...view.options, theme: id } })} footer={<>
-              <span className="mr-auto text-[13px] font-medium" dir="auto">{theme.name}</span>
-              <DefaultThemeButton theme={theme} />
-              <Button asChild size="sm" variant="outline" className="bg-card"><Link to={`/themes/${theme.id}?job=${job.id}`}>Edit this theme</Link></Button>
-            </>} />
-            <OptionsPopover view={view} />
-            <ProfilePopover view={view} trigger={<Button variant="outline" size="sm" className="bg-card"><Plus />Add from profile</Button>} />
-            <VersionsMenu view={view} />
-            <Button variant="outline" size="sm" className="bg-card" onClick={() =>
-              api(`/jobs/${job.id}/versions`, { json: { short: fit.used } }).then(() => { toast.success('Version saved'); qc.invalidateQueries({ queryKey: keys.versions }); qc.invalidateQueries({ queryKey: keys.jobs }) })}>
-              <Save />Save version
-            </Button>
-            <DownloadButtons path={`/jobs/${job.id}/download`} query={qs({ short: fit.used })} beforeDownload={savePreview} />
-            <SendButton jobId={job.id} short={fit.used} application={job.application} beforeSend={savePreview} />
-          </div>
+          <JobHeading view={view} />
+          <div className="flex flex-wrap items-center gap-1.5"><PostingSheet view={view} />{tools}{send}</div>
         </div>
-
-        <div className="bg-card flex flex-wrap items-start gap-x-6 gap-y-2 rounded-lg border px-4 py-3">
-          <div className="space-y-1.5 pt-0.5">
-            <CoverageBar matched={resume.matched.length} wanted={resume.wanted.length} />
-            <div className="flex items-center gap-1">
-              {fit.measurer}
-              <PageMeter pages={fit.pages} goal={view.options.page_goal} shortened={fit.used.length} />
-              <Button size="xs" variant="ghost" onClick={() => show('shorten')}><Scissors />Shorten</Button>
-            </div>
-          </div>
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <KeywordChips keywords={resume.matched} tone="matched" active={hover} onHover={setHover} />
-            {resume.gaps.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-muted-foreground text-xs">Not in the resume yet:</span>
-                <KeywordChips keywords={resume.gaps} tone="gap" onClick={(k) => library({ keyword: k })} />
-              </div>
-            )}
-            {!resume.wanted.length && <p className="text-muted-foreground text-[13px]">No dictionary keywords found in the posting. Check it under Posting.</p>}
-          </div>
-        </div>
-
-        {job.base_version_id && (
-          <p className="bg-primary/8 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-[13px]">
-            This resume started from a saved version, re-scored for this posting.
-            <Button size="sm" variant="ghost" onClick={() => change.mutate(() => api<JobView>(`/jobs/${job.id}/base`, { json: { version_id: null } }))}>
-              <Undo2 />Back to the generated resume
-            </Button>
-          </p>
-        )}
-        {view.hidden.length > 0 && (
-          <div className="bg-muted/60 flex flex-wrap items-center gap-1.5 rounded-md px-3 py-2 text-[13px]">
-            <span className="text-muted-foreground">Removed from this resume:</span>
-            {view.hidden.map((h) => (
-              <Button key={h.key} size="xs" variant="outline" className="bg-card" title="Put it back"
-                onClick={() => patch({ removed: job.removed.filter((k) => k !== h.key) })}>
-                <Undo2 />{h.label}
-              </Button>
-            ))}
-          </div>
-        )}
-        {view.stale_edits.length > 0 && (
-          <p className="bg-warn/10 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-[13px]">
-            {view.stale_edits.length} of your edits no longer have a place: the library or profile changed under them.
-            <Button size="sm" variant="ghost" onClick={() => Promise.all(view.stale_edits.map((s) => api(slotPath(job.id, s), { method: 'DELETE' })))
-              .then(() => qc.invalidateQueries({ queryKey: keys.job(job.id) }))}>Discard them</Button>
-          </p>
-        )}
+        <div className="bg-card rounded-lg border px-4 py-3">{keywords}</div>
+        <JobNotices view={view} />
       </header>
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <ResumePaper
-          resume={shown}
-          theme={theme}
-          highlight={highlight}
-          selected={slot}
-          renderTitle={(content) => (
-            <TitlePicker title={resume.title} posting={view.posting_title} options={view.title_options} busy={naming}
-              onPick={(headline) => patch({ headline })}>{content}</TitlePicker>
-          )}
-          renderItem={(item, content) => (
-            <EditableItem edited={item.slot in job.edits || !!item.added} onEdit={() => setSlot(item.slot)}
-              onRemove={item.slot === 'summary' ? undefined : () => remove(item.slot)}>
-              {content}
-            </EditableItem>
-          )}
-          renderEntryTitle={(entity, content) => (
-            <RemovableRow label="Remove this entry from the resume" onRemove={() => hide(entity, 'Removed the entry')}>{content}</RemovableRow>
-          )}
-          renderSkill={(label, content) => (
-            <RemovableRow label={`Remove ${label} from the resume`} onRemove={() => hide(`skills:${label}`, `Removed ${label}`)}>{content}</RemovableRow>
-          )}
-          renderEntryEnd={(entity) => (
-            <ProfilePopover view={view} entity={entity} onLibrary={() => library({ entity })} trigger={
-              <button type="button" className="mt-0.5 ml-5 flex items-center gap-1 font-sans text-xs text-[#2563eb] opacity-70 hover:opacity-100">
-                <Plus className="size-3" />Add a bullet
-              </button>
-            } />
-          )}
-        />
-
+        {paper}
         <aside className="lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:overflow-y-auto">
-          {slot ? (
-            <EditPanel key={slot} view={view} slot={slot} onDone={() => toast.success('Applied')} onClose={() => setSlot(null)} onPreview={setPreview} />
-          ) : (
+          {editor || (
             <Tabs value={tab} onValueChange={(t) => setTab(t as Tab)}>
               <TabsList className="w-full">
-                <TabsTrigger value="details">Details</TabsTrigger>
-                <TabsTrigger value="shorten">Shorten</TabsTrigger>
-                <TabsTrigger value="library">Library</TabsTrigger>
-                <TabsTrigger value="similar">Similar</TabsTrigger>
+                {Object.entries(panels).map(([t, { label }]) => <TabsTrigger key={t} value={t}>{label}</TabsTrigger>)}
               </TabsList>
               <div className="pt-3">
-                <TabsContent value="details"><DetailsPanel view={view} /></TabsContent>
-                <TabsContent value="shorten"><ShortenPanel view={view} /></TabsContent>
-                <TabsContent value="library"><LibraryPanel view={view} filter={libFilter} onFilter={setLibFilter} /></TabsContent>
-                <TabsContent value="similar"><SimilarPanel view={view} /></TabsContent>
+                {Object.entries(panels).map(([t, { body }]) => <TabsContent key={t} value={t}>{body}</TabsContent>)}
               </div>
             </Tabs>
           )}

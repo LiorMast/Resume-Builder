@@ -12,6 +12,7 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource/carlito": "^5.3.0",
     "@fontsource/source-sans-3": "^5.3.2",

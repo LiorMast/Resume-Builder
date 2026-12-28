@@ -4,17 +4,17 @@ import { useState } from 'react'
 import { api } from '@/api/client'
 import { useJobChange } from '@/api/hooks'
 import type { JobView, ProfileEntry, ProfileFact } from '@/api/types'
+import { Flyout } from '@/components/Flyout'
 import { KeywordChips } from '@/components/KeywordChips'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SECTIONS } from '@/lib/profileSections'
 import { toast } from 'sonner'
 
 interface Props {
   view: JobView
   /** The button that opens it. */
-  trigger: React.ReactNode
+  trigger: React.ReactElement
   /** Only this entry's facts; without it, the whole profile. */
   entity?: string
   /** Leads to the library's sentences instead, from a link at the bottom. */
@@ -34,18 +34,16 @@ const lacking = (e: ProfileEntry) => e.facts.filter((f) => f.status === 'verifie
 export function ProfilePopover({ trigger, onLibrary, ...list }: Props) {
   const [open, setOpen] = useState(false)
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="w-[min(28rem,calc(100vw-2rem))] p-0" align="start">
-        <EntryList {...list} />
-        {onLibrary && (
-          <button type="button" onClick={() => { setOpen(false); onLibrary() }}
-            className="text-muted-foreground hover:text-foreground flex w-full items-center gap-1 border-t px-3 py-2 text-left text-xs">
-            More sentences in the Library<ArrowRight className="size-3" />
-          </button>
-        )}
-      </PopoverContent>
-    </Popover>
+    <Flyout open={open} onOpenChange={setOpen} trigger={trigger} title={list.entity ? 'Add a bullet' : 'Add from profile'} align="start" flush
+      className="w-[min(28rem,calc(100vw-2rem))]">
+      <EntryList {...list} />
+      {onLibrary && (
+        <button type="button" onClick={() => { setOpen(false); onLibrary() }}
+          className="text-muted-foreground hover:text-foreground flex w-full items-center gap-1 border-t px-3 py-2 text-left text-xs">
+          More sentences in the Library<ArrowRight className="size-3" />
+        </button>
+      )}
+    </Flyout>
   )
 }
 

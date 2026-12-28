@@ -143,7 +143,7 @@ function Data() {
         ))}
       </div>
       {meta?.built_at && <p className="text-muted-foreground">Last rebuilt {dateTime(meta.built_at)}.</p>}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button disabled={run.isPending} onClick={() => run.mutate(false)}>
           {run.isPending && run.variables === false ? <Loader2 className="animate-spin" /> : <RefreshCw />}Rebuild parts
         </Button>

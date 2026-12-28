@@ -82,8 +82,8 @@ export function SkillsEditor({ profile, problems, onChange }: Props) {
   return (
     <div className="space-y-6">
       <div className="space-y-3">
-        <p className="text-muted-foreground text-[13px]">Click a skill to edit it, × removes it, and the field at the end of a category adds one.</p>
-        <ul className="grid max-w-3xl gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2" aria-label="Tiers">
+        <p className="text-muted-foreground text-[13px] max-md:hidden">Click a skill to edit it, × removes it, and the field at the end of a category adds one.</p>
+        <ul className="max-md:side-scroll grid max-w-3xl gap-x-6 gap-y-1.5 text-xs sm:grid-cols-2" aria-label="Tiers">
           {SKILL_TIERS.map((t) => (
             <li key={t} className="flex items-center gap-1.5">
               <span className={cn('ring-border w-20 shrink-0 rounded-full px-2 py-0.5 text-center ring-1 ring-inset', TIER_TONE[t])}>{t}</span>
@@ -92,9 +92,9 @@ export function SkillsEditor({ profile, problems, onChange }: Props) {
           ))}
         </ul>
         <div className="flex flex-wrap items-center gap-2">
-          <SearchInput value={q} onChange={setQ} placeholder="Find or add a skill" className="w-64" />
+          <SearchInput value={q} onChange={setQ} placeholder="Find or add a skill" className="w-64 max-md:w-auto max-md:min-w-36 max-md:flex-1" />
           {canAdd && (
-            <form className="flex items-center gap-2 text-[13px]" onSubmit={(e) => { e.preventDefault(); addTyped() }}>
+            <form className="flex items-center gap-2 text-[13px] max-md:order-last max-md:w-full max-md:flex-wrap" onSubmit={(e) => { e.preventDefault(); addTyped() }}>
               <span>Add <b dir="auto">{typed}</b> to</span>
               <ChoiceSelect label="Category" value={target} options={Object.fromEntries(categories.map((c) => [c, c]))} onChange={setAddTo} className="w-44" />
               <Button type="submit" size="sm"><Plus />Add skill</Button>

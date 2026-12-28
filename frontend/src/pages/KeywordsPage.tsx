@@ -31,13 +31,19 @@ export function KeywordsPage() {
         { label: 'with no verified evidence', value: data.index.length - backed, tone: 'bad' },
       ]} />
       <div className="mb-3">
-        <FilterBar active={!!q || cats.length > 0} onClear={() => { setQ(''); setCats([]) }}>
-          <SearchInput value={q} onChange={setQ} placeholder="Keyword or alias" className="w-64" />
+        <FilterBar active={!!q || cats.length > 0} onClear={() => { setQ(''); setCats([]) }}
+          search={<SearchInput value={q} onChange={setQ} placeholder="Keyword or alias" className="w-64" />}>
           <FacetSelect label="Category" selected={cats} onChange={setCats}
             options={data.categories.map((c) => ({ value: c, count: data.index.filter((k) => k.category === c).length }))} />
         </FilterBar>
       </div>
       <DataTable rows={shown} rowKey={(k) => k.keyword} onRowClick={setOpen} selectedKey={open?.keyword} empty="No keyword matches."
+        card={(k) => (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0"><div className="font-medium">{k.keyword}</div>
+              <div className="text-muted-foreground truncate text-[13px]">{[k.category, k.profile_tier].filter(Boolean).join(' · ')}</div></div>
+            <span className={`shrink-0 text-[13px] tabular-nums ${k.n_verified ? 'text-muted-foreground' : 'text-bad'}`}>{k.n_verified} of {k.n_parts} verified</span>
+          </div>)}
         columns={[
           { header: 'Keyword', cell: (k) => <span className="font-medium">{k.keyword}</span> },
           { header: 'Category', cell: (k) => k.category },

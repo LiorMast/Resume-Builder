@@ -3,10 +3,10 @@ import { SlidersHorizontal } from 'lucide-react'
 import { api } from '@/api/client'
 import { keys, toastError, useJobChange } from '@/api/hooks'
 import type { JobView, Options } from '@/api/types'
+import { Flyout } from '@/components/Flyout'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from 'sonner'
 import { OPTION_NUMBERS, type OptionNumber } from '@/lib/labels'
 
@@ -40,9 +40,8 @@ export function OptionsPopover({ view }: { view: JobView }) {
   })
   const disabled = !!view.job.base_version_id
   return (
-    <Popover>
-      <PopoverTrigger asChild><Button variant="outline" size="sm" className="bg-card"><SlidersHorizontal />Options</Button></PopoverTrigger>
-      <PopoverContent className="w-72 space-y-4" align="end">
+    <Flyout title="Options" align="end" className="w-72" trigger={<Button variant="outline" size="sm" className="bg-card"><SlidersHorizontal />Options</Button>}>
+      <div className="space-y-4">
         {disabled && <p className="text-muted-foreground text-[13px]">This resume started from a saved version, so these options don't apply.</p>}
         <fieldset disabled={disabled} className="space-y-4 disabled:opacity-50">
           <div>
@@ -59,7 +58,7 @@ export function OptionsPopover({ view }: { view: JobView }) {
         </fieldset>
         {LENGTHS.map((n) => <NumberField key={n.key} field={n} value={o[n.key]} onSave={(v) => set({ [n.key]: v })} />)}
         <Button variant="outline" size="sm" className="w-full" onClick={() => saveDefaults.mutate()}>Make these my defaults</Button>
-      </PopoverContent>
-    </Popover>
+      </div>
+    </Flyout>
   )
 }

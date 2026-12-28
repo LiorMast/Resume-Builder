@@ -11,9 +11,12 @@
 @import "./components/paper.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* A phone scrolled down: its bars are out of the way (lib/useHideOnScroll.ts). */
+@custom-variant bars-hidden (&:where([data-bars="hidden"] *));
 
 /* Desk, panels and ink; one blue for actions; one colour per kind of status; a highlighter for keywords. */
 :root {
+  --phone-nav: calc(3.5rem + env(safe-area-inset-bottom)); /* the height of the phone's navigation bar */
   --radius: 0.5rem;
   --background: #f4f5f7;
   --foreground: #1c1f26;
@@ -125,10 +128,40 @@
   }
 }
 
+/* A row that scrolls sideways instead of wrapping, out to the edges of a phone's screen. */
+@utility side-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: -1rem;
+  padding-inline: 1rem;
+  & > * {
+    flex-shrink: 0;
+  }
+}
+
 /* A keyword marked on the paper, like a highlighter on a printout. */
 mark.kw {
   color: #1a1a1a; /* dark on the marker's yellow, whatever the text around it */
   background: linear-gradient(100deg, transparent 0 2%, var(--mark) 2% 98%, transparent 98%);
   border-radius: 2px;
   padding: 0 1px;
+}
+
+/* Fields on a phone: easy to hit, and in text big enough that an iPhone doesn't zoom in on them. */
+@media (max-width: 767.98px) {
+  select,
+  [data-slot="input"],
+  [data-slot="textarea"] {
+    font-size: 16px;
+  }
+  select,
+  [data-slot="input"] {
+    min-height: 40px;
+  }
+  /* The whole line switches a checkbox, so the line is what has to be easy to hit. */
+  label:has(> :is([role="checkbox"], [role="switch"], [role="radio"])) {
+    min-height: 36px;
+  }
 }

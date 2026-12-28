@@ -20,6 +20,8 @@ interface Props {
   slot: string
   onDone: () => void
   onClose: () => void
+  /** Takes the sentence off the resume; on a phone the button for it is here, not on the sheet. */
+  onRemove?: () => void
   /** The text being edited, to show on the sheet before it is applied; null when the panel closes. */
   onPreview: (p: Preview | null) => void
 }
@@ -27,8 +29,9 @@ interface Props {
 // Inactive sub-tabs stay mounted (hidden) so AI results and typed text survive switching.
 const tabBody = 'pt-3 data-[state=inactive]:hidden'
 
-/** Edit one summary or bullet: AI rewrites, library alternatives or the text by hand, then where it is saved. */
-export function EditPanel({ view, slot, onDone, onClose, onPreview }: Props) {
+/** Edit one summary or bullet: AI rewrites, library alternatives or the text by hand, then where it is saved. On a
+ *  phone it is in a drawer, which has the title and closes it. */
+export function EditPanel({ view, slot, onDone, onClose, onRemove, onPreview }: Props) {
   const jobId = view.job.id
   const [wide, setWide] = useState(false)
   const { data: d } = useQuery({
@@ -66,8 +69,8 @@ export function EditPanel({ view, slot, onDone, onClose, onPreview }: Props) {
   const revert = () => change.mutate(() => api<JobView>(slotPath(jobId, slot), { method: 'DELETE' }), { onSuccess: onDone })
 
   return (
-    <div onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) apply() }}>
-      <div className="bg-background sticky top-0 z-10 flex items-start justify-between gap-2 pb-2">
+    <div className="max-md:flex max-md:min-h-full max-md:flex-col" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) apply() }}>
+      <div className="bg-background sticky top-0 z-10 flex items-start justify-between gap-2 pb-2 max-md:hidden">
         <div className="min-w-0">
           <p className="text-muted-foreground text-xs">Editing</p>
           <p className="truncate font-medium" dir="auto">{d ? d.slot.entry || 'Professional summary' : '…'}</p>
@@ -95,9 +98,9 @@ export function EditPanel({ view, slot, onDone, onClose, onPreview }: Props) {
             </TabsContent>
           </Tabs>
 
-          <div className="bg-background sticky bottom-0 mt-4 border-t pt-3 pb-1">
+          <div className="bg-background sticky bottom-0 mt-4 border-t pt-3 pb-1 max-md:-mx-4 max-md:mt-auto max-md:px-4">
             <EditSaveBar detail={d} save={save} onSave={setSave} verified={verified} onVerified={setVerified}
-              canApply={!!text.trim()} pending={change.isPending} onApply={apply} onRevert={revert} />
+              canApply={!!text.trim()} pending={change.isPending} onApply={apply} onRevert={revert} onRemove={onRemove} />
           </div>
         </>
       )}

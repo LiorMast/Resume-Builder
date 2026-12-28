@@ -29,13 +29,19 @@ export function ResumesPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Resumes" description="Every resume you saved or downloaded, with the job and posting it was made for." />
       <div className="mb-3">
-        <FilterBar active={!!q || sent.length > 0} onClear={() => { setQ(''); setSent([]) }}>
-          <SearchInput value={q} onChange={setQ} placeholder="Search job or company" className="w-72" />
+        <FilterBar active={!!q || sent.length > 0} onClear={() => { setQ(''); setSent([]) }}
+          search={<SearchInput value={q} onChange={setQ} placeholder="Search job or company" className="w-72" />}>
           <FacetSelect label="Sent" selected={sent} onChange={setSent}
             options={[{ value: 'sent', label: 'Sent' }, { value: 'not', label: 'Not sent' }]} />
         </FilterBar>
       </div>
       <DataTable rows={shown} rowKey={(v) => v.id} onRowClick={setOpen} selectedKey={open?.id} empty="No resume matches these filters."
+        card={(v) => (
+          <div className="flex items-start justify-between gap-3" dir="auto">
+            <div className="min-w-0"><div className="font-medium">{v.job_title}</div>
+              <div className="text-muted-foreground truncate text-[13px]">{[v.company, dateTime(v.saved_at)].filter(Boolean).join(' · ')}</div></div>
+            {v.sent && <span className="text-ok text-[13px] font-medium">Sent</span>}
+          </div>)}
         columns={[
           { header: 'Saved', cell: (v) => <span className="whitespace-nowrap">{dateTime(v.saved_at)}</span> },
           { header: 'Job', cell: (v) => <div dir="auto"><div className="font-medium">{v.job_title}</div><div className="text-muted-foreground text-[13px]">{v.company}</div></div> },

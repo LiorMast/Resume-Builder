@@ -8,7 +8,7 @@ export function FilterChips({ facets, onChange }: { facets: Facets; onChange: (f
   const chips = activeChips(facets)
   if (!chips.length) return null
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 max-md:contents">
       {chips.map((c) => (
         <Button key={`${c.name}:${c.value}`} size="xs" variant="outline" className="bg-card" title="Remove this filter"
           onClick={() => onChange(dropChip(facets, c))}>

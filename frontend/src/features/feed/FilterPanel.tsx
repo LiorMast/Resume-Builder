@@ -19,8 +19,8 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-
-/** The facet panel: each choice shows how many jobs it would show given the other filters. */
+/** The facet panel: each choice shows how many jobs it would show given the other filters. On a phone it is in a drawer, which
+ *  has the title and Clear all. */
 export function FilterPanel({ view, answer }: { view: FeedView; answer?: FeedSearch }) {
   const f = view.facets
   const set = (patch: Partial<Facets>) => view.setFacets({ ...f, ...patch })
@@ -38,9 +38,11 @@ export function FilterPanel({ view, answer }: { view: FeedView; answer?: FeedSea
     )
   }
 
+  const facets = (...names: ListFacet[]) => <div className="space-y-1.5 max-md:grid max-md:grid-cols-2 max-md:gap-2">{names.map(facet)}</div>
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between max-md:hidden">
         <h2 className="font-semibold">Filters</h2>
         {activeChips(f).length > 0 && (
           <Button size="xs" variant="ghost" onClick={() => view.setFacets(clearedFacets(f), true)}>Clear all</Button>
@@ -49,9 +51,9 @@ export function FilterPanel({ view, answer }: { view: FeedView; answer?: FeedSea
       <SearchAssistant view={view} />
       <PresetsMenu view={view} />
       <ChoiceSelect label="Posted" showLabel value={f.window} options={WINDOW_LABELS} onChange={(window) => set({ window })} />
-      <Group title="The job">{(['category', 'level'] as const).map(facet)}</Group>
-      <Group title="Location">{(['country', 'region', 'city'] as const).map(facet)}</Group>
-      <Group title="Job type and work model">{(['job_type', 'work_model'] as const).map(facet)}</Group>
+      <Group title="The job">{facets('category', 'level')}</Group>
+      <Group title="Location">{facets('country', 'region', 'city')}</Group>
+      <Group title="Job type and work model">{facets('job_type', 'work_model')}</Group>
       <Group title="Skills and technologies">
         {facet('skills')}
         {f.skills.length > 1 && (
@@ -63,7 +65,7 @@ export function FilterPanel({ view, answer }: { view: FeedView; answer?: FeedSea
         <YearsRange from={f.years_min} to={f.years_max} onChange={(lo, hi) => set({ years_min: lo, years_max: hi })} />
         {answer && <p className="text-muted-foreground text-xs">{answer.years.stated} jobs state the years they ask for; {answer.years.unknown} don't. 0 to 0 shows jobs that ask for none.</p>}
       </Group>
-      <Group title="Source and language">{(['source', 'language'] as const).map(facet)}</Group>
+      <Group title="Source and language">{facets('source', 'language')}</Group>
       <label className="flex items-start gap-2 text-[13px]">
         <Switch checked={f.keep_unknown} onCheckedChange={(keep_unknown) => set({ keep_unknown })} className="mt-0.5" />
         <span>Keep jobs that don't say<span className="text-muted-foreground block text-xs">When a filter is set and a posting doesn't state that field (level, country or other location, job type, work model, years), keep it in the list.</span></span>

@@ -11,6 +11,7 @@ import { Pill } from '@/components/Pill'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { ComputerNote } from './ComputerNote'
 import { RecordDialog } from './RecordDialog'
 
 const Trust = ({ trusted }: { trusted: boolean }) =>
@@ -102,6 +103,7 @@ function SignInDialog({ onClose }: { onClose: () => void }) {
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); open.mutate() }}>
           <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.example.co.il/login"
             aria-label="Sign-in page" className="bg-card" autoFocus />
+          <ComputerNote />
           <DialogFooter><Button type="submit" disabled={!url.trim() || open.isPending}>Open the browser</Button></DialogFooter>
         </form>
       </DialogContent>

@@ -111,32 +111,34 @@ export function TableEditor({ label, rows, onChange, columns = [], section }: { 
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">{label}: {rows.length} {rows.length === 1 ? 'row' : 'rows'}{listCols.size > 0 && '. Separate list items with ;'}</p>
-        {rows.length > 15 && <SearchInput value={q} onChange={setQ} placeholder={`Find in ${label}`} className="w-56" />}
+        {rows.length > 15 && <SearchInput value={q} onChange={setQ} placeholder={`Find in ${label}`} className="w-56 max-md:w-44" />}
       </div>
-      <div className="bg-card max-h-[560px] overflow-auto rounded-md border">
-        <table className="w-full text-[13px]">
-          <thead className="bg-muted sticky top-0 z-10"><tr>{cols.map((c) => <th key={c} className="px-2 py-1.5 text-left text-xs font-medium">{fieldLabel(section, c)}</th>)}<th className="w-8" /></tr></thead>
-          <tbody>
+      <div className="bg-card max-h-[560px] overflow-auto rounded-md border max-md:max-h-none">
+        <table className="w-full text-[13px] max-md:block">
+          <thead className="bg-muted sticky top-0 z-10 max-md:hidden"><tr>{cols.map((c) => <th key={c} className="px-2 py-1.5 text-left text-xs font-medium">{fieldLabel(section, c)}</th>)}<th className="w-8" /></tr></thead>
+          <tbody className="max-md:block">
             {shown.map(([r, i]) => (
-              <tr key={i} className="border-t">
+              // On a phone a row is a block: two cells beside each other, each under its header.
+              <tr key={i} className="border-t max-md:relative max-md:grid max-md:grid-cols-2 max-md:gap-x-2 max-md:py-2 max-md:pr-10 max-md:pl-2 max-md:first:border-t-0">
                 {cols.map((c) => {
                   const v = r[c]
                   const shownValue = Array.isArray(v) ? v.join('; ') : v === null || v === undefined ? '' : String(v)
                   const choices = COLUMN_CHOICES[c]
                   return (
                     <td key={c} className="p-0.5">
+                      <span className="text-muted-foreground px-1.5 text-xs md:hidden" aria-hidden>{fieldLabel(section, c)}</span>
                       {choices ? (
                         <select value={shownValue} onChange={(e) => set(i, c, e.target.value)} className="h-7 w-full rounded bg-transparent px-1 hover:bg-accent">
                           {[...new Set([...choices, shownValue])].map((o) => <option key={o} value={o}>{o}</option>)}
                         </select>
                       ) : (
                         <input value={shownValue} dir="auto" onChange={(e) => set(i, c, e.target.value)} aria-label={fieldLabel(section, c)}
-                          className={cn('h-7 w-full min-w-24 rounded bg-transparent px-1.5 outline-none hover:bg-accent focus:bg-background focus:ring-2 focus:ring-ring/40', numCols.has(c) && 'w-16 min-w-16 text-right')} />
+                          className={cn('h-7 w-full min-w-24 rounded bg-transparent px-1.5 outline-none hover:bg-accent focus:bg-background focus:ring-2 focus:ring-ring/40 max-md:h-9 max-md:border max-md:text-base', numCols.has(c) && 'text-right md:w-16 md:min-w-16')} />
                       )}
                     </td>
                   )
                 })}
-                <td><Button variant="ghost" size="icon-xs" aria-label="Delete row" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 /></Button></td>
+                <td className="max-md:absolute max-md:top-2 max-md:right-1"><Button variant="ghost" size="icon-xs" aria-label="Delete row" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 /></Button></td>
               </tr>
             ))}
           </tbody>

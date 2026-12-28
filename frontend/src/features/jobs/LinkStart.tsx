@@ -14,7 +14,7 @@ export function LinkStart({ onLink, onPaste, autoFocus }: { onLink: (url: string
       >
         <label htmlFor="job-link" className="font-medium">Job link</label>
         <p className="text-muted-foreground mb-3 text-[13px]">LinkedIn, AllJobs, Drushim or a company site: the address of the job page itself.</p>
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-md:flex-col">
           <Input id="job-link" type="url" inputMode="url" value={url} autoFocus={autoFocus} dir="ltr"
             placeholder="https://www.linkedin.com/jobs/view/…" onChange={(e) => setUrl(e.target.value)} />
           <Button type="submit" disabled={!url.trim()}>Continue<ArrowRight /></Button>

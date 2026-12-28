@@ -49,10 +49,10 @@ export function SendButton({ jobId, short, application, beforeSend }: Props) {
   if (current && (isActive(current.status) || isSent(current.status))) return <ApplicationChip application={current} />
   return (
     <div className="flex items-center gap-1.5">
-      {current && <ApplicationChip application={current} />}
+      {current && <span className="contents max-md:hidden"><ApplicationChip application={current} /></span>}
       <div className="flex">
         <Button size="sm" className="rounded-r-none" disabled={send.isPending} onClick={() => start({})}>
-          <Send />Send application
+          <Send /><span>Send<span className="max-md:sr-only"> application</span></span>
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

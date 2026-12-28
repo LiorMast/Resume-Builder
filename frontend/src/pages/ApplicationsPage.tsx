@@ -15,7 +15,7 @@ export function ApplicationsPage() {
     if (value) p.set(key, value)
     else p.delete(key)
     return p
-  })
+  }, { preventScrollReset: key === 'open' })
 
   const openInQueue = (id: number) => setParams((p) => {
     p.delete('tab')

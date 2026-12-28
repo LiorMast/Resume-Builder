@@ -86,9 +86,9 @@ function Item({ row, selected, onSelect }: { row: Row; selected: string; onSelec
   const current = row.key === selected
   return (
     <button type="button" onClick={() => onSelect(row.key)} aria-current={current ? 'true' : undefined}
-      className={cn('flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left', current ? 'bg-accent' : 'hover:bg-accent/60')}>
+      className={cn('flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left max-md:active:bg-accent max-md:min-h-11', current ? 'bg-accent' : 'hover:bg-accent/60')}>
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate text-[13.5px]', current && 'font-medium')} dir="auto">{row.title}</span>
+        <span className={cn('block truncate text-[13.5px] max-md:text-[15px]', current && 'font-medium')} dir="auto">{row.title}</span>
         {row.subtitle && <span className="text-muted-foreground block truncate text-xs" dir="auto">{row.subtitle}</span>}
       </span>
       {!!row.toCheck && <span className="bg-warn/15 text-warn mt-0.5 shrink-0 rounded-full px-1.5 text-[11px] tabular-nums" title="Unconfirmed facts to check">{row.toCheck} to check</span>}

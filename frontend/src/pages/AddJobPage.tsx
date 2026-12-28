@@ -10,6 +10,7 @@ import { PasteDropzone } from '@/components/PasteDropzone'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { shortDate } from '@/lib/format'
+import { usePhone } from '@/lib/usePhone'
 import { useFollowBoard } from '@/features/feed/useFollowBoard'
 import { LinkStart } from '@/features/jobs/LinkStart'
 import { openBeside, readScreenshot } from '@/features/jobs/posting'
@@ -21,8 +22,11 @@ const FIELDS: { key: Field; label: string; placeholder: string }[] = [
   { key: 'location', label: 'Location (if known)', placeholder: 'e.g. Tel Aviv' },
 ]
 
+const withScheme = (link: string) => (link.includes('://') ? link : `https://${link}`)
+
 export function AddJobPage() {
   const navigate = useNavigate()
+  const phone = usePhone()  // no room for the job page beside this one, and no Ctrl+V or dragging
   const [step, setStep] = useState<'start' | 'details'>('start')
   const [url, setUrl] = useState('')
   const [text, setText] = useState('')
@@ -58,7 +62,7 @@ export function AddJobPage() {
     mutationFn: (link: string) => api<PostingRead>('/postings/fetch', { json: { url: link } }),
     onSuccess: (r, link) => {
       setRead(r); setText(r.text); take(r); setStep('details')
-      if (!r.complete) openBeside(link.includes('://') ? link : `https://${link}`)
+      if (!r.complete && !phone) openBeside(withScheme(link))
       board.offer(link, r.company)
     },
     onError: toastError,
@@ -115,25 +119,30 @@ export function AddJobPage() {
             <div>
               <h3 className="font-medium">The posting</h3>
               <p className="text-muted-foreground text-[13px]">
-                {read ? "This is what we read from the job page. Anything missing? Copy it from the page that opened beside this one and paste it here."
+                {read ? `This is what we read from the job page. Anything missing? Copy it from ${phone ? 'that page' : 'the page that opened beside this one'} and paste it here.`
                   : 'Paste the whole posting, or a screenshot of it.'}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex gap-2 max-md:flex-wrap">
               <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Job link (optional)" aria-label="Job link" dir="ltr" />
               <Button type="button" variant="outline" disabled={!url.trim() || fetchLink.isPending} onClick={() => fetchLink.mutate(url)}>
                 {fetchLink.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}Reload
               </Button>
-              <Button type="button" variant="outline" disabled={!url.trim()} onClick={() => openBeside(url.includes('://') ? url : `https://${url}`)}>
-                <ExternalLink />Open beside
-              </Button>
+              {phone ? url.trim() && (
+                <Button asChild variant="outline"><a href={withScheme(url.trim())} target="_blank" rel="noreferrer"><ExternalLink />Open the page</a></Button>
+              ) : (
+                <Button type="button" variant="outline" disabled={!url.trim()} onClick={() => openBeside(withScheme(url))}>
+                  <ExternalLink />Open beside
+                </Button>
+              )}
             </div>
             {incomplete && (
               <p className="bg-warn/10 flex gap-2 rounded-md p-2.5 text-[13px]">
                 <TriangleAlert className="text-warn mt-0.5 size-4 shrink-0" />
                 <span>
                   {read.error ? `We couldn't read the page: ${read.error} ` : "We couldn't read the whole posting from the site. This happens on protected sites. "}
-                  Select the posting in the window beside this one, copy it, and paste it here in full.
+                  {phone ? 'Open the page, copy the posting and paste it here in full, or choose a screenshot of it.'
+                    : 'Select the posting in the window beside this one, copy it, and paste it here in full.'}
                 </span>
               </p>
             )}
@@ -141,7 +150,7 @@ export function AddJobPage() {
               <div className="text-muted-foreground flex h-40 items-center justify-center gap-2 rounded-lg border-2 border-dashed"><Loader2 className="size-4 animate-spin" />Reading the job page…</div>
             ) : (
               <PasteDropzone value={text} onChange={setText} readImage={readScreenshot} autoFocus={!read}
-                placeholder="Paste the posting text or a screenshot here (Ctrl+V), or drag an image in…" />
+                placeholder={phone ? 'Paste the posting text here' : 'Paste the posting text or a screenshot here (Ctrl+V), or drag an image in…'} />
             )}
           </section>
 

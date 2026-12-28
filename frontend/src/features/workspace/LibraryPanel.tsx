@@ -8,6 +8,7 @@ import { FacetSelect } from '@/components/FilterBar'
 import { PartCard } from '@/components/PartCard'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { copyText } from '@/lib/copy'
 import { sectionLabel, STATUSES } from '@/lib/labels'
 import { toast } from 'sonner'
 
@@ -37,7 +38,7 @@ export function LibraryPanel({ view, filter, onFilter }: { view: JobView; filter
       <Button size="xs" variant="outline" onClick={() => change.mutate(() => api<JobView>(slotPath(jobId, 'summary'), {
         method: 'PUT', json: { label: '', text: p.text, source: `part:${p.part_id}`, status: p.status } }), { onSuccess: () => toast.success('Summary replaced') })}>
         Use as summary</Button>)
-    return <Button size="xs" variant="ghost" onClick={() => navigator.clipboard.writeText(p.label ? `${p.label}: ${p.text}` : p.text).then(() => toast.success('Copied'))}><Copy />Copy</Button>
+    return <Button size="xs" variant="ghost" onClick={() => copyText(p.label ? `${p.label}: ${p.text}` : p.text)}><Copy />Copy</Button>
   }
 
   return (

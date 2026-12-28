@@ -14,8 +14,8 @@ export function FactStatus({ status, onChange }: { status: string; onChange: (st
     <button type="button" onClick={() => onChange(verified ? 'unconfirmed' : 'verified')}
       title={verified ? 'Verified: can go on resumes as written. Click to mark unconfirmed.' : 'Unconfirmed: kept off resumes as written. Click to mark verified.'}
       aria-label={verified ? 'Verified, click to mark unconfirmed' : 'Unconfirmed, click to mark verified'}
-      className={cn('mt-0.5 grid size-6 shrink-0 place-items-center rounded-full focus-visible:outline-2',
-        verified ? 'text-ok hover:bg-ok/15' : 'bg-warn/15 text-warn hover:bg-warn/25')}>
+      className={cn('mt-0.5 grid size-6 shrink-0 place-items-center rounded-full focus-visible:outline-2 max-md:size-10',
+        verified ? 'text-ok hover:bg-ok/15' : 'text-warn hover:bg-warn/25 md:bg-warn/15')}>
       {verified ? <CircleCheck className="size-4" /> : <CircleHelp className="size-4" />}
     </button>
   )
@@ -41,10 +41,10 @@ export function FactList({ entityId, facts, onChange }: Props) {
     <div className="space-y-1">
       <ul className="divide-y">
         {facts.map((f, i) => (
-          <li key={String(f.id)} className="group flex items-start gap-2 py-1.5">
+          <li key={String(f.id)} className="group flex items-start gap-2 py-1.5 max-md:-mx-2 max-md:gap-1 max-md:py-0">
             <FactStatus status={String(f.status)} onChange={(status) => set(i, { status })} />
             <InlineEdit multiline required value={String(f.text ?? '')} placeholder="A fact" onSave={(text) => set(i, { text })} className="flex-1 py-0.5 leading-relaxed" />
-            <Button variant="ghost" size="icon-xs" aria-label="Delete this fact" className="mt-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+            <Button variant="ghost" size="icon-xs" aria-label="Delete this fact" className="mt-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:mt-1.5 max-md:opacity-50 pointer-coarse:opacity-100"
               onClick={() => onChange(facts.filter((_, j) => j !== i), 'Fact deleted')}><Trash2 /></Button>
           </li>
         ))}

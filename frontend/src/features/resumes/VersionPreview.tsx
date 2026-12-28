@@ -16,9 +16,9 @@ export function VersionPreview({ versionId, actions }: { versionId: number; acti
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-[13px]">Saved {dateTime(v.saved_at)}{v.sent && <span className="text-ok font-medium"> · the version you sent</span>}</p>
-        <div className="flex gap-2">{actions}<DownloadButtons path={`/versions/${v.id}/download`} /></div>
+        <div className="flex gap-2 max-md:flex-wrap">{actions}<DownloadButtons path={`/versions/${v.id}/download`} /></div>
       </div>
-      <ResumePaper resume={v.resume} theme={themeOf(v.resume, themes)} />
+      <ResumePaper resume={v.resume} theme={themeOf(v.resume, themes)} className="max-md:-mx-4 max-md:rounded-none" />
     </div>
   )
 }

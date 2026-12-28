@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertCircle, ArrowLeft, Braces, Check, History, Loader2, Sparkles } from 'lucide-react'
+import { AlertCircle, Braces, Check, History, Loader2, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useBlocker, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -8,10 +8,10 @@ import { toastError } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DetailDrawer } from '@/components/DetailDrawer'
 import { EmptyState } from '@/components/EmptyState'
+import { Flyout } from '@/components/Flyout'
 import { JsonEditor } from '@/components/JsonEditor'
 import { PageHeader } from '@/components/PageHeader'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DraftFromText } from '@/features/profile/DraftFromText'
 import { EntryDetail } from '@/features/profile/EntryDetail'
 import { NewEntryForm } from '@/features/profile/NewEntryForm'
@@ -22,6 +22,7 @@ import { type SavedProfile, type SaveStatus, useProfileDraft } from '@/features/
 import { dateTime } from '@/lib/format'
 import { isObj, type Json, mentionsEntry, type Obj, sectionTitle } from '@/lib/profile'
 import { ENTRY_SECTIONS, entryHeadline, SECTIONS } from '@/lib/profileSections'
+import { usePhone } from '@/lib/usePhone'
 import { cn } from '@/lib/utils'
 
 /** What a list item key names: an entry (`work:dell`), a new-entry form (`new:work`) or a section (`basics`). */
@@ -38,7 +39,8 @@ export function ProfilePage() {
   const { draft, problems, status } = p
   const [params, setParams] = useSearchParams()
   const item = params.get('item') ?? ''
-  const select = (key: string) => setParams(key ? { item: key } : {})
+  const phone = usePhone()  // where the list and what is picked from it are screens of their own
+  const select = (key: string) => setParams(key ? { item: key } : {}, { preventScrollReset: !phone })
   const [json, setJson] = useState(false)
   const [jsonValid, setJsonValid] = useState(true)
   const [history, setHistory] = useState(false)
@@ -104,8 +106,9 @@ export function ProfilePage() {
   return (
     <div className="mx-auto max-w-6xl pb-16">
       <PageHeader title="Profile" description="The facts every resume is built from. Changes save on their own."
-        actions={<>
-          <SaveState status={status} problems={problems} onRetry={p.saveNow} onShow={(id) => select(id)} profile={draft} />
+        back={item && '/profile'}
+        status={<SaveState status={status} problems={problems} onRetry={p.saveNow} onShow={(id) => select(id)} profile={draft} />}
+        more={<>
           <Button variant="outline" size="sm" className="bg-card" onClick={() => { setJson(false); select('add-from-text') }}><Sparkles />Add from text</Button>
           <Button variant="outline" size="sm" className="bg-card" onClick={() => setHistory(true)}><History />History</Button>
           <Button variant="ghost" size="sm" disabled={json && !jsonValid} onClick={() => setJson(!json)}><Braces />{json ? 'Back to forms' : 'Edit as JSON'}</Button>
@@ -116,10 +119,9 @@ export function ProfilePage() {
           onChange={(v, ok) => { setJsonValid(ok); if (ok && isObj(v as Json)) p.update(v as Obj) }} />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[280px_minmax(0,1fr)]">
-          <ProfileList profile={draft} problems={problems} selected={item || 'basics'} onSelect={select} onAdd={(section) => select(`new:${section}`)}
+          <ProfileList profile={draft} problems={problems} selected={item || (phone ? '' : 'basics')} onSelect={select} onAdd={(section) => select(`new:${section}`)}
             className={cn(item && 'max-md:hidden')} />
           <section className={cn('min-w-0', !item && 'max-md:hidden')} aria-live="polite">
-            <Button variant="ghost" size="sm" className="-ml-2 mb-2 md:hidden" onClick={() => select('')}><ArrowLeft />All of your profile</Button>
             {detail()}
           </section>
         </div>
@@ -164,11 +166,10 @@ function SaveState({ status, problems, onRetry, onShow, profile }: {
     return problem.startsWith('Skill ') || problem.includes('skillInventory') ? 'skills' : problem.startsWith('languages') ? 'languages' : problem.startsWith('basics') ? 'basics' : ''
   }
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-bad"><AlertCircle />Not saved: {problems.length} {problems.length === 1 ? 'problem' : 'problems'}</Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-96 space-y-2 text-[13px]">
+    <Flyout title="Not saved" align="end" className="w-96" trigger={
+      <Button variant="ghost" size="sm" className="text-bad"><AlertCircle />Not saved<span className="max-md:sr-only">: {problems.length} {problems.length === 1 ? 'problem' : 'problems'}</span></Button>
+    }>
+      <div className="space-y-2 text-[13px]">
         <p className="text-muted-foreground">Fix these and your changes save on their own.</p>
         <ul className="space-y-1">
           {problems.map((problem) => {
@@ -178,7 +179,7 @@ function SaveState({ status, problems, onRetry, onShow, profile }: {
               : <span className="text-bad">{problem}</span>}</li>
           })}
         </ul>
-      </PopoverContent>
-    </Popover>
+      </div>
+    </Flyout>
   )
 }

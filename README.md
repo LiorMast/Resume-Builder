@@ -233,6 +233,24 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
 The resumes are read from `reference material/` (not in the repo). [components/README.md](components/README.md)
 documents every column, status, flag and provider option (Gemini, Groq, NVIDIA, Claude (Claude Code, `claude -p`)).
 
+### On a phone
+
+Start `scripts/serve-lan.sh` and open the address it prints. On a screen narrower than 768 px the same pages take a phone
+layout; a phone held sideways is usually wider and gets the PC one.
+
+- The bar at the bottom has the feed, Jobs, Add a job, Applications (with how many wait for you) and More, which holds the
+  other pages. It and the top bar slide away while you scroll down.
+- Filters, tools and details open in drawers. Swipe one down, press Back or tap beside it to close it.
+- On a job's page, tap a sentence to edit it: the resume above the drawer shows the change as you make it, and tapping
+  another sentence switches to that one.
+- Whatever opens a browser window (applying with the browser shown, signing in to a site, recording a macro) opens it on
+  the computer that runs the app.
+
+There is one app, not two: the shared components change shape. Build new screens from `PageHeader` (page title and
+buttons), `DataTable` (lists), `Flyout` (a few controls behind a button) and `DetailDrawer` (one row's details), and they
+work on both. For what only looks different on a phone use Tailwind's `max-md:`, and `usePhone()` only where it needs a
+different component. `frontend/src/test-phone.tsx` makes a test see the phone layout.
+
 ## Layout
 
 | Path | Contents |

@@ -1,8 +1,8 @@
 import { X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { Flyout } from '@/components/Flyout'
 import { InlineEdit } from '@/components/InlineEdit'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 
 export interface PillItem {
@@ -52,9 +52,9 @@ export function PillPanel({ title, items, onAdd, onRemove, renderEditor, onRenam
       </header>
       <div className="flex flex-wrap items-center gap-1.5 p-3">
         {items.map((item) => <Pill key={item.key} item={item} onRemove={() => onRemove(item.key)} editor={renderEditor} />)}
-        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={addPlaceholder} aria-label={`${addPlaceholder} (${title})`} dir="auto"
+        <input value={draft} enterKeyHint="done" onChange={(e) => setDraft(e.target.value)} placeholder={addPlaceholder} aria-label={`${addPlaceholder} (${title})`} dir="auto"
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } if (e.key === 'Escape') setDraft('') }}
-          className="placeholder:text-muted-foreground focus:ring-ring/50 h-7 w-32 rounded-full border border-dashed bg-transparent px-3 text-xs outline-none focus:w-44 focus:border-solid focus:ring-2" />
+          className="placeholder:text-muted-foreground focus:ring-ring/50 h-7 w-32 rounded-full border border-dashed bg-transparent px-3 text-xs outline-none focus:w-44 focus:border-solid focus:ring-2 max-md:h-8 max-md:text-base" />
       </div>
     </section>
   )
@@ -63,19 +63,18 @@ export function PillPanel({ title, items, onAdd, onRemove, renderEditor, onRenam
 function Pill({ item, onRemove, editor }: { item: PillItem; onRemove: () => void; editor: Props['renderEditor'] }) {
   const [open, setOpen] = useState(false)
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <span className={cn('group ring-border inline-flex h-7 items-center rounded-full text-xs ring-1 ring-inset', item.className)}>
-        <PopoverTrigger asChild>
-          <button type="button" title={item.title} dir="auto" className="hover:bg-accent/60 h-full rounded-full py-0.5 pr-1.5 pl-3 focus-visible:outline-2">
-            {item.label}
-          </button>
-        </PopoverTrigger>
-        <button type="button" aria-label={`Remove ${item.label}`} onClick={onRemove}
-          className="text-muted-foreground hover:bg-bad/15 hover:text-bad mr-1 grid size-5 place-items-center rounded-full opacity-40 group-hover:opacity-100 focus-visible:opacity-100">
-          <X className="size-3" />
+    <span className={cn('group ring-border inline-flex h-7 items-center rounded-full text-xs ring-1 ring-inset max-md:h-8 max-md:text-[13px]', item.className)}>
+      <Flyout open={open} onOpenChange={setOpen} title={item.label} align="start" className="w-80" trigger={
+        <button type="button" title={item.title} dir="auto" className="hover:bg-accent/60 h-full rounded-full py-0.5 pr-1.5 pl-3 focus-visible:outline-2">
+          {item.label}
         </button>
-      </span>
-      <PopoverContent align="start" className="w-80 space-y-3">{editor(item.key, () => setOpen(false))}</PopoverContent>
-    </Popover>
+      }>
+        <div className="space-y-3">{editor(item.key, () => setOpen(false))}</div>
+      </Flyout>
+      <button type="button" aria-label={`Remove ${item.label}`} onClick={onRemove}
+        className="text-muted-foreground hover:bg-bad/15 hover:text-bad mr-1 grid size-5 place-items-center rounded-full opacity-40 group-hover:opacity-100 focus-visible:opacity-100 max-md:size-7">
+        <X className="size-3" />
+      </button>
+    </span>
   )
 }

@@ -52,7 +52,7 @@ export function EntryDetail({ section, entry, problems, onChange, onDelete }: Pr
         </div>
         <ConfirmDialog destructive title={`Delete ${title}?`} confirm={`Delete ${spec.singular}`} onConfirm={onDelete}
           description={`It is removed from your profile${facts.length ? ` with its ${facts.length} ${facts.length === 1 ? 'fact' : 'facts'}` : ''}. You can undo this right after.`}
-          trigger={<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-bad"><Trash2 />Delete</Button>} />
+          trigger={<Button variant="ghost" size="sm" className="text-muted-foreground hover:text-bad"><Trash2 /><span className="max-md:sr-only">Delete</span></Button>} />
       </header>
 
       {problems.length > 0 && (
@@ -105,7 +105,7 @@ function MoreDetails({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="space-y-3">
-      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 font-medium">
+      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 font-medium max-md:min-h-11">
         <ChevronRight className={cn('size-4 transition-transform', open && 'rotate-90')} />More details
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-4">{children}</CollapsibleContent>

@@ -13,7 +13,7 @@ export function KeywordChips({ keywords, tone = 'plain', onHover, onClick, activ
   if (!keywords.length) return null
   const Tag = onClick ? 'button' : 'span'
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className={cn('flex flex-wrap gap-1', onClick && 'max-md:gap-1.5')}>
       {keywords.map((k) => (
         <Tag
           key={k}
@@ -26,7 +26,7 @@ export function KeywordChips({ keywords, tone = 'plain', onHover, onClick, activ
           className={cn(
             'rounded-md px-1.5 py-0.5 text-xs ring-1 ring-inset transition-colors',
             tone === 'gap' ? 'bg-bad/8 text-bad ring-bad/30' : 'bg-card text-foreground ring-border',
-            onClick && 'cursor-pointer hover:ring-foreground/40 focus-visible:outline-2',
+            onClick && 'max-md:min-h-8 max-md:px-2.5 max-md:text-[13px] cursor-pointer hover:ring-foreground/40 focus-visible:outline-2',
             active === k && 'bg-mark text-[#1a1a1a] ring-transparent',
           )}
         >

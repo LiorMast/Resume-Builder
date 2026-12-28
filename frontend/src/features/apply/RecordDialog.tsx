@@ -10,6 +10,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { ComputerNote } from '@/features/apply/ComputerNote'
 import { defaultPattern, lastClick, STEP_LABEL, targetText, valueParts } from '@/lib/apply'
 
 const SENDS = ['click', 'dblclick', 'press']
@@ -40,6 +41,7 @@ export function RecordDialog({ onClose }: { onClose: () => void }) {
           Sign in to the site first (Sign in to a site), so the recording has no password. Then apply the way you
           always do, and close the recorder window.
         </p>
+        <ComputerNote />
         <DialogFooter>
           <Button type="submit" disabled={!url.trim() || start.isPending}>Start recording</Button>
         </DialogFooter>

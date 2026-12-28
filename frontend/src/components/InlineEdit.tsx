@@ -21,7 +21,7 @@ export function InlineEdit({ value, onSave, placeholder, className, required, mu
     if (v === value || (required && !v)) setDraft(value)
     else onSave(v)
   }
-  const box = 'col-start-1 row-start-1 rounded-md px-1'
+  const box = 'col-start-1 row-start-1 rounded-md px-1 max-md:py-2'
   const field = {
     value: draft,
     placeholder,
@@ -37,7 +37,7 @@ export function InlineEdit({ value, onSave, placeholder, className, required, mu
       multiline && 'resize-none overflow-hidden'),
   }
   return (
-    <span className={cn('-mx-1 max-w-full align-top', multiline ? 'grid' : 'inline-grid', className)}>
+    <span className={cn('-mx-1 max-w-full align-top max-md:text-base', multiline ? 'grid' : 'inline-grid', className)}>
       <span aria-hidden className={cn(box, 'invisible', multiline ? 'break-words whitespace-pre-wrap' : 'whitespace-pre')}>{draft || placeholder}&nbsp;</span>
       {multiline ? <textarea rows={1} {...field} /> : <input size={1} {...field} />}
     </span>

@@ -1,5 +1,5 @@
 // TanStack Query hooks: one per thing the pages read, plus a shared mutation for job changes.
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from './client'
 import { isActive } from '@/lib/apply'
@@ -43,9 +43,16 @@ export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: ()
 export const useThemes = () => useQuery({ queryKey: keys.themes, queryFn: () => api<Theme[]>('/themes') })
 
 export interface FeedQuery { facets: Facets; show: FeedShow; sort: FeedSort; page: number }
-/** One page of the job feed; the last answer stays on screen while the next one loads. */
+/** The job feed from page `q.page` on: one page at first, and the next with each `fetchNextPage`. The last answer stays on
+ *  screen while a new one loads. */
 export const useFeedSearch = (q: FeedQuery) =>
-  useQuery({ queryKey: [...keys.feed, 'search', q], queryFn: () => api<FeedSearch>('/feed/search', { json: q }), placeholderData: keepPreviousData })
+  useInfiniteQuery({
+    queryKey: [...keys.feed, 'search', q],
+    queryFn: ({ pageParam }) => api<FeedSearch>('/feed/search', { json: { ...q, page: pageParam } }),
+    initialPageParam: q.page,
+    getNextPageParam: (last) => (last.page < last.n_pages - 1 ? last.page + 1 : undefined),
+    placeholderData: keepPreviousData,
+  })
 export const useFeedProfile = () => useQuery({ queryKey: keys.feedProfile, queryFn: () => api<FeedProfile>('/feed/profile') })
 export const useFeedCompanies = () => useQuery({ queryKey: keys.feedCompanies, queryFn: () => api<FeedCompanies>('/feed/companies') })
 /** The background fetch's status, asked again every 1.5 s while it runs. */

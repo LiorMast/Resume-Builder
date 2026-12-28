@@ -25,6 +25,10 @@ export function withPreview(resume: Resume, items: PreviewItem[]): Resume {
 /** The resume's theme; the default (the first) when it has none, or one that is gone. */
 export const themeOf = (resume: Resume, themes: Theme[]) => themes.find((t) => t.id === resume.theme) ?? themes[0]
 
+/** The entry a slot's sentence is under, '' for the summary. */
+export const entryOf = (resume: Resume, slot: string) =>
+  resume.sections.flatMap((s) => s.entries).find((e) => e.bullets.some((b) => b.slot === slot))?.title ?? ''
+
 /** Whether the resume still has this slot (the summary or a bullet). */
 export const hasSlot = (resume: Resume, slot: string) =>
   resume.summary.slot === slot || resume.sections.some((s) => s.entries.some((e) => e.bullets.some((b) => b.slot === slot)))

@@ -116,7 +116,7 @@
 }
 
 /* Phones. Not the printed copy: it must measure the same on every screen. */
-@media (max-width: 720px) {
+@media (max-width: 767.98px) {
   .paper:not(.paper-print) {
     --page-x: 20px;
     --page-y: 24px;

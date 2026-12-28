@@ -30,6 +30,15 @@ export function QueueTab({ selected, onOpen }: { selected: number | null; onOpen
               rowKey={(a) => a.id}
               selectedKey={selected}
               onRowClick={(a) => onOpen(a.id)}
+              card={(a) => (
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-3" dir="auto">
+                    <div className="min-w-0"><div className="font-medium">{a.job_title}</div>
+                      <div className="text-muted-foreground truncate text-[13px]">{[a.company, siteLabel(a.recipe, recipes)].filter(Boolean).join(' · ')}{a.dry_run && ' · dry run'}</div></div>
+                    <ApplicationChip application={a} />
+                  </div>
+                  {(a.needs || a.error) && <p className="text-muted-foreground line-clamp-2 text-[13px]">{a.needs || a.error}</p>}
+                </div>)}
               columns={[
                 { header: 'Job', cell: (a) => (
                   <div dir="auto"><div className="font-medium">{a.job_title}</div><div className="text-muted-foreground text-[13px]">{a.company}</div></div>) },

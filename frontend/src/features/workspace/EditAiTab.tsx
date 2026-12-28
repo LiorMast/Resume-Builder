@@ -39,7 +39,7 @@ export function EditAiTab({ jobId, slot, label, text, isSummary, onTake }: Props
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-1.5">
+      <div className="flex gap-1.5 max-md:flex-col">
         <Input value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Optional: shorter, lead with Python…" className="bg-card h-8" />
         <ProviderSelect value={provider} onChange={setProvider} />
       </div>

@@ -41,8 +41,8 @@ export function PartsPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader title="Parts" description="Every summary, bullet, project and skills line found in your resumes, with its fact-check status." />
       <div className="mb-3">
-        <FilterBar active={active} onClear={() => { setQ(''); setFacets(EMPTY); setKw([]); setPage(1) }}>
-          <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="Words in the text" className="w-64" />
+        <FilterBar active={active} onClear={() => { setQ(''); setFacets(EMPTY); setKw([]); setPage(1) }}
+          search={<SearchInput value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="Words in the text" className="w-64" />}>
           {FACETS.map((f) => (
             <FacetSelect key={f.key} label={f.label} selected={facets[f.key]} onChange={(v) => set({ [f.key]: v })}
               options={Object.entries(data?.facets[f.key] ?? {}).map(([value, count]) => ({ value, count, label: f.key === 'section' ? sectionLabel(value) : value }))} />
@@ -53,6 +53,12 @@ export function PartsPage() {
       </div>
       <DataTable rows={data?.rows ?? []} rowKey={(p) => p.part_id} onRowClick={setOpen} selectedKey={open?.part_id}
         empty="No part matches these filters."
+        card={(p) => (
+          <div className="space-y-1.5">
+            <p className="line-clamp-3 leading-snug" dir="auto">{text(p)}</p>
+            <div className="text-muted-foreground flex items-center gap-2 text-xs"><StatusBadge status={p.status} />
+              <span className="truncate">{[sectionLabel(p.section), p.entity, `used in ${p.uses}`].filter(Boolean).join(' · ')}</span></div>
+          </div>)}
         page={data && { page, size: 50, total: data.total, onPage: setPage }}
         columns={[
           { header: 'Text', cell: (p) => <p className="max-w-xl whitespace-normal" dir="auto">{text(p)}</p> },
