@@ -502,6 +502,10 @@ export interface ApplicationSummary {
   updated_at: string
   submitted_at: string | null
   heartbeat_at: string | null
+  /** The batch it was sent in; null when sent by hand. */
+  batch: number | null
+  /** Its turn in the queue: 0 by hand, 1 batch, 2 the batch's LinkedIn postings, 3 second try. */
+  turn: number
 }
 
 /** One try to repair a failed application: the kind of fix, what it did, and the status it led to (or 'refused'). */
@@ -538,6 +542,22 @@ export interface ApplicationList {
   applications: ApplicationSummary[]
   /** How many wait for you (review, needs you, check if sent). */
   needs_you: number
+  /** The step the running application is in; null when there is none. */
+  doing: Doing | null
+}
+
+/** A step under way, and for how long. */
+export interface Doing {
+  id: number
+  step: string
+  seconds: number
+}
+
+/** What starting a batch did (POST /batches). */
+export interface BatchStarted {
+  batch: number | null
+  added: number
+  left_out: { title: string; company: string; reason: string }[]
 }
 
 /** A field of the field bank, with the value it resolves to now. */
