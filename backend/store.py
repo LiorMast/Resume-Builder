@@ -13,7 +13,7 @@ from sqlalchemy import bindparam, delete, func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend.apply.model import ACTIVE, SENT
+from backend.apply.model import ACTIVE, AGAIN, BY_HAND, SENT
 from backend.db import (application_events, applications, documents, engine, feed_postings, job_links, jobs, keyword_index, llm_cache, parts,
                         profile_versions, resume_versions)
 from tools.keywords import INDEX_COLUMNS, parse_keywords
@@ -449,22 +449,36 @@ def _blocking(c, job_id: int, dry_run: bool):
                      .order_by(applications.c.id.desc()).limit(1)).first()
 
 
-def create_application(job_id: int, version_id: int, *, mode: str, dry_run: bool, recipe: str = "") -> dict:
+def create_application(job_id: int, version_id: int | None, *, mode: str, dry_run: bool, recipe: str = "",
+                       batch: int | None = None, turn: int = BY_HAND) -> dict:
     """Queue an application. Raises ApplicationActive when the job has one in progress, or (unless `dry_run`) one
-    that was sent."""
+    that was sent. One of a batch may have no resume version yet."""
     try:
         with engine().begin() as c:
             row = _blocking(c, job_id, dry_run)
             if row is not None:
                 raise ApplicationActive(row.id, sent=row.status in SENT)
             app_id = c.execute(insert(applications).values(job_id=job_id, version_id=version_id, mode=mode,
-                                                           dry_run=dry_run, recipe=recipe)
+                                                           dry_run=dry_run, recipe=recipe, batch=batch, turn=turn)
                                .returning(applications.c.id)).scalar()
     except IntegrityError:  # another Send got in first
         with engine().connect() as c:
             row = _blocking(c, job_id, True)
         raise ApplicationActive(row.id if row else None) from None
     return get_application(app_id)
+
+
+def next_batch() -> int:
+    """The number a batch sent now gets: the newest batch's while the app still has work on it, so that what is added
+    meanwhile joins it, else one more. An application that waits for the user is no such work."""
+    with engine().connect() as c:
+        newest = c.execute(select(func.max(applications.c.batch))).scalar()
+        if newest is None:
+            return 1
+        busy = c.execute(select(applications.c.id).where(
+            applications.c.batch == newest,
+            applications.c.status.in_(("queued", "preparing", "approved", "submitting"))).limit(1)).first()
+    return newest if busy else newest + 1
 
 
 def _with_job(q):
@@ -496,13 +510,15 @@ def update_application(app_id: int, **fields) -> None:
 
 
 def claim_application() -> dict | None:
-    """Take the next application for the worker: attended ones first, then approved ones, then the oldest queued.
+    """Take the next application for the worker: attended ones first, then approved ones (but not second tries), then
+    the lowest turn, the oldest first.
     queued → preparing, approved → submitting; the heartbeat starts. Safe against a second worker."""
     with engine().begin() as c:
         row = c.execute(select(applications.c.id, applications.c.status)
                         .where(applications.c.status.in_(("queued", "approved")))
-                        .order_by(applications.c.attended.desc(), (applications.c.status == "approved").desc(),
-                                  applications.c.id)
+                        .order_by(applications.c.attended.desc(),
+                                  ((applications.c.status == "approved") & (applications.c.turn < AGAIN)).desc(),
+                                  applications.c.turn, applications.c.id)
                         .limit(1).with_for_update(skip_locked=True)).first()
         if row is None:
             return None

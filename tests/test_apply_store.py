@@ -4,6 +4,7 @@ import datetime as dt
 import pytest
 
 from backend import cli, store
+from backend.apply.model import AGAIN, IN_BATCH, LAST
 
 pytestmark = pytest.mark.usefixtures("db")
 
@@ -122,3 +123,37 @@ def test_clear_all_and_export_leave_no_apply_data(tmp_path):
     assert not any("123456789" in p.read_text("utf-8", errors="ignore") for p in tmp_path.rglob("*") if p.is_file())
     store.clear_all()
     assert store.list_applications() == []
+
+
+def _in_queue(title, status="queued", attended=False, **kw):
+    job_id, v = _job_and_version(title)
+    app = store.create_application(job_id, v, mode="auto", dry_run=False, **kw)
+    store.update_application(app["id"], status=status, attended=attended)
+    return app["id"]
+
+
+def test_the_queue_takes_turns():
+    again = _in_queue("again", "approved", batch=1, turn=AGAIN)  # last, though you approved it
+    linkedin = _in_queue("linkedin", batch=1, turn=LAST)
+    first, second = _in_queue("first", batch=1, turn=IN_BATCH), _in_queue("second", batch=1, turn=IN_BATCH)
+    by_hand = _in_queue("by hand")
+    approved = _in_queue("approved", "approved", batch=1, turn=IN_BATCH)
+    here = _in_queue("here", attended=True, batch=1, turn=LAST)
+    assert [store.claim_application()["id"] for _ in range(7)] == [here, approved, by_hand, first, second, linkedin,
+                                                                   again]
+
+
+def test_a_batch_is_joined_while_it_has_work_left():
+    assert store.next_batch() == 1
+    a = _in_queue("a", batch=1, turn=IN_BATCH)
+    _in_queue("b", "review", batch=1, turn=IN_BATCH)  # waits for you: no work of the app's
+    for status, number in (("queued", 1), ("preparing", 1), ("approved", 1), ("submitting", 1), ("submitted", 2),
+                           ("failed", 2)):
+        store.update_application(a, status=status)
+        assert store.next_batch() == number, status
+
+
+def test_a_batch_application_starts_without_a_version():
+    app = store.create_application(store.create_job(title="Dev"), None, mode="auto", dry_run=False, batch=3, turn=LAST)
+    assert (app["version_id"], app["batch"], app["turn"]) == (None, 3, LAST)
+    assert store.list_applications()[0]["batch"] == 3

@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import os
 
-from sqlalchemy import (Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, MetaData, Table, Text,
-                        UniqueConstraint, create_engine, func, text)
+from sqlalchemy import (Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, MetaData, SmallInteger,
+                        Table, Text, UniqueConstraint, create_engine, func, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSON, JSONB
 from sqlalchemy.engine import Engine
 
@@ -128,8 +128,9 @@ feed_postings = Table(
 # Applications sent (or being sent) by the auto-apply worker: one row per attempt. `questions` and `answers` are the
 # form as read and what was (or will be) filled in; `needs` says what the user must do, `waiting_for` what a run is
 # waiting for right now ('', 'code', 'captcha', 'login'). `diagnosis` is what the self-repair found after a failure
-# (backend/apply/healing.py), `fix` the repair its runs use (backend/apply/fixes.py). See backend/apply/model.py for
-# the shapes and statuses.
+# (backend/apply/healing.py), `fix` the repair its runs use (backend/apply/fixes.py). `batch` numbers the applications
+# sent together (null: asked for alone), `turn` says when the queue takes it. See backend/apply/model.py for the shapes,
+# statuses and turns.
 applications = Table(
     "applications", metadata,
     Column("id", Integer, primary_key=True),
@@ -145,7 +146,9 @@ applications = Table(
     _now("created_at"),
     _now("updated_at"),
     Column("submitted_at", DateTime(timezone=True)),
-    Column("heartbeat_at", DateTime(timezone=True)))
+    Column("heartbeat_at", DateTime(timezone=True)),
+    Column("batch", Integer),
+    Column("turn", SmallInteger, nullable=False, server_default=text("0")))
 
 # At most one application in progress per job, even when Send is pressed twice at once.
 Index("ix_applications_one_active", applications.c.job_id, unique=True,

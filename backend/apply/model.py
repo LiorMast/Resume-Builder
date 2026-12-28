@@ -17,6 +17,9 @@ KINDS = ("text", "long_text", "number", "date", "choice", "multi_choice", "yes_n
 PROVENANCE = ("bank", "profile", "file", "guessed", "ai_mapped", "ai_option", "ai_drafted", "missing", "blank")
 WAITING = ("", "code", "captcha", "login")
 MODES = ("auto", "review")
+# an application's turn in the queue, the lowest first: asked for by hand, one of a batch, a batch's LinkedIn
+# postings, a second try
+BY_HAND, IN_BATCH, LAST, AGAIN = 0, 1, 2, 3
 
 # fix_tries: how often a failed application is tried again with a fix (0: it is only diagnosed); code_tries: how many of
 # those, the last ones, run the recipe rewritten rather than with steps added
