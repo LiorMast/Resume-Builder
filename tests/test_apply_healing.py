@@ -7,11 +7,12 @@ import pytest
 from backend import store
 from backend.apply import healing, runner, sites
 from backend.apply.browser import BrowserBusy
+from backend.apply.model import IN_BATCH
 from tests.fake_browser import FakeSession
 from tests.fake_llm import FakeClient
 from tests.test_apply_fixes import GOOD, reply, step
-from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, StartFailed, careful, ctx, new_app, q,  # noqa: F401
-                                     seeded)
+from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, StartFailed, batch_app, careful, ctx,  # noqa: F401
+                                     new_app, q, seeded)
 from tools.llm import LLMStop
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -37,8 +38,8 @@ def code(what="A new submit_button.", text=GOOD, **parts):
         "after_open", "fields", "after_fill", "next", "submit")}, "code": text}
 
 
-def heal(tmp_path, sessions, replies, **app_fields):
-    app, client = new_app(**app_fields), FakeClient(replies)
+def heal(tmp_path, sessions, replies, app=None, **app_fields):
+    app, client = app or new_app(**app_fields), FakeClient(replies)
     context = ctx(tmp_path, *sessions)
     context.recover = lambda *args: healing.recover(*args, client=client)
     (tmp_path / "scratch").mkdir(exist_ok=True)
@@ -135,6 +136,22 @@ def test_giving_up_ends_it_with_the_reason(tmp_path):
     got, client, context = heal(tmp_path, [FakeSession(KNOWN, **BROKEN)], [steps(give_up="The job is closed.")])
     assert got["status"] == "failed" and len(context.driver.opened) == 1 and got["diagnosis"]["tries"] == []
     assert got["diagnosis"]["note"] == "The job is closed."
+
+
+SEEN = dict(sent="yes", cause="The page says it was received.")
+
+
+@pytest.mark.parametrize("parts, tries, note", [
+    (dict(give_up="The job is closed."), 3, "The job is closed."),
+    (SEEN, 3, f"{healing.SENT['yes']} {SEEN['cause']}"),
+    (SEEN, 0, f"{healing.SENT['yes']} {SEEN['cause']}"),
+], ids=["gave up", "sent", "sent, no tries wanted"])
+def test_a_batch_job_that_was_sent_or_cannot_work_gets_no_second_try(tmp_path, parts, tries, note):
+    limits(tries, min(tries, 1))
+    got, _, context = heal(tmp_path, [FakeSession(KNOWN, **BROKEN)], [steps(**parts)], app=batch_app())
+    assert (got["status"], got["turn"], got["needs"]) == ("failed", IN_BATCH, "")
+    assert len(context.driver.opened) == 1 and got["diagnosis"]["tries"] == []
+    assert got["diagnosis"]["note"] == note and store.claim_application() is None
 
 
 def test_a_browser_that_will_not_start_is_diagnosed_but_not_retried(tmp_path):

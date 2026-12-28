@@ -132,6 +132,14 @@ def test_what_you_put_back_in_the_queue_goes_first(client, action):  # noqa: F81
     assert (got["turn"], got["batch"]) == (BY_HAND, 1)
 
 
+def test_submit_again_takes_a_batch_job_out_of_the_batch_turns(client):  # noqa: F811
+    """With no second try: it may have been sent once, so it is never sent again with nobody watching."""
+    _, app = _send(client)
+    store.update_application(app["id"], status="unsure", batch=1, turn=IN_BATCH)
+    got = client.post(f"/api/applications/{app['id']}/submit-again").json
+    assert (got["turn"], got["batch"], got["attended"]) == (BY_HAND, 1, True)
+
+
 @pytest.mark.parametrize("before, after", [(AGAIN, BY_HAND), (IN_BATCH, IN_BATCH)])
 def test_an_approval_keeps_its_turn_unless_it_was_the_second_try(client, before, after):  # noqa: F811
     _, app = _send(client)

@@ -225,7 +225,8 @@ def submit_again(app_id: int):
     """You checked: it wasn't sent. Fill and submit again, with you watching."""
     app = _app(app_id)
     _wrong_state(app, ("unsure",), "Only an application whose sending is unsure can be submitted again.")
-    store.update_application(app_id, status="approved", attended=True, needs="", error="")
+    # turn BY_HAND: it may have been sent once, so it must get no second try, which nobody would be watching
+    store.update_application(app_id, status="approved", attended=True, needs="", error="", turn=BY_HAND)
     worker.kick()
     return jsonify(_app(app_id))
 

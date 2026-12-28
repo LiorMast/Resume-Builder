@@ -535,10 +535,12 @@ def _one_more_try(app: dict, failure: Failure) -> bool:
 
 def settle(app: dict, failure: Failure) -> None:
     """Write what became of an application (as it was claimed) that didn't get through; a fix it ran with didn't help,
-    so it goes."""
+    so it goes. A failure never overrides a cancel or a Retry made meanwhile; what may have been sent is always
+    written, so that it can't be hidden."""
     status, fields = failure.status, failure.fields
+    if status == "failed":
+        still_wanted(app["id"])
     if _one_more_try(app, failure):
-        still_wanted(app["id"])  # one you cancelled meanwhile must not come back
         status = "approved" if app["status"] == "submitting" else "queued"
         fields = {**fields, "turn": AGAIN, "needs": ONE_MORE_TRY}
     store.update_application(app["id"], status=status, waiting_for="", fix=None, **fields)

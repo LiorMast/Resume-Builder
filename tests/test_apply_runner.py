@@ -884,12 +884,20 @@ def test_no_second_try_where_it_cannot_help(tmp_path, session, status):
     assert (got["status"], got["turn"]) == (status, IN_BATCH)
 
 
-def test_a_job_you_cancelled_while_its_page_broke_is_not_queued_again(tmp_path):
-    app = batch_app()
-    session = FakeSession(KNOWN, fail_on="fill",
-                          on_questions=lambda: store.update_application(app["id"], status="cancelled"))
-    got = once(tmp_path, app, session)
-    assert (got["status"], got["turn"]) == ("cancelled", IN_BATCH) and store.claim_application() is None
+@pytest.mark.parametrize("turn", [IN_BATCH, AGAIN])
+@pytest.mark.parametrize("change", [dict(status="cancelled"), dict(status="queued", turn=BY_HAND)],
+                         ids=["cancel", "retry"])
+def test_a_failure_never_overrides_what_you_did_while_the_page_broke(tmp_path, turn, change):
+    app = batch_app(turn, diagnosis={"tries": [{"kind": "steps"}]})
+
+    def you_step_in_and_the_page_breaks():  # at once, so no later look at the status on the way can notice
+        store.update_application(app["id"], **change)
+        raise RuntimeError("the page broke")
+
+    session = FakeSession(KNOWN, on_questions=you_step_in_and_the_page_breaks)
+    got = once(tmp_path, app, session, lambda app, context, failure: failure)  # a repair that didn't notice either
+    assert (got["status"], got["turn"], got["error"]) == (change["status"], change.get("turn", turn), "")
+    assert "failed" not in [kind for kind, _ in events(app["id"])]
 
 
 def test_a_job_sent_by_hand_gets_no_second_try(tmp_path):

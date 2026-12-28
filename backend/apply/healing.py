@@ -109,7 +109,8 @@ class _Repair:
             return None
 
     def is_final(self, reply: dict, kind: str) -> bool:
-        """Whether this is where it ends: nothing to try, nothing that could work, or it may have been sent."""
+        """Whether this is where it ends: nothing to try, nothing that could work, or it may have been sent. A failed
+        run that can't work, or that Claude thinks was sent, is explained: it isn't queued for another try either."""
         failure, view = self.failure, f"{SENT[reply['sent']]} {reply['cause']}"
         if failure.status == "unsure":
             failure.fields["needs"] = f"{failure.fields['needs']} {view}"
@@ -120,6 +121,10 @@ class _Repair:
                                        fields={"needs": f"{runner.NO_CONFIRMATION} {view}"})
             return True
         self.note = reply["give_up"]
+        if failure.status == "failed" and (reply["give_up"] or reply["sent"] == "yes"):
+            self.note = reply["give_up"] or view
+            self.failure = replace(failure, explained=True, passing=False)
+            return True
         return not kind or bool(reply["give_up"])
 
     def attempt(self, kind: str, reply: dict, which: str) -> None:
