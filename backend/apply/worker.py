@@ -44,6 +44,7 @@ _current: int | None = None
 _paused = threading.Event()     # the recorder wants the browser profile
 _released = threading.Event()   # ... and the worker has closed the browser
 _looking: set[int] = set()      # applications you marked as failed, while Claude looks into why
+_kicked = threading.Event()     # kicked while the thread was alive, perhaps after its last look for work
 
 
 def send(app_id: int, command: str, value: str = "") -> None:
@@ -94,8 +95,9 @@ def run_once(ctx: runner.Context) -> bool:
     try:
         runner.run(app, ctx)
     except BrowserBusy:
-        store.update_application(app["id"], status="approved" if app["status"] == "submitting" else "queued",
-                                 needs=BUSY)
+        if _still_its(app["id"]):
+            store.update_application(app["id"], status="approved" if app["status"] == "submitting" else "queued",
+                                     needs=BUSY)
         raise
     except Exception as e:
         _end_on_error(app["id"], e)
@@ -104,12 +106,17 @@ def run_once(ctx: runner.Context) -> bool:
     return True
 
 
+def _still_its(app_id: int) -> str | None:
+    """The application's status while it is still the run's to write; None once you cancelled it or put it back."""
+    status = (store.get_application(app_id) or {}).get("status")
+    return status if status in ("preparing", "submitting") else None
+
+
 def _end_on_error(app_id: int, e: Exception) -> None:
     """Close an application whose run an error of the app's own broke off. What you did meanwhile (cancel, Retry) holds,
     and what may have been sent is never called failed, which would let it be sent again."""
     timing.log.warning("#%s stopped by an error: %s", app_id, type(e).__name__)
-    status = (store.get_application(app_id) or {}).get("status")
-    if status not in ("preparing", "submitting"):
+    if not (status := _still_its(app_id)):
         return
     after, needs = ("unsure", runner.NO_CONFIRMATION) if status == "submitting" else ("failed", "")
     error = str(e) or type(e).__name__
@@ -183,6 +190,7 @@ def _loop() -> None:
     try:
         idle_since = time.monotonic()
         while True:
+            _kicked.clear()  # this round's look for work answers every kick so far
             try:
                 if _paused.is_set():
                     _hold_for_recorder()
@@ -190,7 +198,8 @@ def _loop() -> None:
                 did = _round()
             except Exception as e:  # a busy browser too: whatever it is, the queue goes on
                 timing.log.warning("the queue waits after %s", type(e).__name__)
-                _paused.wait(BUSY_WAIT)  # cut short when the recorder wants the browser
+                if _paused.wait(BUSY_WAIT):  # cut short: the recorder wants the browser
+                    time.sleep(IDLE_SLEEP)  # a hold that keeps failing must not spin
                 idle_since = time.monotonic()  # something may be waiting: this was not idle time
                 continue
             if did:
@@ -206,6 +215,8 @@ def _loop() -> None:
         _released.set()
         with _lock:
             _thread = None
+        if _kicked.is_set():  # only now, with the browser closed: two threads never share it
+            kick()
 
 
 def is_running() -> bool:
@@ -214,7 +225,8 @@ def is_running() -> bool:
 
 
 def kick() -> None:
-    """Start the worker unless it is running (or switched off with APPLY_WORKER=0, as in the tests)."""
+    """Start the worker unless it is running (or switched off with APPLY_WORKER=0, as in the tests). A running one is
+    told, so that one about to end starts again."""
     global _thread
     if os.environ.get("APPLY_WORKER") == "0":
         return
@@ -222,6 +234,8 @@ def kick() -> None:
         if _thread is None or not _thread.is_alive():
             _thread = threading.Thread(target=_loop, name="apply-worker", daemon=True)
             _thread.start()
+        else:
+            _kicked.set()
 
 
 def look_into(app: dict, details: str) -> None:

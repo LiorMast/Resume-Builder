@@ -1,4 +1,5 @@
 """The worker: claiming and running applications, commands from the API, and the off switch (needs Postgres)."""
+import datetime as dt
 import shutil
 import threading
 import time
@@ -8,8 +9,9 @@ import pytest
 from backend import store
 from backend.apply import runner, timing, worker
 from backend.apply.browser import BUSY, BrowserBusy
+from backend.apply.model import BY_HAND
 from tests.fake_browser import FakeDriver, FakeSession
-from tests.test_apply_runner import KNOWN, URL, in_batch, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
+from tests.test_apply_runner import FIX, KNOWN, URL, in_batch, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
 
 pytestmark = pytest.mark.usefixtures("db")
 
@@ -278,3 +280,161 @@ def test_a_hung_picture_is_ended_too(monkeypatch):
         now[0] += worker.STEP_LIMIT + 1
         worker.end_a_hung_step()
     assert killed
+
+
+@pytest.mark.parametrize("meanwhile", [dict(status="cancelled"), dict(status="queued", turn=BY_HAND)])
+def test_what_you_did_while_the_resume_was_built_holds_at_a_busy_browser(tmp_path, monkeypatch, meanwhile):
+    app_id = in_batch()
+    build = runner.resumes.build
+
+    def build_while_you_click(job, client):
+        store.update_application(app_id, **meanwhile)  # Cancel, or Retry after it
+        return build(job, client)
+    monkeypatch.setattr(runner.resumes, "build", build_while_you_click)
+    with pytest.raises(BrowserBusy):
+        worker.run_once(ctx(tmp_path, BusyDriver()))
+    got = store.get_application(app_id)
+    assert {name: got[name] for name in meanwhile} == meanwhile and got["needs"] == ""
+
+
+def test_a_busy_browser_keeps_you_watching(tmp_path):
+    app = queued(attended=True)
+    with pytest.raises(BrowserBusy):
+        worker.run_once(ctx(tmp_path, BusyDriver()))
+    assert store.get_application(app["id"])["attended"] is True
+
+
+class Dies(BaseException):
+    """The app's process ending: nothing in it gets to write."""
+
+
+class FillSession(FakeSession):
+    """Its fill ends with `error`, the form perhaps sent already."""
+    def __init__(self, error):
+        super().__init__(KNOWN)
+        self.error = error
+
+    def fill(self, questions, answers, files):
+        raise self.error
+
+
+def test_a_repaired_run_cut_off_while_filling_is_unsure_after_a_restart(tmp_path):
+    app = queued(fix=FIX)
+    with pytest.raises(Dies):
+        worker.run_once(ctx(tmp_path, FakeDriver([FillSession(Dies())])))
+    store.repair_stale(dt.timedelta(0))
+    assert store.get_application(app["id"])["status"] == "unsure"
+
+
+def test_an_error_of_the_apps_own_after_a_fix_filled_leaves_it_unsure(tmp_path):
+    def broken(app, ctx, failure):
+        raise RuntimeError("a bug")
+    app = queued(fix=FIX)
+    context = ctx(tmp_path, FakeDriver([FillSession(RuntimeError("the page broke"))]))
+    context.recover = broken
+    assert worker.run_once(context) is True
+    got = store.get_application(app["id"])
+    assert (got["status"], got["needs"]) == ("unsure", runner.NO_CONFIRMATION)
+
+
+def test_a_cancel_made_just_before_a_fix_fills_holds(tmp_path):
+    app = queued(fix=FIX)
+
+    class CancelledAtTheLastLook(FakeSession):
+        def values(self):
+            store.update_application(app["id"], status="cancelled")
+            return super().values()
+    session = CancelledAtTheLastLook(KNOWN)
+    assert worker.run_once(ctx(tmp_path, FakeDriver([session]))) is True
+    assert store.get_application(app["id"])["status"] == "cancelled"
+    assert session.filled_with is None and not session.submitted
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """The worker really started by kick(), in its own thread, with nothing to wait for once idle."""
+    monkeypatch.setenv("APPLY_WORKER", "1")
+    for name, value in dict(IDLE_EXIT=0, IDLE_SLEEP=0.01, PAUSE=(0, 0)).items():
+        monkeypatch.setattr(worker, name, value)
+    monkeypatch.setattr(store, "repair_stale", lambda age: None)
+
+
+def until(what, seconds=3):
+    deadline = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < deadline, "it never happened"
+        time.sleep(0.01)
+
+
+def test_a_kick_while_the_loop_is_ending_is_not_lost(started, monkeypatch):
+    seen, closing, go = [], threading.Event(), threading.Event()
+
+    class SlowToClose:
+        def close(self):
+            closing.set()
+            go.wait(5)
+            seen.append(("closed", threading.current_thread()))
+
+    def run_once(ctx):
+        seen.append(("round", threading.current_thread()))
+        return False
+    monkeypatch.setattr(worker, "_browser", SlowToClose())
+    monkeypatch.setattr(worker, "run_once", run_once)
+    worker.kick()
+    try:
+        assert closing.wait(3)
+        worker.kick()  # something queued while Chrome is still closing
+    finally:
+        go.set()
+    until(lambda: len(seen) == 4 and not worker.is_running())
+    assert [kind for kind, _ in seen] == ["round", "closed"] * 2  # never two threads at the browser
+    assert seen[0][1] is not seen[2][1]
+
+
+def test_the_recorder_gets_the_browser_while_an_error_is_waited_out(started, monkeypatch):
+    monkeypatch.setattr(worker, "BUSY_WAIT", 30)
+    failed = threading.Event()
+
+    def run_once(ctx):
+        if not failed.is_set():
+            failed.set()
+            raise RuntimeError("the database went away")
+        return False
+    monkeypatch.setattr(worker, "run_once", run_once)
+    worker.kick()
+    try:
+        assert failed.wait(3)
+        began = time.monotonic()
+        assert worker.release_browser(5) is True and time.monotonic() - began < 2
+    finally:
+        worker.resume_browser()
+    until(lambda: not worker.is_running())
+
+
+def test_a_hold_that_keeps_failing_does_not_spin(loop, monkeypatch):
+    paused, holds, slept = threading.Event(), [], []
+    paused.set()
+
+    def hold():
+        holds.append(True)
+        if len(holds) == 3:
+            paused.clear()
+        raise RuntimeError("Chrome would not close")
+    monkeypatch.setattr(worker, "_paused", paused)
+    monkeypatch.setattr(worker, "_hold_for_recorder", hold)
+    monkeypatch.setattr(worker, "IDLE_SLEEP", 7)
+    monkeypatch.setattr(worker.time, "sleep", slept.append)
+    loop()
+    assert slept[:2] == [7, 7]  # the third hold has been told to go on: its wait is not cut short
+
+
+def test_a_failed_round_leaves_no_scratch_folder(loop, monkeypatch):
+    real, folders = worker.context, []
+
+    def context():
+        made = real()
+        folders.append(made.folder)
+        return made
+    monkeypatch.setattr(worker, "context", context)
+    loop(BrowserBusy(BUSY), RuntimeError("the database went away"))
+    assert len(folders) == 3 and not any(folder.exists() for folder in folders)

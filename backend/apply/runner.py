@@ -386,6 +386,9 @@ class _Run:
             return []
         with timing.step("fill"):
             before = self.session.values()
+        still_wanted(self.id)
+        # the fix may send the form from here on: cut off, this run must be found unsure, never queued or failed
+        store.update_application(self.id, status="submitting")
         self.fix_filled = True
         with timing.step("fill"):
             self.session.fill(questions, answers, files)
@@ -583,7 +586,7 @@ def settle(app: dict, failure: Failure) -> None:
 
 def run(app: dict, ctx: Context) -> None:
     """Take a claimed application (status preparing or submitting) as far as it can go. A busy browser raises
-    BrowserBusy: the worker puts the application back and stops."""
+    BrowserBusy: the worker puts the application back, still attended if it was, and tries again later."""
     try:
         with timing.run(app["id"]):
             store.update_application(app["id"], needs="", error="")  # what an earlier try left
@@ -598,7 +601,4 @@ def run(app: dict, ctx: Context) -> None:
     except _Cancelled:
         store.update_application(app["id"], status="cancelled", waiting_for="", needs="")
         store.add_event(app["id"], "cancelled", "Cancelled.")
-    except browser.BrowserBusy:
-        store.update_application(app["id"], attended=False)
-        raise
     store.update_application(app["id"], attended=False)
