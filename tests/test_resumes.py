@@ -11,7 +11,9 @@ pytestmark = pytest.mark.usefixtures("db")
 
 def test_build_saves_the_resume_the_job_page_shows(client):
     view = _job(client)
-    version = resumes.build(store.get_job(view["job"]["id"]), None)
+    jid = view["job"]["id"]
+    store.set_coverage(jid, {"matched": 0, "wanted": 99})  # creating the job noted the real one already
+    version = resumes.build(store.get_job(jid), None)
     assert version["resume"]["title"] == view["resume"]["title"] == "Backend Engineer"
     assert [b["text"] for b in _bullets(version)] == [b["text"] for b in _bullets(view)] != []
     assert store.list_jobs()[0]["coverage"] == resumes.coverage(version["resume"])
@@ -33,7 +35,8 @@ def test_build_goes_on_with_the_default_title(client, ai):
 def test_build_uses_every_linked_short_version(client):
     view = _job(client)
     jid = view["job"]["id"]
-    slot = next(s["slot"] for s in resume_slots(view["resume"]) if s["kind"] == "bullet")
-    linked = client.post(f"/api/jobs/{jid}/shorts", json={"items": [{"slot": slot, "text": "Short version."}]})
+    first, second = [s["slot"] for s in resume_slots(view["resume"]) if s["kind"] == "bullet"][:2]
+    items = [{"slot": first, "text": "Short one."}, {"slot": second, "text": "Short two."}]
+    linked = client.post(f"/api/jobs/{jid}/shorts", json={"items": items})
     assert linked.status_code == 200, linked.json
-    assert "Short version." in [b["text"] for b in _bullets(resumes.build(store.get_job(jid), None))]
+    assert {"Short one.", "Short two."} <= {b["text"] for b in _bullets(resumes.build(store.get_job(jid), None))}
