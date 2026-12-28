@@ -197,6 +197,21 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   When an application shown as sent (or **Check if sent**) didn't get through after all, press **It failed…** on it and
   say what went wrong. It becomes failed, the job is no longer marked as sent, and Claude looks into it with your words.
   Nothing is sent again until you press **Retry**, which uses the fix Claude prepared, if it found one.
+  - **Batches**: tick postings in the job feed and press **Send**. It asks once, then queues an application for each, in
+    the mode set in Settings (in **Review** mode every one stops for you); the resume is built when the job's turn comes.
+    What you send, approve or retry yourself goes first, then the batch in the order you ticked it, then its LinkedIn
+    postings, then second tries. A batch sent while one still has jobs queued or running joins it.
+    A job that needs you waits at the end, and the next one starts. A failing one gets the fixes first, then goes to the
+    end for one more try (without new fixes if some were tried); if that fails too it is **stuck**, and **Retry** is up
+    to you. There is no second try where it can't help or could harm (a closed job, no link, LinkedIn), and what may
+    have been sent is never sent again on its own.
+    A window at the bottom right of every page shows each job's stage, how long its step has taken and what is wrong;
+    pressing a row opens the application. It minimizes to one line (on a phone that line opens a drawer) and can be
+    closed once nothing is queued or running. **Stop** cancels what is still queued in one go; the job running is left
+    to finish and gets no second try. A step without progress for 5 minutes is marked, and one in the browser is ended
+    at 10: the job has then failed, with nothing to fix, or is **Check if sent** if Submit was pressed.
+    Starting the app goes on with the queue, a batch included, so keep the computer on until it is done. LinkedIn jobs
+    need an unlocked desktop.
   - **Field bank**: what forms are filled with: your profile's details plus fields such as notice period, salary
     expectation or ID number, each with the wordings it has matched (they grow as you approve answers) and a
     sensitive flag. A seeded default is used without asking only once you **Confirm** it; **Missing only** lists what
@@ -224,6 +239,8 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   no experience", or the same in Hebrew) into those filters, and a filter set can be saved by name. Each job is scored
   by the share of its dictionary keywords your resume backs up. Save it, remove it, or press Tailor resume to add it
   to Jobs with the posting filled in. A posting from anywhere else can be added by hand.
+  Tick postings (the ticks stay over pages and filters) to send them all as a batch (**Batches**, under Applications).
+  One already sent or in progress is left out, and named.
 - **Job search setup**: the roles you're looking for (with titles in English and Hebrew suggested from the title dictionary; level words such as
   "Junior" are ignored when matching titles, since the level is a filter of its own, and a job title may have one more
   word inside: "Software Engineer" finds "Software Networking Engineer"), what to rule out (levels, work
