@@ -8,11 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from backend import store
-from backend.apply import runner, timing, worker
-from backend.apply.browser import BUSY, Browser, BrowserBusy
+from backend.apply import driver, runner, timing, worker
+from backend.apply.browser import BUSY, BrowserBusy
+from backend.apply.driver import PlaywrightSession
 from backend.apply.model import AGAIN, BY_HAND
 from tests.fake_browser import FakeDriver, FakeSession
-from tests.test_apply_browser import chromium, playwright  # noqa: F401  (skips without Chromium)
+from tests.test_apply_browser import FORM, chromium, playwright  # noqa: F401  (skips without Chromium)
 from tests.test_apply_runner import FIX, KNOWN, URL, in_batch, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -299,27 +300,26 @@ def test_waiting_for_you_is_ended_only_well_past_the_time_you_are_given(monkeypa
     assert killed
 
 
-class QuickBrowser(Browser):
-    """The app's Chrome, its pages with a shorter limit than Playwright's 30 s."""
-    def page(self, *, headed):
-        page = super().page(headed=headed)
-        page.set_default_timeout(2000)
-        return page
+class StuckWhenFilled(PlaywrightSession):
+    """Its page stops answering as the app starts to fill it. Only from then on is Playwright's limit short: however
+    long Chrome and the form took until there, it is the filling that runs into it."""
+    def fill(self, *args):
+        with self.page.expect_console_message(lambda said: said.text == "stuck"):
+            self.page.evaluate("() => { setTimeout(() => { console.log('stuck'); while (true) {} }) }")
+        self.page.set_default_timeout(1000)
+        super().fill(*args)
 
 
 @pytest.mark.browser
-def test_a_page_that_hangs_while_it_is_filled_gets_its_second_try_and_no_fix(tmp_path, monkeypatch, chromium):  # noqa: F811
-    """Playwright's own limit ends the typing, so it is the look at the page after it that the watchdog has to end."""
-    form = tmp_path / "stuck.html"
-    form.write_text("""<form><label for=a>First name</label><input id=a name=a required>
-        <button type=submit>Submit application</button></form>
-        <script>document.getElementById("a").addEventListener("input", () => { while (true) {} })</script>""")
+def test_a_page_that_hangs_while_it_is_filled_gets_its_second_try_and_no_fix(tmp_path, monkeypatch,
+                                                                             chromium):  # noqa: F811
+    """Playwright's own limit ends the filling, so it is the look at the page after it that the watchdog has to end."""
     monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
-    monkeypatch.setattr(worker, "_browser", QuickBrowser())
+    monkeypatch.setattr(driver, "PlaywrightSession", StuckWhenFilled)
     monkeypatch.setattr(worker, "HEARTBEAT", 0.1)
     monkeypatch.setitem(worker.LIMITS, "picture", 1)
     app_id, repaired, stop = in_batch(), [], threading.Event()
-    store.update_job(store.get_application(app_id)["job_id"], apply_url=form.as_uri())
+    store.update_job(store.get_application(app_id)["job_id"], apply_url=FORM.as_uri())
 
     def work():
         context = worker.context()
@@ -338,7 +338,7 @@ def test_a_page_that_hangs_while_it_is_filled_gets_its_second_try_and_no_fix(tmp
         stop.set()
     got = store.get_application(app_id)
     assert (got["status"], got["turn"], repaired) == ("queued", AGAIN, [])
-    assert "stopped answering (picture)" in got["error"] and "Timeout 2000ms exceeded" in got["error"]
+    assert "stopped answering (picture)" in got["error"] and "Timeout 1000ms exceeded" in got["error"]
 
 
 @pytest.mark.parametrize("meanwhile", [dict(status="cancelled"), dict(status="queued", turn=BY_HAND)])

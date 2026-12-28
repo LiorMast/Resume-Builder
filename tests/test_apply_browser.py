@@ -1506,14 +1506,6 @@ def test_linkedin_never_presses_through_what_covers_a_button(page, linkedin):
     assert _seen(page, "click") == []
 
 
-class Stuck(Recipe):
-    """A form that never answers once opened."""
-    key = "stuck"
-
-    def open(self, page, url):
-        page.evaluate("() => new Promise(() => {})")
-
-
 def test_killing_chrome_frees_a_page_that_never_answers(tmp_path, monkeypatch, chromium):
     """In a thread of its own, as in the worker (this one has the tests' Playwright). The runner then takes a picture
     and closes the session on the dead page, and the next page starts Chrome again."""
@@ -1542,27 +1534,42 @@ def test_killing_chrome_frees_a_page_that_never_answers(tmp_path, monkeypatch, c
         pool.submit(work).result(60)
 
 
-def test_a_page_that_never_loads_ends_as_hung(tmp_path, monkeypatch, chromium):
-    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
-    monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: Stuck())
+def never_answers(shared):
+    """A call to the page that never returns, given up on after a second as worker.end_a_hung_step does. The second is
+    counted from the call, so it is always this step that ends, however long Chrome took to start."""
+    def give_up():
+        timing.doing(43).give_up()
+        shared.kill()
 
-    def work():
-        shared = browser.Browser()
-
-        def give_up():  # what worker.end_a_hung_step does
-            timing.doing(43).give_up()
-            shared.kill()
-        timer = threading.Timer(5, give_up)
+    def ask(page, *args, **kwargs):
+        timer = threading.Timer(1, give_up)
+        timer.start()
         try:
-            with timing.run(43), pytest.raises(timing.Hung, match="load page"):
-                timer.start()
-                driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
+            page.evaluate("() => new Promise(() => {})")
         finally:
             timer.cancel()
+    return ask
+
+
+def opening_hangs(shared, says):
+    """Open the form as the worker does, in a thread of its own: it ends as Hung, with this message."""
+    def work():
+        try:
+            with timing.run(43), pytest.raises(timing.Hung, match=says):
+                driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
+        finally:
             shared.close()
 
     with ThreadPoolExecutor(1) as pool:
         pool.submit(work).result(60)
+
+
+def test_a_page_that_never_loads_ends_as_hung(tmp_path, monkeypatch, chromium):
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    shared, stuck = browser.Browser(), Recipe()
+    monkeypatch.setattr(stuck, "open", never_answers(shared))
+    monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: stuck)
+    opening_hangs(shared, r"stopped answering \(load page\)")
 
 
 def test_killing_a_browser_that_is_not_running_does_nothing():
@@ -1603,25 +1610,7 @@ class Fails(Recipe):
 
 def test_a_hang_while_a_form_that_did_not_open_is_looked_at_is_a_hang_that_says_why(tmp_path, monkeypatch, chromium):
     monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    shared = browser.Browser()
     monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: Fails())
-    monkeypatch.setattr(driver.evidence, "capture",
-                        lambda page, *args, **kwargs: page.evaluate("() => new Promise(() => {})"))
-
-    def work():
-        shared = browser.Browser()
-
-        def give_up():  # what worker.end_a_hung_step does
-            assert timing.doing(43).step == "picture"
-            timing.doing(43).give_up()
-            shared.kill()
-        timer = threading.Timer(5, give_up)
-        try:
-            with timing.run(43), pytest.raises(timing.Hung, match="stopped answering.* No form here"):
-                timer.start()
-                driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
-        finally:
-            timer.cancel()
-            shared.close()
-
-    with ThreadPoolExecutor(1) as pool:
-        pool.submit(work).result(60)
+    monkeypatch.setattr(driver.evidence, "capture", never_answers(shared))
+    opening_hangs(shared, r"stopped answering \(picture\)\. No form here")
