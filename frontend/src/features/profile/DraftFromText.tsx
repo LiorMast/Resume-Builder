@@ -165,7 +165,7 @@ export function DraftFromText({ profile, onApply }: Props) {
       )}
 
       {total > 0 && (
-        <div className="bg-card/95 bars-hidden:bottom-0 sticky bottom-0 flex max-md:bottom-(--dock) flex-wrap items-center gap-2 border-t py-3 backdrop-blur">
+        <div className="bg-card/95 bars-hidden:max-md:bottom-0 sticky bottom-(--dock) flex flex-wrap items-center gap-2 border-t py-3 backdrop-blur">
           <Button disabled={!picked} onClick={apply}><Plus />Add {picked} selected</Button>
           <Button variant="outline" className="bg-card" onClick={verifyAll}>Mark all facts verified</Button>
         </div>

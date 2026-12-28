@@ -52,7 +52,7 @@ describe('batchView', () => {
     ['AI draft', 'Answering new questions'], ['AI match', 'Answering new questions'],
     ['something new', 'Filling…'],
   ])('words the step %s', (step, words) => {
-    expect(row({ status: 'preparing' }, step).text).toBe(`${words} · 12 s`)
+    expect(row({ status: 'preparing' }, step)).toMatchObject({ text: words, time: '12 s' })
   })
 
   it.each([
@@ -64,7 +64,7 @@ describe('batchView', () => {
   })
 
   it('times what a working row needs only during a step', () => {
-    expect(row({ status: 'preparing', needs: 'Fixing' }, 'fill').text).toBe('Fixing · 12 s')
+    expect(row({ status: 'preparing', needs: 'Fixing' }, 'fill')).toMatchObject({ text: 'Fixing', time: '12 s' })
     expect(row({ status: 'preparing', needs: 'Fixing' }).text).toBe('Fixing')
   })
 
@@ -77,13 +77,13 @@ describe('batchView', () => {
   it('says when a step makes no progress', () => {
     const at = (seconds: number, step = 'fill', needs = '') => {
       const got = row({ status: 'preparing', needs }, step, seconds)
-      return [got.text, got.tone]
+      return [got.text, got.time, got.tone]
     }
-    expect(at(299)).toEqual(['Filling the form · 4 min', 'muted'])
-    expect(at(300)).toEqual(['No progress for 5 min', 'warn'])
-    expect(at(540, 'fill', 'Fixing')).toEqual(['No progress for 9 min', 'warn'])
-    expect(at(360, 'something new')).toEqual(['No progress for 6 min', 'warn'])
-    expect(at(540, 'waiting for you')).toEqual(['Waiting for you in the browser · 9 min', 'muted'])
+    expect(at(299)).toEqual(['Filling the form', '4 min', 'muted'])
+    expect(at(300)).toEqual(['No progress for 5 min', '', 'warn'])
+    expect(at(540, 'fill', 'Fixing')).toEqual(['No progress for 9 min', '', 'warn'])
+    expect(at(360, 'something new')).toEqual(['No progress for 6 min', '', 'warn'])
+    expect(at(540, 'waiting for you')).toEqual(['Waiting for you in the browser', '9 min', 'muted'])
   })
 
   it('puts the rows in the order of the queue', () => {
@@ -96,7 +96,7 @@ describe('batchView', () => {
     const view = batchView({ applications: list, needs_you: 0, doing: null })!
     expect(view.rows.map((r) => r.id)).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1, 10])
     expect(view.rows.filter((r) => r.atEnd).map((r) => r.id)).toEqual([3, 2, 1, 10])
-    expect([view.sent, view.needsYou, view.running, view.queued]).toEqual([2, 2, true, [3, 4, 5, 6]])
+    expect([view.sent, view.needsYou, view.running, view.queued]).toEqual([2, 2, true, true])
   })
 
   it('takes the oldest first within a turn', () => {
@@ -104,24 +104,25 @@ describe('batchView', () => {
     expect(batchView({ applications: list, needs_you: 0, doing: null })!.rows.map((r) => r.id)).toEqual([2, 3, 1])
   })
 
-  it('takes second tries by id, approved or queued, and stops the last one first', () => {
+  it('takes second tries by id, approved or queued', () => {
     const list = [app({ id: 5, status: 'approved', turn: 3 }), app({ id: 3, status: 'queued', turn: 3 })]
     const view = batchView({ applications: list, needs_you: 0, doing: null })!
-    expect([view.rows.map((r) => r.id), view.queued]).toEqual([[3, 5], [5, 3]])
+    expect(view.rows.map((r) => r.id)).toEqual([3, 5])
   })
 
   it('takes approved ones by turn, then id', () => {
     const list = [app({ id: 1, status: 'approved', turn: 2 }), app({ id: 2, status: 'approved', turn: 1 })]
     const view = batchView({ applications: list, needs_you: 0, doing: null })!
-    expect([view.rows.map((r) => r.id), view.queued]).toEqual([[2, 1], [1, 2]])
+    expect(view.rows.map((r) => r.id)).toEqual([2, 1])
   })
 
-  it.each<[ApplicationStatus, boolean, number]>([
-    ['queued', true, 0], ['preparing', true, 0], ['approved', true, 0], ['submitting', true, 0], ['submitted', false, 0],
-    ['review', false, 1], ['needs_you', false, 1], ['unsure', false, 1], ['failed', false, 1], ['cancelled', false, 0],
-  ])('counts a %s one', (status, running, needsYou) => {
+  it.each<[ApplicationStatus, boolean, boolean, number]>([
+    ['queued', true, true, 0], ['approved', true, true, 0], ['preparing', true, false, 0], ['submitting', true, false, 0],
+    ['submitted', false, false, 0], ['cancelled', false, false, 0], ['review', false, false, 1],
+    ['needs_you', false, false, 1], ['unsure', false, false, 1], ['failed', false, false, 1],
+  ])('counts a %s one', (status, running, queued, needsYou) => {
     const view = batchView({ applications: [app({ id: 1, status })], needs_you: 0, doing: null })!
-    expect([view.running, view.needsYou]).toEqual([running, needsYou])
+    expect([view.running, view.queued, view.needsYou]).toEqual([running, queued, needsYou])
   })
 
   it('shows the newest batch only', () => {

@@ -7,7 +7,7 @@ from backend import store
 from backend.api.applications import ALREADY_SENT, IN_PROGRESS
 from backend.api.batches import COULD_NOT_ADD, NO_LINK, NOT_THERE
 from backend.apply import worker
-from backend.apply.model import IN_BATCH, LAST
+from backend.apply.model import AGAIN, BY_HAND, IN_BATCH, LAST
 from backend.feed import boards, data
 from tests.test_api import _job, client  # noqa: F401  (the app with a profile, parts and keywords)
 
@@ -177,6 +177,49 @@ def test_without_a_profile_nothing_is_created():
     assert (r.status_code, r.json["error"]) == (409, "There is no profile yet: import your files first "
                                                      "(flask import-files).")
     assert store.list_jobs() == [] and store.list_applications() == []
+
+
+def in_batch(status, batch=1, turn=IN_BATCH):
+    """An application in this state: its id."""
+    app = store.create_application(store.create_job(title="Dev", company="Acme"), None, mode="auto", dry_run=False,
+                                   batch=batch, turn=turn)
+    store.update_application(app["id"], status=status, needs="Something to say", waiting_for="code")
+    return app["id"]
+
+
+def stop(client, batch):  # noqa: F811
+    r = client.post(f"/api/batches/{batch}/stop", json={})
+    return r.status_code, r.json
+
+
+def test_stop_cancels_what_still_waits_for_its_turn(client):  # noqa: F811
+    waiting = [in_batch("queued"), in_batch("approved"), in_batch("queued", turn=AGAIN)]
+    status, answer = stop(client, 1)
+    assert status == 200 and sorted(answer["cancelled"]) == waiting
+    for app_id in waiting:
+        got = store.get_application(app_id)
+        assert (got["status"], got["needs"], got["waiting_for"]) == ("cancelled", "", "")
+        assert [(e["kind"], e["message"]) for e in store.list_events(app_id)] == [("cancelled", "Cancelled.")]
+
+
+@pytest.mark.parametrize("status, turn", [("preparing", AGAIN), ("submitting", AGAIN), ("review", IN_BATCH),
+                                          ("needs_you", IN_BATCH), ("unsure", IN_BATCH), ("submitted", IN_BATCH),
+                                          ("failed", IN_BATCH), ("cancelled", IN_BATCH)])
+def test_stop_leaves_what_started_or_ended(client, status, turn):  # noqa: F811
+    """Only the turn of one under way changes: should it fail, it doesn't go back in the queue."""
+    app_id = in_batch(status)
+    assert stop(client, 1) == (200, {"cancelled": []})
+    got = store.get_application(app_id)
+    assert (got["status"], got["turn"], got["needs"], got["waiting_for"]) == (status, turn, "Something to say", "code")
+    assert store.list_events(app_id) == []
+
+
+def test_stop_leaves_other_batches_and_what_you_sent_by_hand(client):  # noqa: F811
+    others = [in_batch("queued", batch=1), in_batch("preparing", batch=1), in_batch("queued", None, BY_HAND),
+              in_batch("preparing", None, BY_HAND)]
+    before = [store.get_application(i) for i in others]
+    assert stop(client, 2) == (200, {"cancelled": []})
+    assert [store.get_application(i) for i in others] == before
 
 
 @pytest.mark.parametrize("bad", [{}, {"postings": []}, {"postings": "x"}, {"postings": [1]}])

@@ -1,10 +1,15 @@
 """Applications in the database: one active per job, claiming work, repairing stale runs, events (needs Postgres)."""
 import datetime as dt
+import threading
+import time
 
 import pytest
 
+from sqlalchemy import update
+
 from backend import cli, store
 from backend.apply.model import AGAIN, IN_BATCH, LAST
+from backend.db import applications, engine
 
 pytestmark = pytest.mark.usefixtures("db")
 
@@ -151,6 +156,21 @@ def test_a_batch_is_joined_while_it_has_work_left():
                            ("failed", 2)):
         store.update_application(a, status=status)
         assert store.next_batch() == number, status
+
+
+def test_stopping_a_batch_leaves_a_job_that_starts_at_that_moment():
+    """The worker's claim is not committed yet when Stop looks: Stop waits for it, and then finds the job started."""
+    app_id, waiting = _in_queue("starts", batch=1, turn=IN_BATCH), _in_queue("waits", batch=1, turn=IN_BATCH)
+    cancelled = []
+    stop = threading.Thread(target=lambda: cancelled.extend(store.stop_batch(1)))
+    with engine().begin() as c:
+        c.execute(update(applications).where(applications.c.id == app_id).values(status="preparing"))
+        stop.start()
+        time.sleep(0.3)
+        assert cancelled == []  # it waits
+    stop.join(10)
+    got = store.get_application(app_id)
+    assert (cancelled, got["status"], got["turn"]) == ([waiting], "preparing", AGAIN)
 
 
 def test_a_batch_application_starts_without_a_version():

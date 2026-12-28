@@ -862,6 +862,13 @@ def test_a_failed_batch_job_gets_one_more_try_and_is_then_stuck(tmp_path):
     assert (got["status"], got["turn"], got["needs"]) == ("failed", AGAIN, "") and store.claim_application() is None
 
 
+def test_a_job_running_when_you_stop_its_batch_gets_no_second_try(tmp_path):
+    session = FakeSession(KNOWN, on_questions=lambda: store.stop_batch(1), fail_on="fill")
+    got = once(tmp_path, batch_app(), session)
+    assert (got["status"], got["needs"], got["error"]) == ("failed", "", "the page broke during fill")
+    assert store.claim_application() is None
+
+
 def test_the_second_try_can_send_it(tmp_path):
     app = batch_app()
     first = once(tmp_path, app, StartFailed(NO_WINDOW))

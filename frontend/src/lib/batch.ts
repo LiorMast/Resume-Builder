@@ -13,6 +13,8 @@ export interface BatchRow {
   company: string
   stages: StageState[]
   text: string
+  /** How long the step under way has taken; '' when there is none. Apart from the text, so that it is never cut off. */
+  time: string
   tone: Tone
   /** At the end of the queue: a second try, one that needs you, or one that is over without being sent. */
   atEnd: boolean
@@ -24,14 +26,15 @@ export interface BatchView {
   sent: number
   needsYou: number
   running: boolean
-  /** The ids Stop cancels, last in the queue first, so that none starts while the others are cancelled. */
-  queued: number[]
+  /** A job still waits for its turn, so Stop has something to cancel. */
+  queued: boolean
 }
 
 /** The groups of the queue, in the order they are listed. */
 const PLACE = { sent: 0, working: 1, approved: 2, queued: 3, secondTry: 4, needsYou: 5, failed: 6, over: 7 }
 const SECOND_TRY = 3 // the turn
-const RUNNING: ApplicationStatus[] = ['queued', 'preparing', 'approved', 'submitting']
+const WAITING: ApplicationStatus[] = ['queued', 'approved'] // for their turn
+const RUNNING: ApplicationStatus[] = [...WAITING, 'preparing', 'submitting']
 const NEEDS_YOU: ApplicationStatus[] = ['review', 'needs_you', 'unsure', 'failed']
 
 const STEP_WORDS: Record<string, string> = {
@@ -43,25 +46,27 @@ const STEP_WORDS: Record<string, string> = {
 }
 const STALLED = 300 // seconds
 
-/** A row's text while it is worked on: what it needs or the step under way, and the step's time. */
-function working(app: ApplicationSummary, doing: Doing | null): { text: string; tone: Tone } {
+type Said = Pick<BatchRow, 'text' | 'time' | 'tone'>
+
+/** What a row says while it is worked on: what it needs or the step under way, and the step's time. */
+function working(app: ApplicationSummary, doing: Doing | null): Said {
   if (doing && doing.seconds >= STALLED && doing.step !== 'waiting for you') {
-    return { text: `No progress for ${duration(doing.seconds)}`, tone: 'warn' }
+    return { text: `No progress for ${duration(doing.seconds)}`, time: '', tone: 'warn' }
   }
   const step = doing && (doing.step.startsWith('AI ') ? 'Answering new questions' : STEP_WORDS[doing.step])
-  const words = app.needs || step || STATUS_LABEL[app.status]
-  return { text: doing ? `${words} · ${duration(doing.seconds)}` : words, tone: 'muted' }
+  const time = doing ? duration(doing.seconds) : ''
+  return { text: app.needs || step || STATUS_LABEL[app.status], time, tone: 'muted' }
 }
 
-type Shown = Pick<BatchRow, 'stages' | 'text' | 'tone'> & { place: number }
+type Shown = Said & { stages: StageState[]; place: number }
 
 function shown(app: ApplicationSummary, doing: Doing | null): Shown {
   const { status, needs } = app
   const resume: StageState = app.version_id ? 'done' : 'todo'
   const failed: StageState[] = app.version_id ? ['done', 'failed', 'todo'] : ['failed', 'todo', 'todo']
   const rest = (place: number, stages: StageState[], text: string, tone: Tone = statusTone(status)): Shown =>
-    ({ place, stages, text, tone })
-  if ((status === 'queued' || status === 'approved') && app.turn === SECOND_TRY) {
+    ({ place, stages, text, time: '', tone })
+  if (WAITING.includes(status) && app.turn === SECOND_TRY) {
     return rest(PLACE.secondTry, failed, 'Failed: one more try later', 'bad')
   }
   switch (status) {
@@ -93,7 +98,7 @@ function shown(app: ApplicationSummary, doing: Doing | null): Shown {
  * them), the rest oldest first. */
 function within(app: ApplicationSummary): number {
   if (app.status === 'submitted') return Date.parse(app.submitted_at!)
-  return app.status === 'queued' || app.status === 'approved' ? app.turn : 0
+  return WAITING.includes(app.status) ? app.turn : 0
 }
 
 /** The newest batch as the window shows it; null when there is none. */
@@ -106,13 +111,12 @@ export function batchView({ applications, doing }: ApplicationList): BatchView |
     .sort((a, b) => a.place - b.place || within(a.app) - within(b.app) || a.app.id - b.app.id)
   return {
     number,
-    rows: entries.map(({ app, place, stages, text, tone }) => ({
-      id: app.id, title: app.job_title, company: app.company, stages, text, tone, atEnd: place >= PLACE.secondTry,
+    rows: entries.map(({ app, place, stages, text, time, tone }) => ({
+      id: app.id, title: app.job_title, company: app.company, stages, text, time, tone, atEnd: place >= PLACE.secondTry,
     })),
     sent: entries.filter(({ app }) => app.status === 'submitted').length,
     needsYou: entries.filter(({ app }) => NEEDS_YOU.includes(app.status)).length,
     running: entries.some(({ app }) => RUNNING.includes(app.status)),
-    queued: entries.filter(({ app }) => app.status === 'queued' || app.status === 'approved').map(({ app }) => app.id)
-      .reverse(),
+    queued: entries.some(({ app }) => WAITING.includes(app.status)),
   }
 }

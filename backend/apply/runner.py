@@ -564,8 +564,10 @@ def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool
 def _one_more_try(app: dict, failure: Failure) -> bool:
     """Whether a failed application goes back in the queue: one of a batch on its first try (never what may have been
     sent), where another try could go better. A careful site is not opened again on the app's own say."""
-    return (app["turn"] == IN_BATCH and failure.status == "failed" and (failure.passing or not failure.explained)
-            and not sites.is_careful(store.get_application(app["id"])["recipe"]))  # read again: the run set it
+    if failure.status != "failed" or (failure.explained and not failure.passing):
+        return False
+    now = store.get_application(app["id"])  # read again: the run set its recipe, and Stop may have changed its turn
+    return now["turn"] == IN_BATCH and not sites.is_careful(now["recipe"])
 
 
 def settle(app: dict, failure: Failure) -> None:

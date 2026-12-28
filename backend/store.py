@@ -528,6 +528,20 @@ def claim_application() -> dict | None:
     return get_application(row.id)
 
 
+def stop_batch(batch: int) -> list[int]:
+    """Cancel the batch's applications that wait for their turn; returns their ids. One the worker claims at this
+    moment is either cancelled here or already started, and what has started is left to finish. That one gets the turn
+    of a second try, so that it isn't given another when it fails."""
+    a = applications.c
+    with engine().begin() as c:
+        cancelled = c.execute(update(applications).where(a.batch == batch, a.status.in_(("queued", "approved")))
+                              .values(status="cancelled", waiting_for="", needs="", updated_at=func.now())
+                              .returning(a.id)).scalars().all()
+        c.execute(update(applications).where(a.batch == batch, a.status.in_(("preparing", "submitting")))
+                  .values(turn=AGAIN))
+    return list(cancelled)
+
+
 def heartbeat(app_id: int) -> None:
     with engine().begin() as c:
         c.execute(update(applications).where(applications.c.id == app_id).values(heartbeat_at=func.now()))

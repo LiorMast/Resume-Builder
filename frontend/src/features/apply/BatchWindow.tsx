@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronUp, Minus } from 'lucide-react'
 import { useEffect } from 'react'
-import { api, ApiError } from '@/api/client'
+import { api } from '@/api/client'
 import { keys, toastError, useApplications } from '@/api/hooks'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Button } from '@/components/ui/button'
@@ -12,22 +12,11 @@ import { closeBatchWindow, minimizeBatchWindow, openBatchWindow, useBatchWindow 
 import { plural } from '@/lib/format'
 import { usePhone } from '@/lib/usePhone'
 
-/** Cancels applications one after the other. One that has started or ended meanwhile (409) is left as it is; what goes
- *  wrong with one doesn't keep the rest from being cancelled, and is said once. */
-function useCancelAll() {
+/** Cancels what still waits for its turn; the server leaves the job under way alone. */
+function useStop() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (ids: number[]) => {
-      const errors: unknown[] = []
-      for (const id of ids) {
-        try {
-          await api(`/applications/${id}/cancel`, { json: {} })
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 409)) errors.push(e)
-        }
-      }
-      if (errors.length) throw errors[0]
-    },
+    mutationFn: (batch: number) => api(`/batches/${batch}/stop`, { json: {} }),
     onError: toastError,
     onSettled: () => Promise.all([keys.applications, keys.jobs].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   })
@@ -51,7 +40,7 @@ export function BatchWindow() {
   const { data } = useApplications()
   const { small, closed } = useBatchWindow()
   const phone = usePhone()
-  const cancelAll = useCancelAll()
+  const stopping = useStop()
   const view = data && batchView(data)
   const again = !!view?.running && closed === view.number
   // Back for good, so that how it ends this time is seen too.
@@ -65,9 +54,9 @@ export function BatchWindow() {
     <ConfirmDialog title="Stop the batch?" confirm="Stop" destructive
       description="The jobs still queued are cancelled. The one running is left to finish."
       trigger={(
-        <Button size="sm" variant="outline" className="max-md:w-full" disabled={!view.queued.length || cancelAll.isPending}>Stop</Button>
+        <Button size="sm" variant="outline" className="max-md:w-full" disabled={!view.queued || stopping.isPending}>Stop</Button>
       )}
-      onConfirm={() => cancelAll.mutate(view.queued)} />
+      onConfirm={() => stopping.mutate(view.number)} />
   )
   const close = () => closeBatchWindow(view.number)
 
@@ -82,8 +71,8 @@ export function BatchWindow() {
   }
   if (small) return <BatchLine view={view} onClick={openBatchWindow} />
   return (
-    <section aria-label="Batch" data-docked className="bg-popover fixed right-3 bottom-3 z-40 flex max-h-[60svh] w-[33rem] flex-col rounded-lg border shadow-xl">
-      <header className="flex items-center gap-2 border-b py-2 pr-2 pl-5">
+    <section aria-label="Batch" data-docked className="bg-popover fixed right-3 bottom-3 z-40 flex max-h-[60svh] w-[34rem] flex-col rounded-lg border shadow-xl">
+      <header className="flex items-center gap-2 border-b py-2 pr-2 pl-3.5">
         <h2 className="font-medium">{title}</h2>
         <p className="text-muted-foreground mr-1 ml-auto text-[13px]">{counts}</p>
         {view.running ? stop : <Button size="sm" variant="outline" onClick={close}>Close</Button>}

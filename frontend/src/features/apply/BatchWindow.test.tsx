@@ -3,7 +3,7 @@ import { useLocation } from 'react-router'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useApplications } from '@/api/hooks'
-import type { ApplicationSummary } from '@/api/types'
+import type { ApplicationSummary, Doing } from '@/api/types'
 import { openBatchWindow } from '@/lib/batchWindow'
 import { application, renderAt, stubApi, stubPhone } from '@/test-phone'
 import { BatchWindow } from './BatchWindow'
@@ -15,23 +15,25 @@ const QUEUED = application({ id: 2, job_title: 'Data Analyst', company: 'Globex'
 const WAITING = application({ id: 3, job_title: 'DevOps', company: 'Initech', status: 'review', needs: '2 new answers to check' })
 
 let applications: ApplicationSummary[]
-/** The ids asked to be cancelled, in order. */
-let asked: number[]
-/** What the server says to cancelling an application, when it isn't yes. */
-let refusals: Record<number, number>
+let doing: Doing | null
+/** The batches asked to be stopped. */
+let stopped: number[]
+/** What the server says to that when it isn't yes. */
+let refusal: Response | null
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }))
   applications = [SENT, QUEUED, WAITING]
-  asked = []
-  refusals = {}
-  stubApi((path) => {
-    if (path === '/applications') return { applications, needs_you: 0, doing: null }
-    const id = Number(path.match(/^\/applications\/(\d+)\/cancel$/)?.[1])
-    if (!id) return undefined
-    asked.push(id)
-    if (refusals[id]) return new Response(JSON.stringify({ error: `No to ${id}` }), { status: refusals[id] })
-    applications = applications.map((a) => (a.id === id ? { ...a, status: 'cancelled' } : a))
+  doing = null
+  stopped = []
+  refusal = null
+  stubApi((path, _, method) => {
+    if (path === '/applications') return { applications, needs_you: 0, doing }
+    const batch = Number(path.match(/^\/batches\/(\d+)\/stop$/)?.[1])
+    if (!batch || method !== 'POST') return undefined
+    stopped.push(batch)
+    if (refusal) return refusal
+    applications = applications.map((a) => (a.batch === batch && a.status === 'queued' ? { ...a, status: 'cancelled' } : a))
     return {}
   })
 })
@@ -57,6 +59,7 @@ async function confirmStop() {
   press('Stop')
   const dialog = within(await screen.findByRole('dialog', { name: 'Stop the batch?' }))
   dialog.getByText('The jobs still queued are cancelled. The one running is left to finish.')
+  expect(stopped).toEqual([])  // it asks first
   fireEvent.click(dialog.getByRole('button', { name: 'Stop' }))
 }
 
@@ -107,6 +110,15 @@ it('lists each job with its stages and state, the end of the queue apart, and li
   opened()  // it stays open beside the page
 })
 
+it('says what the running job is at, and for how long', async () => {
+  doing = { id: 5, step: 'fill', seconds: 75 }
+  openBatchWindow()
+  await visit([application({ id: 5, status: 'preparing' })])
+  const row = opened().getByRole('link', { name: /Job 5/ })
+  expect(row).toHaveTextContent(/Filling the form · 1 min$/)
+  expect(row.title).toBe('Job 5 · Acme\nFilling the form · 1 min')
+})
+
 it('can be closed once nothing runs, until the batch runs again', async () => {
   openBatchWindow()
   await visit()
@@ -137,29 +149,26 @@ it('is opened from elsewhere in the app, closed or not', async () => {
   opened().getByText('Batch · 1 job')
 })
 
-it('stops by cancelling what is queued, last in the queue first, whatever has started meanwhile', async () => {
+it('stops the batch in one go, after asking, and shows what became of it', async () => {
   const error = vi.spyOn(toast, 'error')
-  refusals = { 7: 409 }
   openBatchWindow()
-  await visit([
-    application({ id: 5, status: 'preparing' }), application({ id: 6 }), application({ id: 7, turn: 2 }),
-    application({ id: 8, turn: 3 }),
-  ])
+  await visit([application({ id: 5, batch: 4, status: 'preparing' }), application({ id: 6, batch: 4 }),
+    application({ id: 7, batch: 4, turn: 3 }), application({ id: 8, batch: 3 })])
   await confirmStop()
   await waitFor(() => expect(opened().getAllByText('Cancelled')).toHaveLength(2))  // the list was asked for again
-  expect(asked).toEqual([8, 7, 6])
+  expect(stopped).toEqual([4])
   expect(error).not.toHaveBeenCalled()
 })
 
-it('says once when some could not be cancelled, and goes on with the rest', async () => {
+it('says so once when it could not be stopped', async () => {
   const error = vi.spyOn(toast, 'error')
-  refusals = { 8: 500, 7: 500 }
+  refusal = new Response(JSON.stringify({ error: 'The server had a problem.' }), { status: 500 })
   openBatchWindow()
-  await visit([application({ id: 6 }), application({ id: 7 }), application({ id: 8 })])
+  await visit()
   await confirmStop()
   await waitFor(() => expect(error).toHaveBeenCalled())
-  expect(asked).toEqual([8, 7, 6])
-  expect(error.mock.calls).toEqual([['No to 8']])
+  expect(error.mock.calls).toEqual([['The server had a problem.']])
+  expect(stopped).toEqual([1])
 })
 
 it('cannot be stopped again while it is being stopped', async () => {

@@ -1,5 +1,5 @@
 """Batches: the feed postings you ticked become tracked jobs with applications in the send queue, which the worker
-builds a resume for and sends one at a time."""
+builds a resume for and sends one at a time, until you stop it."""
 from __future__ import annotations
 
 import logging
@@ -94,3 +94,12 @@ def start_batch():
             left_out.append(_named(posting, COULD_NOT_ADD))
     worker.kick()
     return jsonify(batch=batch if added else None, added=added, left_out=left_out), 201
+
+
+@bp.post("/batches/<int:batch>/stop")
+def stop_batch(batch: int):
+    """Cancel what still waits for its turn; the job under way is left to finish. Nothing left to cancel is fine."""
+    cancelled = store.stop_batch(batch)
+    for app_id in cancelled:
+        store.add_event(app_id, "cancelled", "Cancelled.")
+    return jsonify(cancelled=cancelled)
