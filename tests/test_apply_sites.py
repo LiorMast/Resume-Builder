@@ -4,7 +4,7 @@ from pathlib import Path
 
 from backend import store
 from backend.apply import sites
-from backend.apply.sites import GENERIC, Recipe, is_trusted, pick_recipe, trust
+from backend.apply.sites import GENERIC, Recipe, is_careful, is_trusted, pick_recipe, trust
 
 RECORDED = [{"key": "recorded:acme", "name": "Acme careers", "pattern": "stub.example/careers/*", "steps": [],
              "submit_step": 0, "created_at": "2026-12-10T00:00:00"}]
@@ -51,6 +51,11 @@ def test_a_careful_site_is_never_trusted(monkeypatch):
         careful = True
     monkeypatch.setattr(sites, "BUILTIN", [Careful()])
     assert not is_trusted("stub", {"trusted": {"stub": 5}})
+
+
+def test_only_a_careful_recipe_is_careful():
+    assert is_careful("linkedin")
+    assert not any(is_careful(key) for key in ("comeet", "generic", "recorded:gone"))
 
 
 def test_confirmation_must_be_new_after_submit():

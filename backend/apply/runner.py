@@ -5,6 +5,9 @@ go through store.update_application and store.add_event only.
 
 `attempt` goes through the form once and returns what went wrong, if anything, without giving up on the application;
 `run` hands that to the self-repair (Context.recover, see healing.py) and writes what is left of it.
+
+A batch job is queued without a resume, so its run builds one. One that fails goes to the end of the queue for one
+more try (`settle`).
 """
 from __future__ import annotations
 
@@ -15,14 +18,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
-from backend import store
+from backend import resumes, store
 from backend.apply import ai, bank, browser, sites, timing
 from backend.apply.answers import CHOICES, normalize, resolve, unknown
 from backend.apply.evidence import Evidence, OpenFailed
 from backend.apply.files import resume_file
 from backend.apply.fixes import unexplained
 from backend.apply.locate import resolve_apply_url
-from backend.apply.model import settings
+from backend.apply.model import AGAIN, IN_BATCH, settings
 from humanbrowser import StartFailed
 
 CHALLENGE_WAIT = 600   # seconds a person has to clear a challenge while watching
@@ -35,6 +38,7 @@ FORM_ERROR = "The form shows an error after Submit: see the screenshot and the l
 NO_CONFIRMATION = "No confirmation came after Submit. Check whether it was sent."
 SENT_EARLY = "The page says thank you before Submit: the fix may have sent it. Check whether it was sent."
 TIMED_OUT = "Nobody answered in 10 minutes."
+ONE_MORE_TRY = "It failed: one more try once the rest of the batch is done."
 DAILY_CAREFUL = 2      # applications a day on a site whose recipe is careful
 TOO_MANY = (f"On this site the app works on at most {DAILY_CAREFUL} applications a day, so your account there doesn't look "
             "automated: try again tomorrow, or apply by hand.")
@@ -93,6 +97,7 @@ class Failure:
     fields: dict                      # what is written with the status: its error, or what it needs from you
     repairable: bool = False          # the page opened and nothing was sent: it can be tried again with a fix
     explained: bool = False           # the message says it all (no link, nobody answered): nothing to diagnose
+    passing: bool = False             # it may go better later, though there is nothing to diagnose
     trace: str = ""
     shot: bytes | None = None
     evidence: Evidence | None = None
@@ -225,9 +230,21 @@ class _Run:
                             evidence=e.evidence if isinstance(e, OpenFailed) else None)
 
     # ---- steps
-    def start(self) -> None:
+    def build_resume(self) -> int:
+        """Make and keep the job's resume: at once, so that another attempt finds it rather than making a second."""
+        with timing.step("resume"):
+            version_id = resumes.build(self.job, self.ctx.client())["id"]
+        store.update_application(self.id, version_id=version_id)
+        store.add_event(self.id, "resume", "Built the resume.")
+        return version_id
+
+    def start(self, approving: bool) -> None:
         self.job = store.get_job(self.app["job_id"])
-        self.version = store.get_version(self.app["version_id"]) if self.app["version_id"] else None
+        version_id = self.app["version_id"]
+        # a batch job is queued without one; what you approved is never swapped for a resume you haven't seen
+        if self.job and not version_id and self.app["batch"] and not approving:
+            version_id = self.build_resume()
+        self.version = store.get_version(version_id) if version_id else None
         if self.job is None or self.version is None:
             self.fail("failed", GONE, error=GONE, explained=True)
         url = self.app["apply_url"] or resolve_apply_url(self.job, store.load_feed())
@@ -493,7 +510,7 @@ def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool
     status is written), else what went wrong (nothing is written yet)."""
     work = _Run(app, ctx, fix)
     try:
-        work.start()
+        work.start(approving)
         work.walk(approving)
     except _Ended:
         pass
@@ -509,12 +526,25 @@ def attempt(app: dict, ctx: Context, fix: dict | None = None, *, approving: bool
     return None
 
 
-def settle(app_id: int, failure: Failure) -> None:
-    """Write what became of an application that didn't get through; a fix it ran with didn't help, so it goes."""
-    store.update_application(app_id, status=failure.status, waiting_for="", fix=None, **failure.fields)
-    timing.log.info("now %s", failure.status)
+def _one_more_try(app: dict, failure: Failure) -> bool:
+    """Whether a failed application goes back in the queue: one of a batch on its first try (never what may have been
+    sent), where another try could go better. A careful site is not opened again on the app's own say."""
+    return (app["turn"] == IN_BATCH and failure.status == "failed" and (failure.passing or not failure.explained)
+            and not sites.is_careful(store.get_application(app["id"])["recipe"]))  # read again: the run set it
+
+
+def settle(app: dict, failure: Failure) -> None:
+    """Write what became of an application (as it was claimed) that didn't get through; a fix it ran with didn't help,
+    so it goes."""
+    status, fields = failure.status, failure.fields
+    if _one_more_try(app, failure):
+        still_wanted(app["id"])  # one you cancelled meanwhile must not come back
+        status = "approved" if app["status"] == "submitting" else "queued"
+        fields = {**fields, "turn": AGAIN, "needs": ONE_MORE_TRY}
+    store.update_application(app["id"], status=status, waiting_for="", fix=None, **fields)
+    timing.log.info("now %s", status)
     kind = "error" if failure.status == "review" else failure.status
-    store.add_event(app_id, kind, failure.message, failure.shot)
+    store.add_event(app["id"], kind, failure.message, failure.shot)
 
 
 def run(app: dict, ctx: Context) -> None:
@@ -522,11 +552,13 @@ def run(app: dict, ctx: Context) -> None:
     BrowserBusy: the worker puts the application back and stops."""
     try:
         with timing.run(app["id"]):
+            store.update_application(app["id"], needs="", error="")  # what an earlier try left
             failure = attempt(app, ctx, app["fix"], approving=app["status"] == "submitting")
-            if failure and ctx.recover and not failure.explained:
+            tried = app["turn"] == AGAIN and (app["diagnosis"] or {}).get("tries")  # fixes didn't help the first time
+            if failure and ctx.recover and not failure.explained and not tried:
                 failure = ctx.recover(app, ctx, failure)
             if failure:
-                settle(app["id"], failure)
+                settle(app, failure)
     except _Superseded:
         return
     except _Cancelled:

@@ -11,7 +11,7 @@ from backend.api import ApiError, body, bp, found, text_field
 from backend.api.jobs import get_job, job_resume
 from backend.apply import bank, recorder, sites, worker
 from backend.apply.answers import CHOICES
-from backend.apply.model import ACTIVE, MAX_FIX_TRIES, MODES, SENT, settings, slug
+from backend.apply.model import ACTIVE, AGAIN, BY_HAND, MAX_FIX_TRIES, MODES, SENT, settings, slug
 
 IN_PROGRESS = "This job already has an application in progress."
 ALREADY_SENT = "This job's application was already sent."
@@ -37,7 +37,8 @@ def _wrong_state(app: dict, allowed: tuple[str, ...], message: str) -> None:
 
 def _back_in_queue(app: dict, **fields) -> dict:
     """Put the application back for the worker: approved when every answer was approved (and it is a real send),
-    else queued. Refuses when the job has another one in progress, or (for a real send) one that was sent."""
+    else queued, with the turn of one asked for by hand. Refuses when the job has another one in progress, or (for a
+    real send) one that was sent."""
     others = [a for a in store.list_applications() if a["job_id"] == app["job_id"] and a["id"] != app["id"]]
     if active := next((a for a in others if a["status"] in ACTIVE), None):
         raise _conflict(active["id"], sent=False)
@@ -46,7 +47,7 @@ def _back_in_queue(app: dict, **fields) -> dict:
     approved = not app["dry_run"] and app["answers"] and all(a.get("known") for a in app["answers"])
     try:
         store.update_application(app["id"], status="approved" if approved else "queued", error="", needs="",
-                                 waiting_for="", **fields)
+                                 waiting_for="", turn=BY_HAND, **fields)
     except store.ApplicationActive as e:
         raise _conflict(e.app_id, sent=False) from None
     worker.kick()
@@ -138,7 +139,8 @@ def approve(app_id: int):
             bank.save(fields)
         except ValueError as e:
             raise ApiError(400, str(e)) from None
-    store.update_application(app_id, status="approved", answers=answers, needs="")
+    turn = BY_HAND if app["turn"] == AGAIN else app["turn"]  # you dealt with a second try, so it goes first
+    store.update_application(app_id, status="approved", answers=answers, needs="", turn=turn)
     worker.kick()
     return jsonify(_app(app_id))
 

@@ -7,6 +7,7 @@ from backend import store
 from backend.apply import bank, browser, files, runner, sites
 from backend.apply.ai import NOT_SET_UP
 from backend.apply.evidence import Evidence, OpenFailed
+from backend.apply.model import AGAIN, BY_HAND, IN_BATCH, LAST
 from backend.apply.sites import Recipe
 from tests.fake_browser import FakeDriver, FakeSession
 from humanbrowser import StartFailed
@@ -805,3 +806,119 @@ def test_a_job_you_already_applied_to_can_be_marked_as_sent(tmp_path, dry_run, s
     got, failures = failing(tmp_path, browser.AlreadySent("You already applied to this job."), dry_run=dry_run)
     assert (got["status"], got["error"], failures) == (status, "You already applied to this job.", [])
     assert dry_run or got["needs"] == "You already applied to this job."
+
+
+# ---------------------------------------------------------------- a batch: the resume is built here, one more try
+def batch_app(turn=IN_BATCH, **fields):
+    """Like new_app, but one of a batch: queued with no resume yet; `fields` are changed before it is claimed."""
+    job_id = store.create_job(title="Backend Dev", company="Acme", apply_url=URL, posting="We build APIs.")
+    app = store.create_application(job_id, None, mode="auto", dry_run=False, batch=1, turn=turn)
+    if fields:
+        store.update_application(app["id"], **fields)
+    return store.claim_application()
+
+
+def once(tmp_path, app, session, recover=None):
+    context = ctx(tmp_path, session)
+    context.recover = recover
+    runner.run(app, context)
+    return store.get_application(app["id"])
+
+
+def test_a_batch_job_builds_its_resume_first(tmp_path):
+    app = batch_app()
+    got = once(tmp_path, app, FakeSession(KNOWN))
+    assert got["status"] == "submitted" and got["version_id"]
+    assert store.get_job(app["job_id"])["sent_version_id"] == got["version_id"]
+    assert [kind for kind, _ in events(app["id"])] == ["resume", "opened", "submitted"]
+
+
+def test_a_repair_in_the_same_run_uses_the_resume_already_built(tmp_path):
+    app = batch_app()
+    context = ctx(tmp_path, FakeSession(KNOWN, fail_on="fill"), FakeSession(KNOWN))
+    context.recover = lambda app, context, failure: runner.attempt(store.get_application(app["id"]), context,
+                                                                    approving=False)
+    runner.run(app, context)
+    assert store.get_application(app["id"])["status"] == "submitted"
+    assert len(store.list_versions(job_id=app["job_id"])) == 1
+
+
+def test_an_approved_job_whose_resume_was_deleted_gets_no_new_one(tmp_path):
+    got = once(tmp_path, batch_app(status="approved"), FakeSession(KNOWN))
+    assert (got["status"], got["error"], got["version_id"]) == ("failed", runner.GONE, None)
+
+
+def test_a_failed_batch_job_gets_one_more_try_and_is_then_stuck(tmp_path):
+    app, broken = batch_app(), dict(fail_on="fill")
+    got = once(tmp_path, app, FakeSession(KNOWN, **broken))
+    assert (got["status"], got["turn"], got["needs"]) == ("queued", AGAIN, runner.ONE_MORE_TRY)
+    assert got["error"] == "the page broke during fill" and ("failed", True) in events(app["id"])
+    got = once(tmp_path, store.claim_application(), FakeSession(KNOWN, **broken))
+    assert (got["status"], got["turn"], got["needs"]) == ("failed", AGAIN, "") and store.claim_application() is None
+
+
+def test_the_second_try_can_send_it(tmp_path):
+    app = batch_app()
+    first = once(tmp_path, app, StartFailed(NO_WINDOW))
+    assert first["status"] == "queued" and first["version_id"]
+    got = once(tmp_path, store.claim_application(), FakeSession(KNOWN))
+    assert (got["status"], got["needs"], got["error"]) == ("submitted", "", "")
+    assert got["version_id"] == first["version_id"]
+
+
+def test_an_approved_job_keeps_its_answers_for_the_second_try(tmp_path):
+    answers = [dict(qid="first_name", value="Dana", field="first_name", source="profile", known=True, save="")]
+    app = new_app(approved=answers, asked=KNOWN)
+    store.update_application(app["id"], batch=1, turn=IN_BATCH)
+    got = once(tmp_path, {**app, "batch": 1, "turn": IN_BATCH}, FakeSession(KNOWN, fail_on="fill"))
+    assert (got["status"], got["turn"], got["answers"]) == ("approved", AGAIN, answers)
+
+
+@pytest.mark.parametrize("session, status", [
+    (FakeSession(KNOWN, submit_result=""), "unsure"),                  # it may have been sent
+    (browser.DeadEnd("This job is no longer posted."), "failed"),      # nothing could work
+    (FakeSession(KNOWN, challenges=["code"]), "needs_you"),
+])
+def test_no_second_try_where_it_cannot_help(tmp_path, session, status):
+    got = once(tmp_path, batch_app(), session)
+    assert (got["status"], got["turn"]) == (status, IN_BATCH)
+
+
+def test_a_job_you_cancelled_while_its_page_broke_is_not_queued_again(tmp_path):
+    app = batch_app()
+    session = FakeSession(KNOWN, fail_on="fill",
+                          on_questions=lambda: store.update_application(app["id"], status="cancelled"))
+    got = once(tmp_path, app, session)
+    assert (got["status"], got["turn"]) == ("cancelled", IN_BATCH) and store.claim_application() is None
+
+
+def test_a_job_sent_by_hand_gets_no_second_try(tmp_path):
+    got = once(tmp_path, new_app(), FakeSession(KNOWN, fail_on="fill"))
+    assert (got["status"], got["turn"]) == ("failed", BY_HAND)
+
+
+def test_a_batch_job_without_a_link_gets_no_second_try(tmp_path):
+    app = batch_app()
+    store.update_job(app["job_id"], apply_url="")
+    got = once(tmp_path, app, FakeSession(KNOWN))
+    assert (got["status"], got["turn"], got["error"]) == ("failed", IN_BATCH, runner.NO_LINK)
+
+
+@pytest.mark.parametrize("turn", [IN_BATCH, LAST])
+def test_a_careful_site_gets_no_second_try(tmp_path, careful, turn):
+    got = once(tmp_path, batch_app(turn, apply_url=CAREFUL_URL), FakeSession(KNOWN, fail_on="fill"))
+    assert (got["status"], got["turn"]) == ("failed", turn)
+
+
+@pytest.mark.parametrize("tries, repairs", [([{"kind": "steps"}], 1), ([], 2)])
+def test_the_second_try_gets_fixes_only_if_none_were_tried(tmp_path, tries, repairs):
+    asked = []
+
+    def recover(app, context, failure):
+        asked.append(app["turn"])
+        store.update_application(app["id"], diagnosis={"tries": tries})
+        return failure
+
+    once(tmp_path, batch_app(), FakeSession(KNOWN, fail_on="fill"), recover)
+    once(tmp_path, store.claim_application(), FakeSession(KNOWN, fail_on="fill"), recover)
+    assert len(asked) == repairs

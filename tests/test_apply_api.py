@@ -3,6 +3,7 @@ import pytest
 
 from backend import store
 from backend.apply import bank, sites, worker
+from backend.apply.model import AGAIN, BY_HAND, IN_BATCH
 from tests.test_api import _job, client  # noqa: F401  (the app with a profile, parts and keywords)
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -121,6 +122,24 @@ def test_cancel_retry_here(client):  # noqa: F811
     r = client.post(f"{base}/retry")
     assert r.status_code == 409 and r.json["application_id"] == other["id"]
     assert client.post("/api/applications/999999/retry").status_code == 404
+
+
+@pytest.mark.parametrize("action", ["retry", "here"])
+def test_what_you_put_back_in_the_queue_goes_first(client, action):  # noqa: F811
+    _, app = _send(client)
+    store.update_application(app["id"], status="failed", batch=1, turn=AGAIN)
+    got = client.post(f"/api/applications/{app['id']}/{action}").json
+    assert (got["turn"], got["batch"]) == (BY_HAND, 1)
+
+
+@pytest.mark.parametrize("before, after", [(AGAIN, BY_HAND), (IN_BATCH, IN_BATCH)])
+def test_an_approval_keeps_its_turn_unless_it_was_the_second_try(client, before, after):  # noqa: F811
+    _, app = _send(client)
+    _in_review(app["id"])
+    store.update_application(app["id"], batch=1, turn=before)
+    r = client.post(f"/api/applications/{app['id']}/approve", json={"answers": [
+        {"qid": "notice", "value": "30"}, {"qid": "sponsor", "value": "No"}]})
+    assert (r.json["status"], r.json["turn"], r.json["batch"]) == ("approved", after, 1)
 
 
 def test_retry_never_resends_a_sent_job(client):  # noqa: F811

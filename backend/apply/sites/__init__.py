@@ -26,8 +26,8 @@ from backend.apply.sites.smartrecruiters import SmartRecruiters
 from backend.apply.sites.successfactors import SuccessFactors
 from backend.apply.sites.workday import Workday
 
-__all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_trusted", "load", "pick_recipe", "save_recorded",
-           "source", "trust"]
+__all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_careful", "is_trusted", "load",
+           "pick_recipe", "save_recorded", "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
                          SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), LinkedIn()]
@@ -57,10 +57,15 @@ def source(recipe: Recipe) -> tuple[str, str]:
     return "recipe.py", Path(inspect.getfile(type(recipe))).read_text(encoding="utf-8")
 
 
+def is_careful(key: str) -> bool:
+    """Whether the recipe's site is one to open rarely, watched, and never to send on without your review."""
+    return any(recipe.key == key and recipe.careful for recipe in BUILTIN)
+
+
 def is_trusted(key: str, recipes_doc: dict | None) -> bool:
     """A site may submit in Automatic mode once one submission there was approved; the generic recipe and the careful
     ones never may."""
-    if key == GENERIC.key or any(recipe.key == key and recipe.careful for recipe in BUILTIN):
+    if key == GENERIC.key or is_careful(key):
         return False
     return (recipes_doc or {}).get("trusted", {}).get(key, 0) >= 1
 
