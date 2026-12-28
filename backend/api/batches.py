@@ -2,6 +2,8 @@
 builds a resume for and sends one at a time."""
 from __future__ import annotations
 
+import logging
+
 from flask import jsonify
 
 from backend import store
@@ -9,44 +11,49 @@ from backend.api import ApiError, body, bp
 from backend.api.applications import ALREADY_SENT, IN_PROGRESS
 from backend.api.jobs import NO_PROFILE, _link, new_job
 from backend.apply import sites, worker
-from backend.apply.model import IN_BATCH, LAST, SENT, settings
+from backend.apply.model import ACTIVE, IN_BATCH, LAST, SENT, settings
 from backend.feed import data
 from backend.feed.pool import Job
 from backend.postings import PostingError, normalize_url
 
 NOT_THERE = "It is no longer in the feed."
+NO_LINK = "It has no link to apply at."
+COULD_NOT_ADD = "The app could not add it."
+log = logging.getLogger(__name__)
 
 
 class LeftOut(Exception):
     """Why one posting stays out of the batch."""
 
 
-def _was_sent(job: dict) -> bool:
-    """Sent by the app, or marked as sent by hand on the job's page."""
-    return bool(job["sent_at"]) or (job["application"] or {}).get("status") in SENT
-
-
 def _tracked(posting: Job) -> dict | None:
-    """The job you already track under any of the posting's addresses: a sent one first, so it is not sent twice."""
-    matches = []
-    for url in [posting.url, *(other.get("url") for other in posting.also_at)]:
+    """The job you already track under any of the posting's addresses, None when there is none. A posting can be
+    tracked more than once, so all those jobs are looked at: LeftOut when any of them was sent (by the app, or marked
+    so by hand) or has an application in progress, so that it is not applied to again through another."""
+    ids = []
+    for url in [posting.url, posting.apply_url, *(other.get("url") for other in posting.also_at)]:
         try:
             job_id = store.job_for_link(normalize_url(url)[0]) if url else None
         except PostingError:
             continue
         if job_id is not None:
-            matches.append(store.get_job(job_id))
-    return next((job for job in matches if _was_sent(job)), matches[0] if matches else None)
+            ids.append(job_id)
+    jobs = [store.get_job(job_id) for job_id in ids]
+    statuses = {app["status"] for app in store.list_applications() if app["job_id"] in ids}  # not only the newest
+    if statuses & set(SENT) or any(job["sent_at"] for job in jobs):
+        raise LeftOut(ALREADY_SENT)
+    if statuses & set(ACTIVE):
+        raise LeftOut(IN_PROGRESS)
+    return jobs[0] if jobs else None
 
 
 def _queue(posting: Job, batch: int, mode: str, recorded: list[dict]) -> None:
     """One posting's job, made unless you track it, and its application. The resume is built by the worker."""
+    if not posting.url:  # it would not be known the next time, and another job would be made of it
+        raise LeftOut(NO_LINK)
     job = _tracked(posting)
-    if job and _was_sent(job):
-        raise LeftOut(ALREADY_SENT)
     url = (job and job["apply_url"]) or posting.apply_url or posting.url
-    if url:
-        _link(url)  # an address from a job board: refused before anything is made of it
+    _link(url)  # an address from a job board: refused before anything is made of it
     turn = LAST if sites.is_careful(sites.pick_recipe(url, recorded).key) else IN_BATCH
     job_id = job["id"] if job else new_job({
         "title": posting.title, "company": posting.company, "location": posting.location, "url": posting.url,
@@ -55,6 +62,11 @@ def _queue(posting: Job, batch: int, mode: str, recorded: list[dict]) -> None:
         store.create_application(job_id, None, mode=mode, dry_run=False, batch=batch, turn=turn)
     except store.ApplicationActive as e:
         raise LeftOut(ALREADY_SENT if e.sent else IN_PROGRESS) from None
+
+
+def _named(posting: Job | None, reason: str) -> dict:
+    """A posting left out, as the answer names it."""
+    return {"title": posting.title if posting else "", "company": posting.company if posting else "", "reason": reason}
 
 
 @bp.post("/batches")
@@ -76,7 +88,9 @@ def start_batch():
             _queue(posting, batch, mode, recorded)
             added += 1
         except (LeftOut, ApiError) as e:
-            left_out.append({"title": posting.title if posting else "", "company": posting.company if posting else "",
-                             "reason": str(e)})
+            left_out.append(_named(posting, str(e)))
+        except Exception:  # such as the same link added at this moment: the others still go in
+            log.exception("posting %r could not be added to the batch", posting_id)
+            left_out.append(_named(posting, COULD_NOT_ADD))
     worker.kick()
     return jsonify(batch=batch if added else None, added=added, left_out=left_out), 201

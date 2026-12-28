@@ -5,7 +5,7 @@ import pytest
 
 from backend import store
 from backend.api.applications import ALREADY_SENT, IN_PROGRESS
-from backend.api.batches import NOT_THERE
+from backend.api.batches import COULD_NOT_ADD, NO_LINK, NOT_THERE
 from backend.apply import worker
 from backend.apply.model import IN_BATCH, LAST
 from backend.feed import boards, data
@@ -81,6 +81,72 @@ def test_a_job_sent_under_another_of_the_links_is_not_applied_to_again(client): 
                      also_at=[{"source": "lever", "url": "https://other.example/7", "id": "x"}])
     assert [x["reason"] for x in start(client, ticked)["left_out"]] == [ALREADY_SENT]
     assert store.list_applications() == []
+
+
+def two_jobs(client):  # noqa: F811
+    """A posting tracked twice: the first job under its address, the second under another board's."""
+    first = _job(client, url="https://a.example/1")["job"]["id"]
+    second = _job(client, url="https://other.example/7")["job"]["id"]
+    ticked = posting("Dev", "https://a.example/1",
+                     also_at=[{"source": "lever", "url": "https://other.example/7", "id": "x"}])
+    return first, second, ticked
+
+
+def application(job_id, status, dry_run=False):
+    app = store.create_application(job_id, None, mode="review", dry_run=dry_run)
+    store.update_application(app["id"], status=status)
+
+
+@pytest.mark.parametrize("status", ["queued", "review", "needs_you"])
+def test_an_application_in_progress_under_another_link_leaves_the_posting_out(client, status):  # noqa: F811
+    _, second, ticked = two_jobs(client)
+    application(second, status)
+    assert start(client, ticked)["left_out"] == [{"title": "Dev", "company": "Acme", "reason": IN_PROGRESS}]
+    assert len(store.list_applications()) == 1
+
+
+def test_an_unsure_send_still_counts_after_a_dry_run(client):  # noqa: F811
+    _, second, ticked = two_jobs(client)
+    application(second, "unsure")
+    application(second, "filled", dry_run=True)
+    assert [x["reason"] for x in start(client, ticked)["left_out"]] == [ALREADY_SENT]
+    assert len(store.list_applications()) == 2
+
+
+def test_sent_is_the_reason_over_in_progress(client):  # noqa: F811
+    first, second, ticked = two_jobs(client)
+    application(first, "queued")
+    application(second, "submitted")
+    assert [x["reason"] for x in start(client, ticked)["left_out"]] == [ALREADY_SENT]
+
+
+def test_a_job_added_by_its_form_link_is_used_again(client):  # noqa: F811
+    jid = _job(client, url="https://a.example/form")["job"]["id"]
+    assert start(client, posting("Dev", "https://a.example/1", apply_url="https://a.example/form"))["added"] == 1
+    assert [a["job_id"] for a in store.list_applications()] == [jid] and len(store.list_jobs()) == 1
+
+
+def test_a_posting_without_a_link_is_left_out(client):  # noqa: F811
+    assert start(client, posting("Dev", "", apply_url="https://a.example/form")) == {
+        "batch": None, "added": 0, "left_out": [{"title": "Dev", "company": "Acme", "reason": NO_LINK}]}
+    assert store.list_jobs() == []
+
+
+def test_one_posting_that_fails_does_not_stop_the_others(client, monkeypatch, caplog):  # noqa: F811
+    kicks, create = [], store.create_application
+    monkeypatch.setattr(worker, "kick", lambda: kicks.append(1))
+
+    def failing(job_id, *args, **kw):
+        if store.get_job(job_id)["title"] == "Two":
+            raise RuntimeError("boom")
+        return create(job_id, *args, **kw)
+
+    monkeypatch.setattr(store, "create_application", failing)
+    ids = [posting(name, f"https://a.example/{name}") for name in ("One", "Two", "Three")]
+    assert start(client, *ids) == {"batch": 1, "added": 2, "left_out": [
+        {"title": "Two", "company": "Acme", "reason": COULD_NOT_ADD}]}
+    assert kicks == [1] and "boom" in caplog.text
+    assert [a["job_title"] for a in store.list_applications()[::-1]] == ["One", "Three"]
 
 
 @pytest.mark.parametrize("broken", [{"url": "http://["}, {"apply_url": "http://["}, {"apply_url": "javascript:x"},
