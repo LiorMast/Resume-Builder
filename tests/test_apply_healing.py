@@ -13,8 +13,8 @@ from backend.apply.model import AGAIN, IN_BATCH
 from tests.fake_browser import FakeSession
 from tests.fake_llm import FakeClient
 from tests.test_apply_fixes import GOOD, reply, step
-from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, SECOND_PAGE, Breaks, StartFailed,  # noqa: F401
-                                     batch_app, careful, ctx, new_app, q, seeded)
+from tests.test_apply_runner import (CAREFUL_URL, KNOWN, NO_WINDOW, SECOND_PAGE, Breaks, HangsWhenAsked,  # noqa: F401
+                                     StartFailed, batch_app, careful, ctx, new_app, q, seeded)
 from tools.llm import LLMStop
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -361,6 +361,12 @@ def test_a_hang_during_a_repair_try_ends_the_repair_undiagnosed(tmp_path, asked,
     hung = Breaks(asked, 1 if asked == "questions" else 2)
     got, client, _ = heal(tmp_path, [FakeSession(KNOWN, **BROKEN), hung], [steps()], app=batch_app())
     assert len(client.calls) == 1 and (got["status"], got["turn"]) == (status, turn)
+
+
+def test_a_hang_while_a_repair_trys_evidence_is_taken_ends_the_repair(tmp_path):
+    hung = HangsWhenAsked("evidence", fail_on="questions")
+    got, client, _ = heal(tmp_path, [FakeSession(KNOWN, **BROKEN), hung], [steps()], app=batch_app())
+    assert len(client.calls) == 1 and (got["status"], got["turn"]) == ("queued", AGAIN)
 
 
 def test_what_may_have_been_sent_is_submitting_while_claude_looks(tmp_path):

@@ -129,6 +129,9 @@ class PlaywrightDriver:
             def look() -> evidence.Evidence:
                 frame = page.main_frame if recipe.careful else browser.best_frame(page)  # finding the best marks it
                 return evidence.capture(page, frame, watcher, careful=recipe.careful)
-            seen = evidence.for_the_record(look, evidence.Evidence())
+            try:
+                seen = evidence.for_the_record(look, evidence.Evidence())
+            except Hung as hung:
+                raise Hung(f"{hung} {e}") from e
             page.close()
             raise evidence.OpenFailed(str(e) or type(e).__name__, seen) from e

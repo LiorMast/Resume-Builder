@@ -13,7 +13,7 @@ from playwright.sync_api import Frame, Page, Request
 
 from backend.apply import browser
 from backend.apply.recorder import PASSWORD
-from backend.apply.timing import step
+from backend.apply.timing import Hung, step
 
 LINES = 300          # console lines and requests kept
 LINE_CHARS = 1_000
@@ -54,10 +54,12 @@ def _or(default, read, *args):
 
 def for_the_record(ask, default=None):
     """What `ask` gets from the page for a report, as a step of its own so that a hang is ended; the default when the
-    page can't say, a hang included: a picture or the evidence never gets in the way of what is being written."""
+    page can't say. A hang is raised (Hung): it says more about what went wrong than the page would have."""
     try:
         with step("picture"):
             return ask()
+    except Hung:
+        raise
     except Exception:
         return default
 

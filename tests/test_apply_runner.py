@@ -1057,11 +1057,29 @@ class HangsWhenAsked(Hangs):
         return super().screenshot()
 
 
-def test_a_hang_while_the_evidence_is_taken_leaves_the_failure_as_it_was(tmp_path):
+HUNG_AFTER = "The page stopped answering (picture). "  # what goes before the failure whose evidence was being taken
+
+
+def test_a_hang_while_the_evidence_is_taken_makes_it_a_hang(tmp_path):
+    """A page that hangs in `fill` ends it with Playwright's own time limit; only the next question to it is stuck."""
     recover = Recover()
     got = once(tmp_path, batch_app(), HangsWhenAsked("evidence", fail_on="fill"), recover)
-    assert (got["status"], got["turn"], got["error"]) == ("queued", AGAIN, "the page broke during fill")
-    assert recover.failures[0].evidence is None
+    assert (got["status"], got["turn"], recover.failures) == ("queued", AGAIN, [])
+    assert got["error"] == HUNG_AFTER + "the page broke during fill"
+    assert store.list_events(got["id"])[-1]["message"] == got["error"]
+
+
+@pytest.mark.parametrize("session, fix, status, needs", [
+    (dict(fail_on="submit"), None, "unsure", runner.NO_CONFIRMATION),
+    (dict(submit_result=""), None, "unsure", runner.NO_CONFIRMATION),
+    (dict(fail_on="fill"), {"kind": "steps", "answers": []}, "unsure", runner.CANNOT_TELL),  # the fix may have sent it
+    (dict(submit_result="error"), None, "review", runner.FORM_ERROR),
+])
+def test_a_hang_while_the_evidence_is_taken_never_sends_again(tmp_path, session, fix, status, needs):
+    recover = Recover()
+    got = once(tmp_path, batch_app(fix=fix), HangsWhenAsked("evidence", **session), recover)
+    assert (got["status"], got["turn"], got["needs"], recover.failures) == (status, IN_BATCH, needs, [])
+    assert "stopped answering" in store.list_events(got["id"])[-1]["message"] and store.claim_application() is None
 
 
 @pytest.mark.parametrize("asked, fix", [("values", {"kind": "steps", "answers": []}), ("challenge", None)])

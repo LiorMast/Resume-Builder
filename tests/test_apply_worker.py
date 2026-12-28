@@ -3,14 +3,16 @@ import datetime as dt
 import shutil
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from backend import store
 from backend.apply import runner, timing, worker
-from backend.apply.browser import BUSY, BrowserBusy
-from backend.apply.model import BY_HAND
+from backend.apply.browser import BUSY, Browser, BrowserBusy
+from backend.apply.model import AGAIN, BY_HAND
 from tests.fake_browser import FakeDriver, FakeSession
+from tests.test_apply_browser import chromium, playwright  # noqa: F401  (skips without Chromium)
 from tests.test_apply_runner import FIX, KNOWN, URL, in_batch, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
 
 pytestmark = pytest.mark.usefixtures("db")
@@ -280,6 +282,63 @@ def test_a_hung_picture_is_ended_too(monkeypatch):
         now[0] += worker.STEP_LIMIT + 1
         worker.end_a_hung_step()
     assert killed
+
+
+def test_waiting_for_you_is_ended_only_well_past_the_time_you_are_given(monkeypatch):
+    """The page is asked meanwhile whether you are done, and it may stop answering."""
+    now, killed = [0.0], []
+    monkeypatch.setattr(timing, "clock", lambda: now[0])
+    monkeypatch.setattr(worker, "_current", 43)
+    monkeypatch.setattr(worker._browser, "kill", lambda: killed.append(now[0]))
+    with timing.run(43), pytest.raises(timing.Hung), timing.step("waiting for you"):
+        now[0] += runner.CHALLENGE_WAIT + worker.STEP_LIMIT
+        worker.end_a_hung_step()
+        assert killed == []
+        now[0] += 1
+        worker.end_a_hung_step()
+    assert killed
+
+
+class QuickBrowser(Browser):
+    """The app's Chrome, its pages with a shorter limit than Playwright's 30 s."""
+    def page(self, *, headed):
+        page = super().page(headed=headed)
+        page.set_default_timeout(2000)
+        return page
+
+
+@pytest.mark.browser
+def test_a_page_that_hangs_while_it_is_filled_gets_its_second_try_and_no_fix(tmp_path, monkeypatch, chromium):  # noqa: F811
+    """Playwright's own limit ends the typing, so it is the look at the page after it that the watchdog has to end."""
+    form = tmp_path / "stuck.html"
+    form.write_text("""<form><label for=a>First name</label><input id=a name=a required>
+        <button type=submit>Submit application</button></form>
+        <script>document.getElementById("a").addEventListener("input", () => { while (true) {} })</script>""")
+    monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
+    monkeypatch.setattr(worker, "_browser", QuickBrowser())
+    monkeypatch.setattr(worker, "HEARTBEAT", 0.1)
+    monkeypatch.setitem(worker.LIMITS, "picture", 1)
+    app_id, repaired, stop = in_batch(), [], threading.Event()
+    store.update_job(store.get_application(app_id)["job_id"], apply_url=form.as_uri())
+
+    def work():
+        context = worker.context()
+        context.recover = lambda app, context, failure: repaired.append(failure) or failure
+        try:
+            worker.run_once(context)
+            assert worker._browser._session.chrome.process.wait(10)  # it was ended
+        finally:
+            worker._browser.close()
+            shutil.rmtree(context.folder)
+    threading.Thread(target=worker._beat, args=(stop,), daemon=True).start()
+    try:
+        with ThreadPoolExecutor(1) as pool:  # as in the worker: this thread has the tests' Playwright
+            pool.submit(work).result(60)
+    finally:
+        stop.set()
+    got = store.get_application(app_id)
+    assert (got["status"], got["turn"], repaired) == ("queued", AGAIN, [])
+    assert "stopped answering (picture)" in got["error"] and "Timeout 2000ms exceeded" in got["error"]
 
 
 @pytest.mark.parametrize("meanwhile", [dict(status="cancelled"), dict(status="queued", turn=BY_HAND)])

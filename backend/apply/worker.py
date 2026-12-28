@@ -10,6 +10,7 @@ step that hangs.
 from __future__ import annotations
 
 import datetime as dt
+import math
 import os
 import queue
 import random
@@ -32,9 +33,11 @@ BUSY_WAIT = 60      # seconds before trying again after a busy browser or an err
 PAUSE = (3, 8)      # seconds between two applications
 AI_TIMEOUT = 45     # seconds one AI request may take while an application waits on it (one retry after)
 STEP_LIMIT = 600    # seconds a step in the browser may take before its page is taken to have stopped answering
-# the steps that wait on the browser alone: the others (an AI request, you) have limits of their own
-BROWSER_STEPS = ("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha", "sign in",
-                 "picture")
+# the limit of each step that a page can hold up: the others (an AI request) have limits of their own. While it waits
+# for you the page is asked whether you are done, so that step ends too, but only well past the time you are given
+LIMITS = {**dict.fromkeys(("start Chrome", "load page", "read questions", "fill", "next page", "submit", "captcha",
+                           "sign in", "picture"), STEP_LIMIT),
+          "waiting for you": runner.CHALLENGE_WAIT + STEP_LIMIT}
 
 _browser = Browser()
 _commands: queue.Queue = queue.Queue()
@@ -146,8 +149,7 @@ def end_a_hung_step() -> None:
     """Give up on a browser step that has run too long, and stop Chrome so the call it is stuck in returns."""
     app_id = _current
     under_way = None if app_id is None else timing.doing(app_id)
-    if (under_way is None or under_way.given_up or under_way.step not in BROWSER_STEPS
-            or under_way.seconds <= STEP_LIMIT):
+    if under_way is None or under_way.given_up or under_way.seconds <= LIMITS.get(under_way.step, math.inf):
         return
     under_way.give_up()  # before the kill, so that the freed call finds it given up
     timing.log.warning("#%s %s: the page stopped answering, stopping Chrome", app_id, under_way.step)

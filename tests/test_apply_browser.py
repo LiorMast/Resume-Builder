@@ -13,7 +13,7 @@ pytest.importorskip("playwright.sync_api")
 
 from playwright.sync_api import Error as PlaywrightError  # noqa: E402
 
-from backend.apply import browser, driver, evidence, runner, sites, timing  # noqa: E402
+from backend.apply import browser, driver, runner, sites, timing  # noqa: E402
 from backend.apply.sites import Recipe  # noqa: E402
 from humanbrowser import chrome  # noqa: E402
 from humanbrowser.captchas import Result  # noqa: E402
@@ -1601,7 +1601,7 @@ class Fails(Recipe):
         raise browser.FillError("No form here.")
 
 
-def test_a_hang_while_a_form_that_did_not_open_is_looked_at_keeps_why(tmp_path, monkeypatch, chromium):
+def test_a_hang_while_a_form_that_did_not_open_is_looked_at_is_a_hang_that_says_why(tmp_path, monkeypatch, chromium):
     monkeypatch.setenv("APPLY_BROWSER_DIR", str(tmp_path / "browser"))
     monkeypatch.setattr(driver.fixes, "repaired", lambda recipe, fix, url: Fails())
     monkeypatch.setattr(driver.evidence, "capture",
@@ -1616,10 +1616,9 @@ def test_a_hang_while_a_form_that_did_not_open_is_looked_at_keeps_why(tmp_path, 
             shared.kill()
         timer = threading.Timer(5, give_up)
         try:
-            with timing.run(43), pytest.raises(evidence.OpenFailed, match="No form here") as got:
+            with timing.run(43), pytest.raises(timing.Hung, match="stopped answering.* No form here"):
                 timer.start()
                 driver.PlaywrightDriver(shared).open("generic", FORM.as_uri(), headed=False)
-            assert got.value.evidence == evidence.Evidence()
         finally:
             timer.cancel()
             shared.close()

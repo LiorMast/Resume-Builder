@@ -169,7 +169,12 @@ def _page_of(qid: str) -> int:
 
 
 def _picture(session: Session | None) -> bytes | None:
-    return for_the_record(session.screenshot) if session is not None else None
+    """What the page shows, None when it can't say, a hang included: a picture never gets in the way of what is being
+    written."""
+    try:
+        return for_the_record(session.screenshot) if session is not None else None
+    except timing.Hung:
+        return None
 
 
 def still_wanted(app_id: int) -> None:
@@ -207,7 +212,13 @@ class _Run:
                 evidence=None, **fields) -> Failure:
         opened = self.session is not None or evidence is not None
         if evidence is None and self.session is not None and not explained:
-            evidence = for_the_record(self.session.evidence)
+            try:
+                evidence = for_the_record(self.session.evidence)
+            except timing.Hung as e:  # it hung before this: Playwright's own limit ended the call that found out
+                explained = passing = True
+                message = f"{e} {message}"
+                if "error" in fields:
+                    fields["error"] = f"{e} {fields['error']}"
         return Failure(status, message, fields, repairable=opened and status != "unsure" and not explained,
                        explained=explained, passing=passing, trace=trace, evidence=evidence,
                        shot=evidence.form_shot if evidence else _picture(self.session), questions=self.asked,
