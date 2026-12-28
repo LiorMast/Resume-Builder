@@ -78,31 +78,36 @@ def suggest_titles(role: str, titles: list[TitleGroup]) -> list[str]:
 
 
 # ---------------------------------------------------------------- filtering
-def _phrase_rx(phrase: str) -> re.Pattern | None:
-    words = _norm_title(phrase).split()
+def _phrase_rx(phrase: str, extra_word: bool = False) -> re.Pattern | None:
+    """The phrase as whole words, or with `extra_word` also with one more word somewhere inside it ("Software Engineer"
+    in "Software Networking Engineer")."""
+    words = [re.escape(w) for w in _norm_title(phrase).split()]
     if not words:
         return None
-    alts = [r"\s*".join(map(re.escape, words))] if len(words) > 1 else [re.escape(words[0])]
+    alts = [r"\s*".join(words)]
+    if extra_word:
+        alts += [r"\s*".join(words[:i]) + r"\W+\S+\s+" + r"\s*".join(words[i:]) for i in range(1, len(words))]
     body = "|".join(alts)
     if _HEB_CHAR.search(phrase):
         return re.compile(rf"(?<![֐-׿\w])[והבלמשכ]?(?:{body})(?![֐-׿\w])", re.I)
     return re.compile(rf"(?<![\w#+.])(?:{body})(?![\w#+])", re.I)
 
 
-def _any_phrase(text: str, phrases: list[str]) -> str:
+def _any_phrase(text: str, phrases: list[str], extra_word: bool = False) -> str:
     norm = _norm_title(text)
     for p in phrases:
-        rx = _phrase_rx(p)
+        rx = _phrase_rx(p, extra_word)
         if rx and rx.search(norm):
             return p
     return ""
 
 
 def matched_role(job: Job, profile: dict) -> str:
-    """Name of the first active role whose title list matches the job title ('' when none)."""
+    """Name of the first active role whose title list matches the job title, give or take one word inside ('' when
+    none)."""
     for role in profile.get("roles", []):
         phrases = [LEVEL_WORDS_RX.sub(" ", p) for p in (role.get("name", ""), *role.get("titles", []))]
-        if role.get("active", True) and _any_phrase(job.title, phrases):
+        if role.get("active", True) and _any_phrase(job.title, phrases, extra_word=True):
             return role.get("name", "")
     return ""
 

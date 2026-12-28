@@ -212,7 +212,8 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   by the share of its dictionary keywords your resume backs up. Save it, remove it, or press Tailor resume to add it
   to Jobs with the posting filled in. A posting from anywhere else can be added by hand.
 - **Job search setup**: the roles you're looking for (with titles in English and Hebrew suggested from the title dictionary; level words such as
-  "Junior" are ignored when matching titles, since the level is a filter of its own), what to rule out (levels, work
+  "Junior" are ignored when matching titles, since the level is a filter of its own, and a job title may have one more
+  word inside: "Software Engineer" finds "Software Networking Engineer"), what to rule out (levels, work
   models, job types, a from–to range of years asked, languages), and the companies to follow with their board names
   (and, for reference, a link to each one's careers page). Until you save your own list, the feed follows about 125
   companies hiring in Israel whose boards are public (`backend/feed/companies.json`). Keyword tags are found when

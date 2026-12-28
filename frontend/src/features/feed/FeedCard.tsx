@@ -56,7 +56,7 @@ export function FeedCard({ result }: { result: FeedResult }) {
   const found = `found ${ago(job.found_at)}`
   const terms = [
     WORK_LABELS[job.work_model], LEVEL_LABELS[job.seniority], JOB_TYPE_LABELS[job.employment_type],
-    job.min_years ? `${job.min_years}+ years` : '', job.language === 'he' ? 'Hebrew' : '',
+    job.min_years != null ? `${job.min_years}+ years` : '', job.language === 'he' ? 'Hebrew' : '',
   ]
   const line = (parts: string[]) => parts.filter(Boolean).join(' · ')
   const meta = line([posted, found, place, ...terms])

@@ -54,9 +54,10 @@ _EMPLOYMENT_RX = [
     ("temporary", _rx(r"temporary", r"temp", r"זמני(?:ת)?", r"פרויקטלי(?:ת)?")),
     ("full_time", _rx(r"full[- ]time", r"משרה מלאה")),
 ]
-_YEARS_RX = re.compile(  # "3+ years", "3-5 yrs", "8 to 12 years" (the lower bound); not "21 years old"
+_YEARS_RX = re.compile(  # "3+ years", "0-2 yrs", "8 to 12 years" (the lower bound); not "21 years old", "100", "1.5"
+    r"(?<!\d)(?<!\d\.)(?:"
     r"(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s*\d{1,2})?\s*(?:\+\s*)?(?:years?|yrs?)\b(?!\s+old)"
-    r"|(\d{1,2})\s*\+?\s*שנ(?:ות|ים)(?:\s+ניסיון)?", re.I)
+    r"|(\d{1,2})\s*\+?\s*שנ(?:ות|ים)(?:\s+ניסיון)?)", re.I)
 
 
 def detect_seniority(title: str) -> str:
@@ -72,6 +73,18 @@ def level_from_years(min_years: int | None) -> str:
     if min_years is None:
         return ""
     return "junior" if min_years <= 1 else "mid" if min_years <= 4 else "senior"
+
+
+_ARCHITECT_RX = _rx(r"architect", r"ארכיטקט(?:/ית)?")
+
+
+def detect_level(title: str, min_years: int | None) -> str:
+    """The level the title states, else one from the years asked for. "Architect" counts as a lead unless the posting
+    asks for 0 years ("0-2 years") and the title states no other level."""
+    level = detect_seniority(title)
+    if min_years == 0 and level and not detect_seniority(_ARCHITECT_RX.sub("", title)):
+        level = ""
+    return level or level_from_years(min_years)
 
 
 def detect_work_model(text: str) -> str:
@@ -102,7 +115,7 @@ def detect_min_years(text: str) -> int | None:
     """The smallest 'N years' requirement the posting names (None when it names none)."""
     found = [int(a or b) for a, b in _YEARS_RX.findall(text)]
     found += [n for rx, n in _YEARS_HE_WORDS if rx.search(text)]
-    found = [n for n in found if 0 < n <= MAX_YEARS]
+    found = [n for n in found if n <= MAX_YEARS]
     return min(found) if found else None
 
 

@@ -422,6 +422,7 @@ def test_detect_seniority(title, level):
     ("8 to 12 years of experience", 8), ("10–15+ years in transit", 10), ("12 — 15 years", 12),
     ("At least 25 years old", None), ("Must be 21 years old; 2+ years driving", 2),
     ("Earnix builds on more than 25 years of experience in AI", None), ("20+ years of sales leadership", 20),
+    ("0-2 years of experience", 0), ("0–3 years", 0), ("1,000 years", None), ("1.5 years until graduation", None),
 ])
 def test_detect_min_years(text, years):
     assert D.detect_min_years(text) == years
@@ -504,6 +505,23 @@ def test_role_titles_match_hebrew_gender_forms_and_spacing():
     assert F.matched_role(fullstack, PROFILE) == "Full stack"
     java = P.Job(id="m", source="manual", company="", title="JavaScript Engineer", url="")
     assert F._any_phrase(java.title, ["Java"]) == ""
+
+
+def test_role_titles_match_with_one_extra_word_inside():
+    def role(title):
+        return F.matched_role(P.Job(id="m", source="manual", company="", title=title, url=""), roles)
+    roles = {"roles": [{"name": "Dev", "titles": ["Software Engineer", "Software Dev Engineer", "מהנדס תוכנה"]}]}
+    for title in ("Software Networking Engineer", "Software R&D Engineer", "Software & Systems Engineer",
+                  "Software Dev Test Engineer", "מהנדס/ת בדיקות תוכנה", "SoftwareEngineer"):
+        assert role(title) == "Dev", title
+    for title in ("Software Sales and Support Engineer", "Networking Engineer", "Engineer, Software"):
+        assert role(title) == "", title
+
+
+def test_excluded_words_still_match_exactly():
+    job = P.Job(id="m", source="manual", company="", title="Software Networking Engineer", url="")
+    assert F.why_hidden(job, {"exclude_title": ["Software Engineer"]}) == ""
+    assert F.why_hidden(job, {"exclude_title": ["Networking Engineer"]}) == "title has “Networking Engineer”"
 
 
 def test_role_titles_match_without_level_words():
@@ -619,6 +637,23 @@ def test_level_from_years_when_title_states_none():
                          description="5+ years of Java"), NOW)
     assert job.seniority == "senior"
     assert [D.level_from_years(n) for n in (None, 0, 1, 3, 6)] == ["", "junior", "junior", "mid", "senior"]
+
+
+@pytest.mark.parametrize("title, years, level", [
+    ("AI Storage Software Architect", 0, "junior"), ("ארכיטקט/ית תוכנה", 0, "junior"),
+    ("Software Architect", None, "lead"), ("Software Architect", 3, "lead"), ("Software Architect", 1, "lead"),
+    ("Senior Software Architect", 0, "lead"), ("Lead Architect", 0, "lead"),
+    ("Senior Test Engineer", 0, "senior"),  # "0+ years with a PhD"
+    ("Software Engineer", 0, "junior"), ("Software Engineer", None, ""),
+])
+def test_an_architect_asked_for_no_years_is_not_a_lead(title, years, level):
+    assert D.detect_level(title, years) == level
+
+
+def test_a_job_for_zero_years_is_junior_when_it_joins_the_feed():
+    job = P.finish(P.Job(id="a", source="manual", company="", title="AI Storage Software Architect", url="",
+                         description="- 0-2 years of experience in software development"), NOW)
+    assert (job.min_years, job.seniority) == (0, "junior")
 
 
 def test_stored_jobs_gain_derived_fields():
