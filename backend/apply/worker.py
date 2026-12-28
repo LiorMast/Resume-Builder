@@ -1,8 +1,11 @@
 """The background worker: one thread that owns the browser and runs waiting applications one at a time.
 
-It starts on demand (kick) and stops after a minute with nothing to do. Requests from the web threads (cancel, an
-emailed code) reach it through a queue it reads while it waits; the recorder borrows the browser profile with
-release_browser / resume_browser. The heartbeat thread also ends a browser step that hangs.
+It starts on demand (kick), also when the app starts, and stops after three minutes with nothing to do. You start a
+batch and walk away, so nothing stops the queue: an error of the app's own ends only the application it happened on, and
+a busy browser or a database that is away is waited out. Every round also looks for applications a stopped run left
+behind. Requests from the web threads (cancel, an emailed code) reach it through a queue it reads while it waits; the
+recorder borrows the browser profile with release_browser / resume_browser. The heartbeat thread also ends a browser
+step that hangs.
 """
 from __future__ import annotations
 
@@ -24,7 +27,8 @@ from backend.apply.driver import PlaywrightDriver
 STALE = dt.timedelta(minutes=2)
 HEARTBEAT = 30      # seconds
 IDLE_SLEEP = 2      # seconds between looks for work
-IDLE_EXIT = 60      # seconds with nothing to do before the thread ends
+IDLE_EXIT = 180     # seconds with nothing to do before the thread ends: past STALE, so a cut-off run is found first
+BUSY_WAIT = 60      # seconds before trying again after a busy browser or an error
 PAUSE = (3, 8)      # seconds between two applications
 AI_TIMEOUT = 45     # seconds one AI request may take while an application waits on it (one retry after)
 STEP_LIMIT = 600    # seconds a step in the browser may take before its page is taken to have stopped answering
@@ -81,7 +85,7 @@ def context() -> runner.Context:
 
 def run_once(ctx: runner.Context) -> bool:
     """Claim one application and run it; False when nothing is waiting. A busy browser profile puts the application
-    back where it was (raising BrowserBusy so the loop stops)."""
+    back where it was (raising BrowserBusy so the loop waits). Any other error ends this application alone."""
     global _current
     app = store.claim_application()
     if app is None:
@@ -93,9 +97,24 @@ def run_once(ctx: runner.Context) -> bool:
         store.update_application(app["id"], status="approved" if app["status"] == "submitting" else "queued",
                                  needs=BUSY)
         raise
+    except Exception as e:
+        _end_on_error(app["id"], e)
     finally:
         _current = None
     return True
+
+
+def _end_on_error(app_id: int, e: Exception) -> None:
+    """Close an application whose run an error of the app's own broke off. What you did meanwhile (cancel, Retry) holds,
+    and what may have been sent is never called failed, which would let it be sent again."""
+    timing.log.warning("#%s stopped by an error: %s", app_id, type(e).__name__)
+    status = (store.get_application(app_id) or {}).get("status")
+    if status not in ("preparing", "submitting"):
+        return
+    after, needs = ("unsure", runner.NO_CONFIRMATION) if status == "submitting" else ("failed", "")
+    error = str(e) or type(e).__name__
+    store.update_application(app_id, status=after, error=error, needs=needs, waiting_for="", fix=None, attended=False)
+    store.add_event(app_id, after, f"{needs} {error}".strip())
 
 
 def run_in_foreground(app_id: int) -> None:
@@ -148,23 +167,32 @@ def _hold_for_recorder() -> None:
         time.sleep(1)
 
 
+def _round() -> bool:
+    """run_once with a context of its own, whose scratch folder goes with it."""
+    ctx = context()
+    try:
+        return run_once(ctx)
+    finally:
+        shutil.rmtree(ctx.folder, ignore_errors=True)
+
+
 def _loop() -> None:
     global _thread
     stop_beat = threading.Event()
     threading.Thread(target=_beat, args=(stop_beat,), name="apply-heartbeat", daemon=True).start()
     try:
-        store.repair_stale(STALE)
         idle_since = time.monotonic()
         while True:
-            if _paused.is_set():
-                _hold_for_recorder()
-            ctx = context()
             try:
-                did = run_once(ctx)
-            except BrowserBusy:
-                return
-            finally:
-                shutil.rmtree(ctx.folder, ignore_errors=True)
+                if _paused.is_set():
+                    _hold_for_recorder()
+                store.repair_stale(STALE)
+                did = _round()
+            except Exception as e:  # a busy browser too: whatever it is, the queue goes on
+                timing.log.warning("the queue waits after %s", type(e).__name__)
+                _paused.wait(BUSY_WAIT)  # cut short when the recorder wants the browser
+                idle_since = time.monotonic()  # something may be waiting: this was not idle time
+                continue
             if did:
                 idle_since = time.monotonic()
                 time.sleep(random.uniform(*PAUSE))

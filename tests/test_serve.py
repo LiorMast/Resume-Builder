@@ -12,16 +12,17 @@ from backend import tunnel
 def calls(monkeypatch):
     calls = []
     monkeypatch.setattr(serve.feed, "start_refresh", lambda: calls.append("fetch"))
+    monkeypatch.setattr(serve.worker, "kick", lambda: calls.append("queue"))
     return calls
 
 
-def test_starting_the_server_fetches_the_job_feed(monkeypatch, calls):
+def test_starting_the_server_fetches_the_job_feed_and_starts_the_queue(monkeypatch, calls):
     class Server:
         def run(self):
             calls.append("serve")
     monkeypatch.setattr(serve, "create_server", lambda app, **kw: Server())
     serve.run(object(), "127.0.0.1", 8000, ["Resume Builder on http://127.0.0.1:8000"])
-    assert calls == ["fetch", "serve"]
+    assert calls == ["fetch", "queue", "serve"]
 
 
 def test_a_busy_port_starts_no_fetch(monkeypatch, calls):
@@ -48,7 +49,7 @@ def test_the_tunnel_opens_after_the_port_and_closes_with_the_app(monkeypatch, ca
             calls.append("serve")
     monkeypatch.setattr(serve, "create_server", lambda app, **kw: calls.append("bind") or Server())
     serve.run(app, "127.0.0.1", 8000, ["Local"], opened(), "s3cret")
-    assert calls == ["bind", "open", "fetch", "serve", "close"]
+    assert calls == ["bind", "open", "fetch", "queue", "serve", "close"]
     assert "https://calm-blue-sky.trycloudflare.com/?key=s3cret" in capsys.readouterr().out
 
 

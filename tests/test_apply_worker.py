@@ -9,7 +9,7 @@ from backend import store
 from backend.apply import runner, timing, worker
 from backend.apply.browser import BUSY, BrowserBusy
 from tests.fake_browser import FakeDriver, FakeSession
-from tests.test_apply_runner import KNOWN, URL, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
+from tests.test_apply_runner import KNOWN, URL, in_batch, new_app, seeded  # noqa: F401  (seeded: the runner tests' data)
 
 pytestmark = pytest.mark.usefixtures("db")
 
@@ -51,6 +51,117 @@ def test_busy_browser_puts_the_application_back(tmp_path):
     with pytest.raises(BrowserBusy):
         worker.run_once(ctx(tmp_path, BusyDriver()))
     assert store.get_application(app["id"])["status"] == "approved"
+
+
+@pytest.fixture
+def loop(monkeypatch):
+    """Runs the worker's loop until idle, each round being what `rounds` says: run_once's answer, or its error."""
+    for name, value in dict(BUSY_WAIT=0, IDLE_EXIT=0, IDLE_SLEEP=0, PAUSE=(0, 0)).items():
+        monkeypatch.setattr(worker, name, value)
+    looks = []
+    monkeypatch.setattr(store, "repair_stale", lambda age: looks.append(age))
+
+    def run(*rounds):
+        left = list(rounds)
+
+        def run_once(ctx):
+            turn = left.pop(0) if left else False
+            if isinstance(turn, Exception):
+                raise turn
+            return turn
+        monkeypatch.setattr(worker, "run_once", run_once)
+        worker._loop()
+        return left, len(looks)
+    return run
+
+
+def test_the_worker_goes_on_after_a_busy_browser_and_an_error(loop):
+    left, looks = loop(BrowserBusy(BUSY), True, RuntimeError("the database went away"), True)
+    assert left == [] and looks == 5  # it looks for cut-off jobs in every round
+
+
+@pytest.mark.parametrize("broken", ["repair_stale", "context"])
+def test_an_error_anywhere_in_a_round_is_waited_out(loop, monkeypatch, broken):
+    where = store if broken == "repair_stale" else worker
+    real, calls = getattr(where, broken), []
+
+    def fails_once(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("the database went away")
+        return real(*args)
+    # loop's stand-in for repair_stale is in place by now, so `real` is that one
+    monkeypatch.setattr(where, broken, fails_once)
+    left, _ = loop(True)
+    assert left == [] and len(calls) == 3
+
+
+def test_waiting_for_a_busy_browser_is_not_being_idle(loop, monkeypatch):
+    now = [0.0]
+
+    def clock():
+        now[0] += 1  # it moves on by itself, so that the idle worker ends
+        return now[0]
+
+    class LongWait(threading.Event):
+        def wait(self, timeout=None):
+            now[0] += 10 * worker.IDLE_EXIT
+            return False
+    monkeypatch.setattr(worker.time, "monotonic", clock)
+    monkeypatch.setattr(worker, "IDLE_EXIT", 180)
+    monkeypatch.setattr(worker, "_paused", LongWait())
+    left, _ = loop(BrowserBusy(BUSY), False, True)
+    assert left == []  # still there to find the browser free
+
+
+@pytest.mark.parametrize("claimed, after, needs", [("queued", "failed", ""),
+                                                   ("approved", "unsure", runner.NO_CONFIRMATION)])
+def test_an_error_of_the_apps_own_ends_one_job_only(tmp_path, monkeypatch, claimed, after, needs):
+    def broken(app, ctx):
+        raise RuntimeError("a bug")
+    monkeypatch.setattr(runner, "run", broken)
+    app = queued(status=claimed, attended=True)
+    assert worker.run_once(ctx(tmp_path, FakeDriver([]))) is True
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"], got["needs"], got["attended"]) == (after, "a bug", needs, False)
+    assert [e["kind"] for e in store.list_events(app["id"])][-1] == after
+
+
+@pytest.mark.parametrize("meanwhile", ["cancelled", "queued"])
+def test_what_you_did_meanwhile_holds_after_an_error(tmp_path, monkeypatch, meanwhile):
+    def broken(app, ctx):
+        store.update_application(app["id"], status=meanwhile)
+        raise RuntimeError("a bug")
+    monkeypatch.setattr(runner, "run", broken)
+    app = queued()
+    assert worker.run_once(ctx(tmp_path, FakeDriver([]))) is True
+    got = store.get_application(app["id"])
+    assert (got["status"], got["error"]) == (meanwhile, "")
+
+
+def test_an_error_that_cannot_be_written_goes_on_to_the_loop(tmp_path, monkeypatch):
+    def away(*args, **fields):
+        raise RuntimeError("the database went away")
+
+    def broken(app, ctx):
+        monkeypatch.setattr(store, "update_application", away)
+        raise RuntimeError("a bug")
+    monkeypatch.setattr(runner, "run", broken)
+    queued()
+    with pytest.raises(RuntimeError, match="went away"):
+        worker.run_once(ctx(tmp_path, FakeDriver([])))
+    assert worker._current is None  # no more beats, so it is found as cut off
+
+
+def test_one_jobs_trouble_never_holds_up_the_rest(tmp_path):
+    jobs = [in_batch(name) for name in ("fails first", "needs a code", "fine")]
+    driver = FakeDriver([FakeSession(KNOWN, fail_on="fill"), FakeSession(KNOWN, challenges=["code"]),
+                         FakeSession(KNOWN), FakeSession(KNOWN)])
+    while worker.run_once(ctx(tmp_path, driver)):
+        pass
+    first, code, fine = (store.get_application(i) for i in jobs)
+    assert [a["status"] for a in (first, code, fine)] == ["submitted", "needs_you", "submitted"]
+    assert fine["submitted_at"] < first["submitted_at"]
 
 
 def test_send_code_reaches_wait():

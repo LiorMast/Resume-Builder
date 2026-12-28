@@ -809,12 +809,17 @@ def test_a_job_you_already_applied_to_can_be_marked_as_sent(tmp_path, dry_run, s
 
 
 # ---------------------------------------------------------------- a batch: the resume is built here, one more try
+def in_batch(title="Backend Dev", turn=IN_BATCH):
+    """A job and its application in a batch, queued with no resume yet: the application's id."""
+    job_id = store.create_job(title=title, company="Acme", apply_url=URL, posting="We build APIs.")
+    return store.create_application(job_id, None, mode="auto", dry_run=False, batch=1, turn=turn)["id"]
+
+
 def batch_app(turn=IN_BATCH, **fields):
-    """Like new_app, but one of a batch: queued with no resume yet; `fields` are changed before it is claimed."""
-    job_id = store.create_job(title="Backend Dev", company="Acme", apply_url=URL, posting="We build APIs.")
-    app = store.create_application(job_id, None, mode="auto", dry_run=False, batch=1, turn=turn)
+    """Like new_app, but one of a batch (see in_batch); `fields` are changed before it is claimed."""
+    app_id = in_batch(turn=turn)
     if fields:
-        store.update_application(app["id"], **fields)
+        store.update_application(app_id, **fields)
     return store.claim_application()
 
 
