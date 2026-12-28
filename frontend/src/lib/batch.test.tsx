@@ -26,8 +26,8 @@ describe('batchView', () => {
     ['preparing, no version', { status: 'preparing', version_id: null }, 'now todo todo', 'Filling…', 'muted', false],
     ['preparing', { status: 'preparing' }, 'done now todo', 'Filling…', 'muted', false],
     ['preparing with a fix', { status: 'preparing', needs: 'Fixing, 2 of 5' }, 'done now todo', 'Fixing, 2 of 5', 'muted', false],
-    ['submitting, between steps', { status: 'submitting' }, 'done done now', 'Sending…', 'muted', false],
-    ['submitting with a fix', { status: 'submitting', needs: 'Fixing, 2 of 5' }, 'done done now', 'Fixing, 2 of 5', 'muted', false],
+    ['submitting, between steps', { status: 'submitting' }, 'done now todo', 'Sending…', 'muted', false],
+    ['submitting with a fix', { status: 'submitting', needs: 'Fixing, 2 of 5' }, 'done now todo', 'Fixing, 2 of 5', 'muted', false],
     ['approved', { status: 'approved', needs: 'Busy' }, 'done done todo', 'Approved: next', 'muted', false],
     ['queued', { status: 'queued' }, 'done todo todo', 'Queued', 'muted', false],
     ['queued, no version', { status: 'queued', version_id: null }, 'todo todo todo', 'Queued', 'muted', false],
@@ -61,10 +61,9 @@ describe('batchView', () => {
   })
 
   it.each([
-    ['start Chrome', 'done now todo'], ['load page', 'done now todo'], ['sign in', 'done now todo'],
-    ['read questions', 'done now todo'], ['AI draft', 'done now todo'], ['resume file', 'done now todo'],
-    ['fill', 'done now todo'], ['next page', 'done now todo'], ['submit', 'done done now'], ['captcha', 'done done now'],
-    ['waiting for you', 'done done now'],
+    ['start Chrome', 'done now todo'], ['fill', 'done now todo'], ['submit', 'done done now'], ['captcha', 'done now todo'],
+    ['sign in', 'done now todo'], ['waiting for you', 'done now todo'], ['picture', 'done now todo'],
+    ['something new', 'done now todo'],
   ])('places a sending run in the step %s', (step, expected) => {
     expect(row({ status: 'submitting' }, step).stages).toEqual(stages(expected))
   })
@@ -108,6 +107,18 @@ describe('batchView', () => {
   it('takes the oldest first within a turn', () => {
     const list = [app({ id: 3 }), app({ id: 2 }), app({ id: 1, turn: 2 })]
     expect(batchView({ applications: list, needs_you: 0, doing: null })!.rows.map((r) => r.id)).toEqual([2, 3, 1])
+  })
+
+  it('takes second tries by id, approved or queued, and stops the last one first', () => {
+    const list = [app({ id: 5, status: 'approved', turn: 3 }), app({ id: 3, status: 'queued', turn: 3 })]
+    const view = batchView({ applications: list, needs_you: 0, doing: null })!
+    expect([view.rows.map((r) => r.id), view.queued]).toEqual([[3, 5], [5, 3]])
+  })
+
+  it('takes approved ones by turn, then id', () => {
+    const list = [app({ id: 1, status: 'approved', turn: 2 }), app({ id: 2, status: 'approved', turn: 1 })]
+    const view = batchView({ applications: list, needs_you: 0, doing: null })!
+    expect([view.rows.map((r) => r.id), view.queued]).toEqual([[2, 1], [1, 2]])
   })
 
   it.each<[ApplicationStatus, boolean, number]>([

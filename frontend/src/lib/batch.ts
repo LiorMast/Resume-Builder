@@ -41,18 +41,14 @@ const STEP_WORDS: Record<string, string> = {
   picture: 'Taking a picture of the page', 'waiting for you': 'Waiting for you in the browser',
   'Claude\'s diagnosis': 'Finding out why it failed',
 }
-/** The steps of a sending run that are still at the form, besides the AI's ("AI …"). */
-const FORM_STEPS = ['start Chrome', 'load page', 'sign in', 'read questions', 'resume file', 'fill', 'next page']
 const STALLED = 300 // seconds
-
-const isAI = (step: string) => step.startsWith('AI ')
 
 /** A row's text while it is worked on: what it needs or the step under way, and the step's time. */
 function working(app: ApplicationSummary, doing: Doing | null): { text: string; tone: Tone } {
   if (doing && doing.seconds >= STALLED && doing.step !== 'waiting for you') {
     return { text: `No progress for ${duration(doing.seconds)}`, tone: 'warn' }
   }
-  const step = doing && (isAI(doing.step) ? 'Answering new questions' : STEP_WORDS[doing.step])
+  const step = doing && (doing.step.startsWith('AI ') ? 'Answering new questions' : STEP_WORDS[doing.step])
   const words = app.needs || step || STATUS_LABEL[app.status]
   return { text: doing ? `${words} · ${duration(doing.seconds)}` : words, tone: 'muted' }
 }
@@ -74,11 +70,9 @@ function shown(app: ApplicationSummary, doing: Doing | null): Shown {
     case 'preparing':
       return { place: PLACE.working, stages: app.version_id ? ['done', 'now', 'todo'] : ['now', 'todo', 'todo'],
         ...working(app, doing) }
-    case 'submitting': {
-      const atForm = doing && (FORM_STEPS.includes(doing.step) || isAI(doing.step))
-      return { place: PLACE.working, stages: atForm ? ['done', 'now', 'todo'] : ['done', 'done', 'now'],
+    case 'submitting': // the form is filled again before it is sent
+      return { place: PLACE.working, stages: doing?.step === 'submit' ? ['done', 'done', 'now'] : ['done', 'now', 'todo'],
         ...working(app, doing) }
-    }
     case 'approved':
       return rest(PLACE.approved, ['done', 'done', 'todo'], 'Approved: next')
     case 'queued':
@@ -95,10 +89,11 @@ function shown(app: ApplicationSummary, doing: Doing | null): Shown {
   }
 }
 
-/** Where a row stands within its group: sent ones as they were sent, queued ones by turn, the rest oldest first. */
+/** Where a row stands within its group: sent ones as they were sent, those waiting to run by turn (as the worker takes
+ * them), the rest oldest first. */
 function within(app: ApplicationSummary): number {
   if (app.status === 'submitted') return Date.parse(app.submitted_at!)
-  return app.status === 'queued' ? app.turn : 0
+  return app.status === 'queued' || app.status === 'approved' ? app.turn : 0
 }
 
 /** The newest batch as the window shows it; null when there is none. */
