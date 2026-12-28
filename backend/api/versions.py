@@ -5,22 +5,17 @@ import io
 
 from flask import jsonify, request, send_file
 
-from backend import store
+from backend import resumes, store
 from backend.api import ApiError, body, bp, found
 from backend.api.jobs import get_job, job_resume
 from backend.pdf import PdfUnavailable, to_pdf
 from backend.resumes import download_stem
 from tools.generate import to_docx, to_markdown
-from tools.repository import make_record
 
 # format: (mimetype, renderer)
 FORMATS = {"docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", to_docx),
            "pdf": ("application/pdf", to_pdf),
            "md": ("text/markdown; charset=utf-8", lambda resume: to_markdown(resume).encode("utf-8"))}
-
-
-def _save(job: dict, resume: dict) -> dict:
-    return store.save_version(job["id"], make_record(job["posting"], resume, store.data().keywords))
 
 
 def _file(resume: dict, stem: str):
@@ -42,7 +37,7 @@ def save_version(job_id: int):
     short = body().get("short") or []
     if not isinstance(short, list):
         raise ApiError(400, "'short' must be a list of slots.")
-    return jsonify(_save(job, job_resume(job, short))), 201
+    return jsonify(resumes.save(job, job_resume(job, short))), 201
 
 
 @bp.get("/jobs/<int:job_id>/download")
@@ -50,7 +45,7 @@ def download_current(job_id: int):
     """Download the resume shown now (with the short versions of the `short` slots); it is saved as a version too."""
     job = get_job(job_id)
     resume = job_resume(job, request.args.getlist("short"))
-    _save(job, resume)
+    resumes.save(job, resume)
     return _file(resume, download_stem(resume, job["title"], job["company"]))
 
 

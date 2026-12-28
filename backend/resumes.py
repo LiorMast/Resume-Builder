@@ -1,13 +1,15 @@
 """A job's resume: generated from its posting (or retargeted from a saved version), with the job's hand changes."""
 from __future__ import annotations
 
+import logging
 import re
 
 from backend import store, themes
 from tools.generate import (SKILLS_KEY, add_entries, apply_changes, bullet_text, find_entity, generate_resume, rescore,
                             resume_slots)
 from tools.keywords import tag_keywords
-from tools.repository import retarget
+from tools.llm import guess_title
+from tools.repository import make_record, retarget
 from tools.titles import TitleGroup, alternatives, clean_title, resume_title
 
 DEFAULT_OPTIONS = {"allow": [], "max_bullets": 5, "max_projects": 3, "per_cat": 8, "max_cats": 5, "page_goal": 1.0,
@@ -16,6 +18,7 @@ EXTRA_STATUSES = ("unconfirmed", "unreviewed")
 LIMITS = {"max_bullets": (1, 10), "max_projects": (1, 20), "per_cat": (2, 30), "max_cats": (1, 15)}
 PAGES = ("page_goal", "shorten_over")  # lengths in pages, in tenths
 PAGE_LIMITS = (0.5, 5.0)
+log = logging.getLogger(__name__)
 
 
 class NoProfile(Exception):
@@ -100,6 +103,14 @@ def title_unclear(job: dict) -> bool:
     return not resume_title(job["title"], store.data().titles, job["headline"])[0]
 
 
+def name_title(job: dict, client) -> None:
+    """Ask the AI for the resume's title and keep it for the job; the default when it finds none. Sends the posting's
+    title and text."""
+    d = store.data()
+    title, _usage = guess_title(client, job["title"], job["posting"], [t.name for t in d.titles], store.PgCache())
+    store.set_guessed_headline(job["id"], job["title"], title or default_title(d.profile))
+
+
 def title_choices(job: dict, resume: dict) -> dict:
     """What the job page offers as the resume's title: the posting's own ('' when unclear) and similar ones."""
     d = store.data()
@@ -155,6 +166,25 @@ def hidden(job: dict) -> list[dict]:
 
 def coverage(resume: dict) -> dict:
     return {"matched": len(resume["matched"]), "wanted": len(resume["wanted"])}
+
+
+def save(job: dict, resume: dict) -> dict:
+    """Keep a job's resume as a saved version."""
+    return store.save_version(job["id"], make_record(job["posting"], resume, store.data().keywords))
+
+
+def build(job: dict, client) -> dict:
+    """The job's resume as it stands, saved as a version, for work with no one at the job page: an unclear title is
+    named first (`client` is None when no AI is set up) and every linked short version is used."""
+    if client is not None and title_unclear(job):
+        try:
+            name_title(job, client)
+        except Exception:  # the resume is still good with the default title
+            log.exception("Naming the resume's title for job %s failed", job["id"])
+        job = store.get_job(job["id"])
+    resume = job_resume(job, [s["slot"] for s in shorts_for(job, job_resume(job))])
+    store.set_coverage(job["id"], coverage(resume))
+    return store.get_version(save(job, resume)["id"])
 
 
 def download_stem(resume: dict, title: str, company: str) -> str:

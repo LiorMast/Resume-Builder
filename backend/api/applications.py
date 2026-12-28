@@ -6,10 +6,9 @@ import re
 
 from flask import Response, jsonify
 
-from backend import store
+from backend import resumes, store
 from backend.api import ApiError, body, bp, found, text_field
 from backend.api.jobs import get_job, job_resume
-from backend.api.versions import _save
 from backend.apply import bank, recorder, sites, worker
 from backend.apply.answers import CHOICES
 from backend.apply.model import ACTIVE, MAX_FIX_TRIES, MODES, SENT, settings, slug
@@ -66,7 +65,7 @@ def send_application(job_id: int):
     mode = data.get("mode") or settings()["mode"]
     if mode not in MODES:
         raise ApiError(400, "mode must be auto or review.")
-    version = _save(job, job_resume(job, short))
+    version = resumes.save(job, job_resume(job, short))
     try:
         app = store.create_application(job_id, version["id"], mode=mode, dry_run=bool(data.get("dry_run")))
     except store.ApplicationActive as e:  # the version stays, as after a download
@@ -335,7 +334,7 @@ def try_recipe(key: str):
     if not isinstance(job_id, int) or isinstance(job_id, bool):
         raise ApiError(400, "'job_id' must be a job's number.")
     job = get_job(job_id)
-    version = _save(job, job_resume(job))
+    version = resumes.save(job, job_resume(job))
     try:
         app = store.create_application(job_id, version["id"], mode="review", dry_run=True, recipe=key)
     except store.ApplicationActive as e:

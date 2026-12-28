@@ -14,7 +14,7 @@ from tools.generate import (BULLET_SECTIONS, ENTITY_KINDS, SUMMARY_SECTIONS, alt
                             find_entity, profile_entries, resume_entities, resume_slots, slot_id)
 from tools.keywords import tag_keywords
 from tools.library import add_part, new_part, replace_part
-from tools.llm import SHORTEN_INSTRUCTION, guess_title, rewrite_part, write_summary
+from tools.llm import SHORTEN_INSTRUCTION, rewrite_part, write_summary
 from tools.matching import coverage_gaps, rank_parts
 from tools.repository import suggest
 
@@ -173,10 +173,7 @@ def name_title(job_id: int):
     it finds none. Sends the posting's title and text."""
     job = get_job(job_id)
     if resumes.title_unclear(job):
-        d = store.data()
-        title, _usage = llm_call("", lambda client: guess_title(client, job["title"], job["posting"],
-                                                                [t.name for t in d.titles], store.PgCache()))
-        store.set_guessed_headline(job_id, job["title"], title or resumes.default_title(d.profile))
+        llm_call("", lambda client: resumes.name_title(job, client))
     return _view(job_id)
 
 

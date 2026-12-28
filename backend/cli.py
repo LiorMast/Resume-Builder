@@ -166,14 +166,13 @@ def export_files(out: Path, *, echo=print) -> None:
 def apply_dry_run(job_id: int, *, echo=print) -> None:
     """Fill the job's application form with its current resume without sending it; print what was filled."""
     from backend import resumes
-    from backend.api.versions import _save
     from backend.apply import worker
 
     job = store.get_job(job_id)
     if job is None:
         raise click.ClickException(f"There is no job {job_id}.")
     try:
-        version = _save(job, resumes.job_resume(job))
+        version = resumes.save(job, resumes.job_resume(job))
         app = store.create_application(job_id, version["id"], mode="review", dry_run=True)
     except resumes.NoProfile:
         raise click.ClickException("There is no profile yet: import your files first (flask import-files).") from None
