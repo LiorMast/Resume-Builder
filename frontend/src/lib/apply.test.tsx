@@ -28,7 +28,7 @@ describe('application statuses', () => {
       .toEqual(['ok', 'warn', 'bad', 'muted'])
   })
   it('names the site by its recipe', () => {
-    expect(['greenhouse', 'generic', 'recorded:alljobs', ''].map((r) => siteLabel(r))).toEqual(['Greenhouse', 'Any other page', 'alljobs', '—'])
+    expect(['greenhouse', 'alljobs', 'generic', 'recorded:alljobs-macro', ''].map((r) => siteLabel(r))).toEqual(['Greenhouse', 'AllJobs', 'Any other page', 'alljobs-macro', '—'])
   })
   it('names a recorded macro by the name you gave it', () => {
     const recipes = { builtin: [], recorded: [{ key: 'recorded:alljobs', name: 'AllJobs – send CV', trusted: false, pattern: '',

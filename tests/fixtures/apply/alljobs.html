@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- An AllJobs job page (www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8961586), cut down: the job's card, a similar
+     job's card (for VIP members only), and the form its pencil opens, from the site's own templates with a made-up
+     person. STATUS is the page's sign-in state, SEND, PENCIL and WRAP what the card's buttons are in that state. The
+     script stands in for the site's AngularJS: the card's own button sends the CV kept on AllJobs, with no form. -->
+<html dir="rtl"><head><meta charset="utf-8"><title>AllJobs</title>
+<style>.DisplayN { display: none } .job-setting { width: 39px; height: 39px }
+  .job-sendcv-txtCvFile { opacity: 0; width: 100px } .job-sendcv-qsrd, .job-sendcv-qsrd-active { width: 12px; height: 12px }</style></head>
+<body><input type="hidden" id="hdnUserStatus" value="STATUS">
+<div id="job-box-container8961586"><h1>Senior .NET Developer</h1>
+  <div id="job-content-top-scvs8961586"></div>
+  <div id="job-content-bottom8961586" class="job-content-bottom"><div class="WRAP">
+    <a href="javascript:void(0)" ng-click="SEND(8961586)" class="gad addFocus" aria-label="הגש מועמדות">הגשת מועמדות</a>
+    <div role="img" tabindex="0" class="job-setting Hand" ng-click="PENCIL(8961586)" aria-label="עדכון קורות החיים לפני שליחה"></div></div></div></div>
+<div id="job-box-container8908094"><h2>QA</h2><div id="job-content-bottom8908094"><div class="job-button-send-vip">
+  <a href="/User/Register/CreditCard.aspx?JobID=8908094" class="gad send-cv-btn">הגשת מועמדות</a>
+  <a href="/User/Register/CreditCard.aspx?JobID=8908094" class="gad job-setting DisplayB"></a></div></div></div>
+<input id="inp_UploadCvFile" type="file">
+<div id="job-sendcv-contetnt"></div>
+
+<template id="JobWithMail"><div id="JobWithMailCtrl" class="shadowcv job-sendcv-box"><div id="job-sendcv-form"><form name="JobWithMailForm">
+  <div class="job-sendcv-title">הגשת מועמדות למשרה: </div>
+  <div id="job-user-cv-ddl"><div class="job-user-cv-ctxt">my_other_cv.pdf</div>
+    <div class="job-user-cv-link"><span ng-click="DisplayCVArea()">הוספת קובץ חדש</span></div><div class="job-sendcv-errormsg">&nbsp;</div></div>
+  <div id="job-user-newcv" class="DisplayN"><div class="job-sendcv-field-fakpath"></div>
+    <div class="file-upload"><input type="file" id="txtFileNew" name="txtFileNew" title="בחר קובץ" class="job-sendcv-txtCvFile"></div>
+    <div class="job-sendcv-errormsg">&nbsp;</div><div class="job-user-cv-link" ng-click="DisplayCVArea()">שלח קובץ קיים</div></div>
+  <div id="job-user-details">כתובת מייל: dana@example.com <span ng-click="EditUserDetails()">עריכת פרטים</span></div>
+  <div id="job-user-detailsedit" class="DisplayN"><input type="text" id="FirstName" name="FirstName" value="Dana"></div>
+  <div class="JobQuestion"><div id="job-sendcv-qs" class="job-sendcv-qs">
+    <div class="job-sendcv-qst">המעסיק ביקש שתענה על השאלות הבאות:</div>
+    <div class="T14"><div id="jobq_title_71" class="job-sendcv-qsdesc">1. יש לך ניסיון ב-C#? </div><div>
+      <div class="P4 Hand" ng-click="AnswersHandelr(71,1)"><div id="jobq_71_1" class="job-sendcv-qsrd"></div><div class="FloatR PT1">כן</div></div>
+      <div class="P4 Hand" ng-click="AnswersHandelr(71,2)"><div id="jobq_71_2" class="job-sendcv-qsrd"></div><div class="FloatR PT1">לא</div></div></div></div>
+    <div class="T14"><div id="jobq_title_72" class="job-sendcv-qsdesc">2. כמה שנות ניסיון? </div><div>
+      <div class="P4 Hand" ng-click="AnswersHandelr(72,5)"><div id="jobq_72_5" class="job-sendcv-qsrd"></div><div class="FloatR PT1">1-3</div></div>
+      <div class="P4 Hand" ng-click="AnswersHandelr(72,6)"><div id="jobq_72_6" class="job-sendcv-qsrd"></div><div class="FloatR PT1">4+</div></div></div></div>
+    <div class="job-sendcv-errormsg3"></div></div></div>
+  <textarea id="PreLetter" name="PreLetter" class="DisplayN"></textarea>
+  <div><div class="IsCvPublish">[ ]</div> אני מאשר/ת שתעבירו את פרטיי ו/או קורות חיי למעסיקים</div>
+  <div id="job-sendcv-errorsrv"></div>
+  <div class="job-button-send"><a href="javascript:void(0)" ng-click="SubmitForm(JobWithMailForm)">הגש מועמדות</a></div></form></div></div></template>
+<template id="JobWithExternalLink"><div id="JobWithExternalLinkCtrl" class="shadowcv job-sendcv-box">
+  <a href="https://jobs.example.com/net-dev" target="_blank">כדי להגיש מועמדות למשרה זו עליך לעבור לעמוד המפרסם</a></div></template>
+<template id="JobWithContacts"><div id="JobWithContactsCtrl" class="shadowcv job-phone-box">לבקשת המעסיק לא ניתן להגיש מועמדות באמצעות מייל, אלא באמצעות הפרטים הבאים:</div></template>
+<template id="ErrorPage"><div id="ErrorPageCtrl" class="shadowcv job-sendcv-box"><div class="B">המשרה לא אקטואלית יותר</div></div></template>
+<template id="JobSendCvSuccess"><div id="JobSendCvSuccess" class="shadowcv job-sendcv-box"><div class="job-sendcv-title">קורות החיים הועברו בהצלחה!</div></div></template>
+<script>
+  const $ = (s) => document.querySelector(s), box = $("#job-sendcv-contetnt");
+  const show = (name) => { box.innerHTML = document.getElementById(name).innerHTML; };
+  window.log = [];
+  const does = {
+    ShowSendCVWithEdit: () => setTimeout(() => show("DIALOG"), 50),
+    SendCV: () => {}, CallRegisterOrLogin: () => {}, EditUserDetails: () => {},
+    DisplayCVArea: () => { $("#job-user-cv-ddl").classList.toggle("DisplayN"); $("#job-user-newcv").classList.toggle("DisplayN"); },
+    AnswersHandelr: (q, a) => {
+      for (const e of box.querySelectorAll(`[id^="jobq_${q}_"]`)) e.className = "job-sendcv-qsrd";
+      $(`#jobq_${q}_${a}`).className = "job-sendcv-qsrd-active"; },
+    SubmitForm: () => {
+      if (box.querySelectorAll(".job-sendcv-qsrd-active").length < 2) { $(".job-sendcv-errormsg3").textContent = "אופס, שכחת לענות על שאלות המעסיק"; return; }
+      setTimeout(() => show("JobSendCvSuccess"), 300); },
+  };
+  document.addEventListener("click", (e) => {
+    const [, name, args] = (e.target.closest("[ng-click]")?.getAttribute("ng-click") || "").match(/^(\w+)\((.*)\)$/) || [];
+    if (!name) return;
+    window.log.push(name); does[name](...args.split(",").map(Number)); });
+</script></body></html>

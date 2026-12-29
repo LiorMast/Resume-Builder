@@ -14,7 +14,7 @@ from backend.apply.sites.generic import APPLY_TEXTS, Generic
 HOSTS = {"comeet.com", "www.comeet.com"}
 FIRST_FIELD = "#inputFirstName"
 PAGE_PARTS = {"selected_country"}  # the phone's country picker: the phone number carries its country code
-FORM_WAIT_MS = 20_000
+FORM_WAIT_MS = 45_000  # on a slow day the form took 27 s
 ID = re.compile(r"/([0-9A-F]+\.[0-9A-F]+)(?=/|$)", re.I)  # a company's or a job's, in a link: .../59.004/dev/FF.476
 
 

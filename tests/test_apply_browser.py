@@ -819,9 +819,100 @@ WD_GOOGLE = """<div data-automation-id=applyFlowPage><div id=step>
 WD_FORM = Path(__file__).parent / "fixtures" / "apply" / "workday.html"
 
 
-def _workday(page, body):
-    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=body)
-               if route.request.url == WD_JOB + "/apply/applyManually" else route.abort())
+WD_ACCOUNT = '<button data-automation-id=utilityButtonAccountTasksMenu>Account</button>'  # the header, signed in
+WD_POSTING = "<div data-automation-id=jobPostingPage><h2>Dev</h2><a data-automation-id=adventureButton>Apply</a></div>"
+WD_SIGN_IN_FORM = """<form data-automation-id=signInFormo onsubmit="return false">
+  <div data-automation-id=formField-email><label for=se>Email Address<abbr>*</abbr></label><input id=se type=text></div>
+  <div data-automation-id=formField-password><label for=sp>Password<abbr>*</abbr></label><input id=sp type=password></div>
+  <button type=submit data-automation-id=signInSubmitButton>Sign In</button></form>"""
+WD_WAYS = """<button data-automation-id=GoogleSignInButton>Sign in with Google</button>
+  <button data-automation-id=SignInWithEmailButton>Sign in with email</button>"""
+# "Create Account/Sign In", the application's first step at Motorola: making an account, with signing in behind a link
+WD_CREATE_FIRST = """<div data-automation-id=applyFlowPage><div id=step>
+  <div data-automation-id=formField-email><label for=e>Email Address<abbr>*</abbr></label><input id=e type=text></div>
+  <div data-automation-id=formField-password><label for=p>Password<abbr>*</abbr></label><input id=p type=password></div>
+  <div data-automation-id=formField-verifyPassword><label for=v>Verify New Password<abbr>*</abbr></label>
+    <input id=v type=password></div>
+  <button data-automation-id=createAccountSubmitButton onclick="window.made = true">Create Account</button>
+  <button data-automation-id=signInLink>Sign In</button></div></div><script>
+  document.querySelector("[data-automation-id=signInLink]").addEventListener("click", () => {
+    document.getElementById("step").innerHTML = `%s`; });
+</script>""" % WD_SIGN_IN_FORM
+
+
+def _wd_job_page(popup: str) -> str:
+    """The job's own page, signed out: its header's Sign In opens `popup`. Google signs in at once; the email button
+    goes on to the email form."""
+    return """<button data-automation-id=utilityButtonSignIn>Sign In</button>
+%s
+<div id=popup data-automation-id=popUpDialog></div><script>
+  const popup = document.getElementById("popup"), header = document.querySelector("[data-automation-id=utilityButtonSignIn]");
+  header.addEventListener("click", () => { popup.innerHTML = `%s`; });
+  popup.addEventListener("click", (e) => {
+    const way = e.target.dataset.automationId;
+    if (way === "SignInWithEmailButton") popup.innerHTML = `%s`;
+    if (way === "GoogleSignInButton") { popup.innerHTML = ""; header.outerHTML = '%s'; }
+  });
+</script>""" % (WD_POSTING, popup, WD_SIGN_IN_FORM, WD_ACCOUNT)
+
+
+def _workday(page, body, job=WD_ACCOUNT + WD_POSTING):
+    """Workday with `body` as the job's application and `job` as its own page; the addresses opened, in order."""
+    pages, opened = {WD_JOB: job, WD_JOB + "/apply/applyManually": body}, []
+
+    def serve(route):
+        if route.request.url not in pages:
+            return route.abort()
+        opened.append(route.request.url.removeprefix(WD_JOB))
+        route.fulfill(content_type="text/html", body=pages[route.request.url])
+    page.route("**/*", serve)
+    return opened
+
+
+@pytest.mark.parametrize("popup", [WD_SIGN_IN_FORM, WD_WAYS.split("\n")[1]], ids=["email form", "email button"])
+def test_workday_asks_for_your_sign_in_on_the_jobs_page_before_applying(page, popup):
+    from backend.apply.sites import workday
+    opened = _workday(page, WD_SIGNED_IN, _wd_job_page(popup))
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    assert opened == [""] and browser.detect_challenge(page) == "login"
+    assert page.locator("input[type=password]").count() == 1  # what signin.py needs to press Sign in
+    page.evaluate("document.getElementById('popup').innerHTML = ''")  # signed in
+    assert [q["name"] for q in recipe.questions(frame, WD_JOB)] == ["legalName--firstName"]
+    assert [q["name"] for q in recipe.questions(frame, WD_JOB)] == ["legalName--firstName"]
+    assert opened == ["", "/apply/applyManually"]  # gone to once
+
+
+def test_workday_signs_in_with_google_from_the_jobs_page_when_offered(page):
+    from backend.apply.sites import workday
+    opened = _workday(page, WD_SIGNED_IN, _wd_job_page(WD_WAYS))
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    assert opened == ["", "/apply/applyManually"] and browser.detect_challenge(page) == ""
+    assert [q["name"] for q in recipe.questions(frame, WD_JOB)] == ["legalName--firstName"]
+
+
+def test_workday_never_takes_making_an_account_for_the_application(page, monkeypatch):
+    from backend.apply.sites import workday
+    monkeypatch.setattr(workday, "FLOW_WAIT_MS", 2000)
+    _workday(page, WD_CREATE_FIRST, job=WD_POSTING)  # no Sign In in the header
+    recipe = workday.Workday()
+    frame = recipe.open(page, recipe.form_url(WD_JOB))
+    assert browser.detect_challenge(page) == "login" and page.locator("input[type=password]").count() == 1
+    assert recipe.questions(frame, WD_JOB) == [] and page.evaluate("window.made") is None
+
+
+@pytest.mark.parametrize("where", ["job", "application"])
+def test_a_closed_workday_job_says_so_at_once(page, where):
+    from backend.apply.sites import workday
+    box = {"job": "errorContainer", "application": "invalid-content"}[where]
+    gone = f"<div data-automation-id={box}><span>The page you are looking for doesn't exist.</span></div>"
+    _workday(page, gone, _wd_job_page(WD_SIGN_IN_FORM) if where == "application" else gone)
+    recipe = workday.Workday()
+    began = time.monotonic()
+    with pytest.raises(browser.DeadEnd, match="no longer posted"):
+        recipe.questions(recipe.open(page, recipe.form_url(WD_JOB)), WD_JOB)
+    assert time.monotonic() - began < 10
 
 
 def test_workday_opens_the_email_sign_in_so_you_are_asked_to_sign_in(page):
@@ -992,6 +1083,89 @@ def test_successfactors_applies_through_the_apply_now_menu_and_asks_you_to_sign_
     assert page.url == SF_FORM and browser.detect_challenge(page) == "login"
 
 
+SF_PORTAL = "https://career44.sapsf.com/portalcareer"
+SF_APPLICATION = SF_PORTAL + "?career_ns=job_application&career_job_req_id=12683"
+# "View profile", once per screen size (one of them shows), leads to a sign-in form with one password box
+SF_WIDGET = "".join(f"""<div class=profileWidget style="display:%s"><a href="{SF_FORM}&profile">View profile</a></div>"""
+                    % display for display in ("none", "block", "none"))
+SF_SIGN_IN = f"""<h1>Career Opportunities: Sign In</h1><label for=username>Email Address:</label><input id=username>
+<label for=password>Password:</label><input id=password type=password>
+<button type=button onclick="location.href = '{SF_PORTAL}'">Sign In</button>"""
+# signed out, Apply leads to making an account: its button has the application's id
+SF_NEW_ACCOUNT = """<label for=fbclc_userName>Email Address:</label><input id=fbclc_userName>
+<label for=fbclc_pwd>Choose Password:</label><input id=fbclc_pwd type=password>
+<label for=fbclc_pwdConf>Retype Password:</label><input id=fbclc_pwdConf type=password>
+<label for=fbclc_fName>First Name:</label><input id=fbclc_fName>
+<button type=submit id=fbqa_apply>Apply</button>"""
+SF_SIGNED_IN = FORM.parent / "successfactors.html"
+
+
+def _successfactors(page, job=SF_WIDGET + SF_PAGE, keeps=True):
+    """A SuccessFactors career site: its Apply leads to the application once you signed in (and the site `keeps` it).
+    The addresses opened, in order."""
+    opened = []
+
+    def serve(route):
+        url = route.request.url
+        signed_in = keeps and SF_PORTAL in opened
+        bodies = {SF_JOB: job, SF_FORM + "&profile": SF_SIGN_IN, SF_PORTAL: "<h1>My Profile</h1><input id=search>",
+                  SF_FORM: f"<script>location.href = '{SF_APPLICATION}'</script>" if signed_in else SF_NEW_ACCOUNT,
+                  SF_APPLICATION: SF_SIGNED_IN.read_text() if signed_in else SF_NEW_ACCOUNT}
+        if url not in bodies:
+            return route.abort()
+        opened.append(url)
+        route.fulfill(content_type="text/html", body=bodies[url])
+    page.route("**/*", serve)
+    return opened
+
+
+def test_successfactors_signs_in_through_view_profile_before_it_applies(page):
+    from backend.apply.sites import successfactors
+    opened = _successfactors(page)
+    recipe = successfactors.SuccessFactors()
+    frame = recipe.open(page, SF_JOB)
+    assert opened == [SF_JOB, SF_FORM + "&profile"] and browser.detect_challenge(page) == "login"
+    assert page.locator("input[type=password]").count() == 1  # what signin.py needs to press Sign in
+    page.get_by_role("button", name="Sign In").click()
+    page.wait_for_url(SF_PORTAL)
+    labels = [q["label"] for q in recipe.questions(frame, SF_JOB)]
+    assert page.url == SF_APPLICATION and labels[:3] == ["Resume", "First Name", "Last Name"]
+    assert [q["label"] for q in recipe.questions(frame, SF_JOB)] == labels and opened.count(SF_JOB) == 2  # not again
+
+
+def test_successfactors_never_takes_making_an_account_for_the_application(page):
+    from backend.apply.sites import successfactors
+    _successfactors(page, keeps=False)
+    recipe = successfactors.SuccessFactors()
+    frame = recipe.open(page, SF_JOB)
+    page.goto(SF_PORTAL)
+    with pytest.raises(browser.FillError, match="sign in"):
+        recipe.questions(frame, SF_JOB)
+    assert page.locator("#fbclc_fName").input_value() == ""
+
+
+def test_successfactors_replaces_the_last_applications_cv_and_picks_from_its_list(page, tmp_path, monkeypatch):
+    from backend.apply.sites import successfactors
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    page.goto(SF_SIGNED_IN.as_uri())
+    recipe, frame = successfactors.SuccessFactors(), page.main_frame
+    questions = recipe.questions(frame, SF_JOB)
+    assert [(q["id"], q["kind"], q["required"]) for q in questions] == [
+        ("resume", "file", True), ("tor__ffirstName", "text", False), ("tor__flastName", "text", False),
+        ("tor__fcontactEmail", "text", False), ("picklist_candidateSource", "choice", True)]
+    assert questions[-1]["options"] == ["Agency", "Job Portal - LinkedIn", "Qualitest Website"]
+    cv = tmp_path / "Dana_Levi_CV_Test_Automation.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    answers = {"resume": "{{resume}}", "tor__fcontactEmail": "dana@example.com",
+               "picklist_candidateSource": "Qualitest Website"}
+    recipe.fill(frame, questions, [{"qid": k, "value": v} for k, v in answers.items()], {"{{resume}}": cv})
+    assert page.evaluate("""() => [document.getElementById("39:_attachDownloadLabelLink").textContent,
+      document.getElementById("tor__fcontactEmail").value, document.getElementById("tor__fcandidateSource").value]""") == [
+        cv.name, "dana@example.com", "10:item3"]
+    assert recipe.errors(frame) == []  # "File is uploaded successfully" is an alert too
+    assert recipe.submit_button(frame).inner_text() == "Apply" and page.evaluate("window.sent") is None
+
+
 def test_successfactors_falls_back_on_the_generic_recipe_for_other_pages(page):
     from backend.apply.sites import successfactors
     url = "https://www.example.com/job/QA-Tester/62327144/"
@@ -1117,14 +1291,20 @@ def test_matrix_sends_the_resume_through_the_quick_cv_popup(page, tmp_path, monk
     assert recipe.submit_button(frame).count() == 1
 
 
-def test_entrypoint_applies_through_the_jobs_own_dialog_not_the_newsletter(page, tmp_path, monkeypatch):
-    from backend.apply.sites import entrypoint
-    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+EP_JOB = "https://www.entrypoint.co.il/en/careers#5712"
+
+
+def _entrypoint(page):
     page.route("**/*", lambda route: route.fulfill(content_type="text/html",
                                                    body=(FORM.parent / "entrypoint.html").read_text())
                if route.request.url.startswith("https://www.entrypoint.co.il/") else route.abort())
-    recipe = entrypoint.Entrypoint()
-    url = "https://www.entrypoint.co.il/en/careers#5712"
+
+
+def test_entrypoint_applies_through_the_jobs_own_dialog_not_the_newsletter(page, tmp_path, monkeypatch):
+    from backend.apply.sites import entrypoint
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    _entrypoint(page)
+    recipe, url = entrypoint.Entrypoint(), EP_JOB
     frame = recipe.open(page, url)
     assert "Role #5712" in frame.locator(entrypoint.DIALOG).inner_text()
     questions = recipe.questions(frame, url)
@@ -1137,6 +1317,107 @@ def test_entrypoint_applies_through_the_jobs_own_dialog_not_the_newsletter(page,
     page.goto("about:blank")  # a run starts on a fresh page; going to another #role alone would not reload
     with pytest.raises(browser.FillError, match="5999"):
         recipe.open(page, "https://www.entrypoint.co.il/en/careers#5999")
+
+
+def _entrypoint_filled(page, monkeypatch, tmp_path, phone="+972 52-123-4567"):
+    """The runner's session on Entrypoint's dialog, every question answered."""
+    from backend.apply.sites import entrypoint
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    monkeypatch.setattr(driver, "OUTCOME_WAIT", 1)
+    _entrypoint(page)
+    session = driver.PlaywrightSession(entrypoint.Entrypoint(), page, EP_JOB)
+    questions = session.questions()
+    cv = tmp_path / "cv.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    values = ["Dana", "Levi", "dana@example.com", phone, "{{resume}}", "Yes"]
+    session.fill(questions, [{"qid": q["id"], "value": v} for q, v in zip(questions, values)], {"{{resume}}": cv})
+    return session
+
+
+def test_entrypoint_types_the_phone_without_the_code_beside_it_and_a_closed_dialog_is_sent(page, tmp_path, monkeypatch):
+    session = _entrypoint_filled(page, monkeypatch, tmp_path)
+    assert page.locator("#career-phone").input_value() == "521234567"
+    assert not session.already_sent()
+    assert session.submit() == "confirmed" and session.errors == []
+
+
+def test_entrypoint_says_why_its_form_was_refused(page, tmp_path, monkeypatch):
+    session = _entrypoint_filled(page, monkeypatch, tmp_path)
+    page.locator("#career-phone").fill("+1 5")
+    assert session.submit() == "error"
+    assert session.errors == ["Please enter a valid US or Israel phone number."]
+
+
+AJ_JOB = "https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8961586"
+AJ_SIGNED_OUT = dict(STATUS="-1_false", SEND="CallRegisterOrLogin", PENCIL="CallRegisterOrLogin", WRAP="job-button-send")
+AJ_SIGNED_IN = dict(STATUS="123_false", SEND="SendCV", PENCIL="ShowSendCVWithEdit", WRAP="job-button-send",
+                    DIALOG="JobWithMail")
+
+
+def _alljobs(page, **state):
+    """AllJobs' job page in the given state (a later call changes it, as signing in does)."""
+    body = (FORM.parent / "alljobs.html").read_text()
+    for name, value in state.items():
+        body = body.replace(name, value)
+    page.unroute_all()
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=body)
+               if route.request.url == AJ_JOB else route.abort())
+
+
+def _alljobs_session(page, monkeypatch, **state):
+    from backend.apply.sites import alljobs
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    monkeypatch.setattr(driver, "OUTCOME_WAIT", 1)
+    _alljobs(page, **{**AJ_SIGNED_IN, **state})
+    return driver.PlaywrightSession(alljobs.AllJobs(), page, AJ_JOB)
+
+
+def test_alljobs_asks_you_to_sign_in_then_opens_the_form_that_can_be_edited(page, monkeypatch):
+    session = _alljobs_session(page, monkeypatch, **AJ_SIGNED_OUT)
+    assert session.challenge() == "login" and page.evaluate("window.log") == []
+    _alljobs(page, **AJ_SIGNED_IN)
+    page.reload()  # as the site does once you signed in
+    assert session.challenge() == ""
+    questions = session.questions()
+    assert [(q["id"], q["label"], q["kind"], q["required"], q["options"]) for q in questions] == [
+        ("resume", "קורות חיים", "file", True, []), ("jobq_71", "יש לך ניסיון ב-C#?", "choice", True, ["כן", "לא"]),
+        ("jobq_72", "כמה שנות ניסיון?", "choice", True, ["1-3", "4+"])]
+    assert page.evaluate("window.log") == ["ShowSendCVWithEdit"]  # never SendCV, which sends another CV right away
+
+
+def test_alljobs_sends_the_jobs_own_cv_with_your_answers(page, tmp_path, monkeypatch):
+    session = _alljobs_session(page, monkeypatch)
+    cv = tmp_path / "Dana_Levi_CV.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    answers = {"resume": "{{resume}}", "jobq_71": "Yes", "jobq_72": "4+"}
+    session.fill(session.questions(), [{"qid": k, "value": v} for k, v in answers.items()], {"{{resume}}": cv})
+    assert page.locator("#txtFileNew").evaluate("(e) => e.files[0].name") == cv.name
+    assert not page.locator("#job-user-cv-ddl").is_visible()  # the file chosen is what is sent, not the one kept there
+    assert page.locator(".job-sendcv-qsrd-active").evaluate_all("(all) => all.map((e) => e.id)") == ["jobq_71_1", "jobq_72_6"]
+    assert not session.already_sent()
+    assert session.submit() == "confirmed" and "SendCV" not in page.evaluate("window.log")
+
+
+def test_alljobs_says_what_its_form_misses(page, monkeypatch):
+    session = _alljobs_session(page, monkeypatch)
+    session.questions()
+    assert session.submit() == "error" and session.errors == ["אופס, שכחת לענות על שאלות המעסיק"]
+
+
+@pytest.mark.parametrize("state, says", [
+    (dict(DIALOG="JobWithExternalLink"), "https://jobs.example.com/net-dev"), (dict(DIALOG="JobWithContacts"), "contact"),
+    (dict(DIALOG="ErrorPage"), "no longer posted"), (dict(WRAP="job-button-send-vip"), "VIP"),
+    (dict(AJ_SIGNED_OUT, WRAP="job-button-send-vip"), "VIP")])
+def test_alljobs_says_why_a_job_can_not_be_applied_to(page, monkeypatch, state, says):
+    with pytest.raises(browser.DeadEnd, match=says):
+        _alljobs_session(page, monkeypatch, **state).questions()
+
+
+def test_alljobs_presses_nothing_when_the_edit_form_is_not_offered(page, monkeypatch):
+    session = _alljobs_session(page, monkeypatch, PENCIL="SendCV")
+    with pytest.raises(browser.FillError, match="edit"):
+        session.questions()
+    assert page.evaluate("window.log") == []
 
 
 def test_ashby_reads_each_field_entry(page):

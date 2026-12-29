@@ -66,7 +66,7 @@ class PlaywrightSession:
         errors = []
         for frame in self.page.frames:
             try:
-                errors += [e for e in browser.form_errors(frame) if e not in errors]
+                errors += [e for e in self.recipe.errors(frame) if e not in errors]
             except PlaywrightError:
                 continue
         return errors

@@ -1,7 +1,9 @@
 """Workday (<company>.wd<n>.myworkdayjobs.com/<site>/job/...): applying takes an account on the company's Workday. The
-recipe goes to the job's "Apply Manually" and signs in with Google when the site offers it (the app's browser keeps
-your Google sign-in); otherwise it picks "Sign in with email" and goes to that sign-in form, for the run to sign in with
-the password saved in the browser, or to ask you to.
+recipe signs in before it applies, from the header of the job's own page: with Google when the site offers it (the app's
+browser keeps your Google sign-in), otherwise by email, going to that sign-in form for the run to sign in with the
+password saved in the browser, or to ask you to. Then it goes to the job's "Apply Manually". (There, some companies ask
+you to make an account first, with password boxes of its own beside the header's sign-in.) A site with no Sign In in its
+header is signed in to on the application's own first step, the same way.
 
 The application is a few steps (My Information, My Experience, Application Questions, Voluntary Disclosures), each
 gone through with "Save and Continue", then Review, whose same footer button is Submit. Workday saves each step as a
@@ -23,7 +25,7 @@ from playwright.sync_api import Frame, Locator, Page
 
 from backend.apply import browser
 from backend.apply.answers import match_option, national_number
-from backend.apply.browser import FillError
+from backend.apply.browser import DeadEnd, FillError
 from backend.apply.model import normalize
 from backend.apply.sites.generic import Generic, confirmed, settle
 from humanbrowser import human
@@ -31,9 +33,17 @@ from humanbrowser import human
 HOST = re.compile(r"(^|\.)myworkday(jobs|site)\.com$")
 FLOW = "[data-automation-id=applyFlowPage]"
 FIELD = "[data-automation-id^=formField-]"
+FORM = f"{FLOW}:not(:has(input[type=password])) {FIELD}"  # the application's fields, never its sign-in step's
+APPLY_PATH = re.compile(r"/apply(/.*)?$")
+POSTING = "[data-automation-id=jobPostingPage]"
+GONE = "[data-automation-id=errorContainer], [data-automation-id=invalid-content]"  # on the job's page, on its form's
+GONE_TEXT = re.compile("doesn.t exist", re.I)
+HEADER_SIGN_IN = "[data-automation-id=utilityButtonSignIn]"
+HEADER_ACCOUNT = "[data-automation-id=utilityButtonAccountTasksMenu]"  # in its place once you are signed in
 SIGN_IN_WITH_GOOGLE = "[data-automation-id=GoogleSignInButton]"
 SIGN_IN_WITH_EMAIL = "[data-automation-id=SignInWithEmailButton]"
 SIGN_IN_LINK = "[data-automation-id=signInLink]"  # on the form for making an account, which may show first
+SIGN_IN = f"{SIGN_IN_WITH_GOOGLE}, {SIGN_IN_WITH_EMAIL}, input[type=password]"
 STEP = "[data-automation-id=progressBarActiveStep]"
 FOOTER_NEXT = "[data-automation-id=pageFooterNextButton]"
 ERRORS = "[data-automation-id=errorHeading], [data-automation-id=errorMessage]"
@@ -140,37 +150,64 @@ class Workday(Generic):
         parts = urlsplit(url)
         return bool(HOST.search((parts.hostname or "").lower())) and "/job/" in parts.path
 
-    def form_url(self, url: str) -> str:
+    @staticmethod
+    def _job_url(url: str) -> str:
         parts = urlsplit(url)
-        job = re.sub(r"/apply(/.*)?$", "", parts.path.rstrip("/"))
-        return parts._replace(path=job + "/apply/applyManually", query="", fragment="").geturl()
+        return parts._replace(path=APPLY_PATH.sub("", parts.path.rstrip("/")), query="", fragment="").geturl()
+
+    def form_url(self, url: str) -> str:
+        return self._job_url(url) + "/apply/applyManually"
 
     def open(self, page: Page, url: str) -> Frame:
-        page.goto(url, wait_until="domcontentloaded")
-        form = page.locator(f"{FLOW} {FIELD}").filter(visible=True)
-        try:  # its sign-in step, or (signed in) the application's first step
-            page.locator(f"{SIGN_IN_WITH_EMAIL}, {FLOW} {FIELD}").filter(visible=True).first.wait_for(
-                state="attached", timeout=FLOW_WAIT_MS)
-        except PlaywrightError:
-            raise FillError("Workday's application did not open: the job may have closed.") from None
-        google = page.locator(SIGN_IN_WITH_GOOGLE).filter(visible=True)
-        if form.count() or (google.count() and browser.open_with(page, google, f"{FLOW} {FIELD}", FLOW_WAIT_MS)):
+        page.goto(self._job_url(url), wait_until="domcontentloaded")
+        self._wait(page, POSTING)
+        header = page.locator(HEADER_SIGN_IN).filter(visible=True)
+        if (header.count() and browser.open_with(page, header, SIGN_IN, SIGN_IN_WAIT_MS)
+                and not self._sign_in(page, HEADER_ACCOUNT)):
+            return page.main_frame  # `questions` goes on to the application
+        self._apply(page, url)
+        return page.main_frame
+
+    def _apply(self, page: Page, url: str) -> None:
+        """Go to the application: to its first step when you are signed in, else to its sign-in step's email form."""
+        page.goto(self.form_url(url), wait_until="domcontentloaded")
+        if not self._wait(page, f"{SIGN_IN}, {FORM}"):
+            raise FillError("Workday's application did not open: the job may have closed.")
+        if page.locator(FORM).filter(visible=True).count() or self._sign_in(page, FORM):
             self._loaded(page)
-            return page.main_frame
+
+    @staticmethod
+    def _wait(page: Page, shows: str) -> bool:
+        """Whether an element matching `shows` came up; a page saying that the job is gone ends the run."""
+        try:
+            page.locator(f"{shows}, {GONE}").filter(visible=True).first.wait_for(state="attached", timeout=FLOW_WAIT_MS)
+        except PlaywrightError:
+            return False
+        if page.locator(GONE).filter(has_text=GONE_TEXT).count():
+            raise DeadEnd("This job is no longer posted.")
+        return True
+
+    @staticmethod
+    def _sign_in(page: Page, done: str) -> bool:
+        """Sign in with Google, when offered: whether that led to an element matching `done`. Otherwise go to the email
+        sign-in form, which is left for the run."""
+        google = page.locator(SIGN_IN_WITH_GOOGLE).filter(visible=True)
+        if google.count() and browser.open_with(page, google, done, FLOW_WAIT_MS):
+            return True
         email = page.locator(SIGN_IN_WITH_EMAIL).filter(visible=True)
         if email.count():
             browser.open_with(page, email, "input[type=password]", SIGN_IN_WAIT_MS)
         link = page.locator(SIGN_IN_LINK).filter(visible=True)
         if link.count():
             human.click(link.first)
-        return page.main_frame
+        return False
 
     @staticmethod
     def _loaded(page: Page) -> None:
         """Wait for a step to be drawn whole: Workday draws its fields a block at a time after the step's name shows,
         so it is done once their number holds for a second (Review has none: its footer says Submit)."""
         settle(page)
-        fields, footer = page.locator(f"{FLOW} {FIELD}").filter(visible=True), page.locator(FOOTER_NEXT)
+        fields, footer = page.locator(FORM).filter(visible=True), page.locator(FOOTER_NEXT)
         last, steady = -1, 0
         for _ in range(FLOW_WAIT_MS // 250):
             if footer.count() and SUBMIT.match(footer.first.inner_text()) and footer.first.is_enabled():
@@ -183,9 +220,11 @@ class Workday(Generic):
             page.wait_for_timeout(250)
 
     def questions(self, frame: Frame, url: str) -> list[dict]:
-        """The step's fields (none on Review), each located by its block. Just after you signed in, the page is blank
-        while Workday loads the application: it is waited for."""
-        shown = frame.locator(f"{FLOW} {FIELD}, {FOOTER_NEXT}")
+        """The step's fields (none on Review), each located by its block. Just after you signed in, the page is still
+        the job's own, or blank while Workday loads the application: it is gone to, and waited for."""
+        if not APPLY_PATH.search(urlsplit(frame.page.url).path) and not frame.locator(FLOW).count():
+            self._apply(frame.page, url)
+        shown = frame.locator(f"{FORM}, {FOOTER_NEXT}")
         if not shown.count():
             try:
                 shown.first.wait_for(state="attached", timeout=FLOW_WAIT_MS)
@@ -194,7 +233,7 @@ class Workday(Generic):
             self._loaded(frame.page)
         if not frame.locator(FLOW).count():
             return []
-        found = frame.evaluate(READ_JS, {"field": f"{FLOW} {FIELD}", "pill": PILL})
+        found = frame.evaluate(READ_JS, {"field": FORM, "pill": PILL})
         out = []
         for q in found:
             block = f'[data-fkit-id="{q["id"]}"]' if not q["id"].startswith("formField-") else \

@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 from backend import store
+from backend.apply.sites.alljobs import AllJobs
 from backend.apply.sites.ashby import Ashby
 from backend.apply.sites.comeet import Comeet
 from backend.apply.sites.entrypoint import Entrypoint
@@ -30,7 +31,7 @@ __all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_ca
            "pick_recipe", "save_recorded", "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
-                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), LinkedIn()]
+                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), AllJobs(), LinkedIn()]
 GENERIC = Generic()
 
 

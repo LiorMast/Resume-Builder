@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- SuccessFactors' application, signed in (career44.sapsf.com), cut down: its markup as Quality AI's showed it, with a
+     made-up person. The CV card holds the CV of the last application; its pencil opens a box to choose another file. Ids
+     like "39:_attach" are numbered anew on every load. The script at the end stands in for SuccessFactors' own. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Career Opportunities: 24815 - Test Automation (12683)</title>
+<style>.displayNone, .hide { display: none } .hiddenAriaContent { position: absolute; width: 1px; height: 1px; overflow: hidden }</style></head>
+<body><form onsubmit="window.sent = true; return false">
+<input role="combobox" aria-label="English UK" id="22:" value="English UK">
+<div id="rcmQuickApplyAttachmentCtr">
+  <div class="attachmentField"><label id="31:"><span class="requiredField" aria-hidden="true">*</span> Resume/CV(Please upload below 3mb of file size)</label>
+    <div id="39:_attachWrapper" class="attachWrapper"><div id="39:_attach" class="successBtn">
+      <div id="39:_attachLoading" role="alert" class="attachLoading displayNone"><strong>Uploading...</strong></div>
+      <div id="39:_attachSuccess" role="alert" class="attachSuccessIcon displayNone"><span class="hiddenAriaContent">File is uploaded successfully</span></div>
+      <div role="button" id="39:_attachDownloadLabel" class="attachmentLabel"><span id="39:_attachDownloadLabelLink">Dana_Levi_CV_Other_Job.pdf</span><span class="attachmentLastModified">(21/12/2026)</span></div>
+      <div class="attachActions"><span tabindex="0" role="button" id="39:_attachIcon" class="glyphicon-pencil addAttachments">edit</span></div>
+    </div><div id="39:_validationMsg" role="alert" class="rcmValidationMsgArea displayNone qaResume"></div></div></div>
+  <div class="attachmentField"><label id="36:">Cover Letter(Please upload below 3mb of file size)</label>
+    <div id="41:_attachWrapper" class="attachWrapper"><div id="41:_attach" class="attachmentBtn">
+      <div class="attachmentLabel">Attach a Cover Letter</div>
+      <div class="attachActions"><span tabindex="0" role="button" class="addAttachments">add</span></div>
+    </div><div id="41:_validationMsg" role="alert" class="rcmValidationMsgArea displayNone qaCoverLetter"></div></div></div>
+</div>
+<table id="fieldsContainer" role="presentation"><tbody>
+  <tr><th><label for="tor__ffirstName"> First Name </label></th><td><input type="text" name="tor__ffirstName" aria-label="First Name" id="tor__ffirstName" value="Dana"></td></tr>
+  <tr><th><label for="tor__flastName"> Last Name </label></th><td><input type="text" name="tor__flastName" aria-label="Last Name" id="tor__flastName" value="Levi"></td></tr>
+  <tr><th><label for="tor__fcontactEmail"> Email </label></th><td><input type="text" name="tor__fcontactEmail" aria-label="Email" id="tor__fcontactEmail" value="old@example.com"></td></tr>
+  <tr><th><label for="tor__fcandidateSource" title="Required"> How did you hear about this job?<span class="required">*</span></label></th>
+    <td><div id="picklist_candidateSource"><span id="8:" class="sfCascadingPicklist"><div id="9:_selectContainer">
+      <input aria-label="How did you hear about this job?" autocomplete="off" type="text" placeholder="No Selection" aria-controls="10:_listSelect" role="combobox" aria-required="true" aria-expanded="false" id="9:_input"><button type="button" tabindex="-1" aria-label="How did you hear about this job?">v</button></div></span></div>
+      <input id="tor__fcandidateSource" name="tor__fcandidateSource" value="" type="hidden">
+      <div role="alert" class="rcmValidationMsgArea hide" id="tor__fcandidateSource_error"></div></td></tr>
+</tbody></table>
+<button type="button">View Profile</button>
+<button type="submit" id="fbqa_apply" name="fbqa_apply" value="apply"> Apply </button>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const box = $("9:_input"), closeList = () => $("10:_listSelect")?.remove();
+  box.addEventListener("click", () => {
+    closeList();
+    const list = document.createElement("ul");
+    list.id = "10:_listSelect"; list.setAttribute("role", "listbox");
+    for (const [n, text] of ["No Selection", "Agency", "Job Portal - LinkedIn", "Qualitest Website"].entries())
+      list.insertAdjacentHTML("beforeend", `<li role="option" id="10:item${n}"><a>${text}</a></li>`);
+    list.addEventListener("click", (e) => { box.value = e.target.innerText; $("tor__fcandidateSource").value = e.target.closest("li").id; closeList(); box.focus(); });
+    document.body.append(list);
+  });
+  box.addEventListener("blur", () => {  // checked only when left: until then a picked value still shows as missing
+    $("tor__fcandidateSource_error").textContent = "How did you hear about this job? is required";
+    $("tor__fcandidateSource_error").classList.toggle("hide", !!box.value); });
+  box.addEventListener("keydown", (e) => { if (e.key === "Escape") closeList(); });
+  document.querySelector(".addAttachments").addEventListener("click", () => {
+    document.body.insertAdjacentHTML("beforeend", `<div role="dialog" id="49:wrapper" aria-label="Select a source for your file upload">
+      <span id="40:_uploadComputer">Upload from Device</span><input type="file" aria-labelledby="40:_uploadComputer" id="40:_file" name="fileData1"></div>`);
+    $("40:_file").addEventListener("change", (e) => {
+      const name = e.target.files[0].name;
+      $("49:wrapper").remove(); $("39:_attachLoading").classList.remove("displayNone");
+      setTimeout(() => {
+        $("39:_attachLoading").classList.add("displayNone"); $("39:_attachSuccess").classList.remove("displayNone");
+        $("39:_attachDownloadLabelLink").textContent = name;
+      }, 600);
+    });
+  });
+</script>
+</body></html>

@@ -49,7 +49,8 @@ class _Repair:
 
     def run(self) -> None:
         done = 0
-        while self.failure and not self.failure.passing:  # a hang: nothing to fix or diagnose
+        # a hang, or nobody answering during a try: nothing to fix or diagnose
+        while self.failure and not (self.failure.passing or self.failure.explained):
             kind = ""  # only a diagnosis: it can't be tried again, or no tries are wanted
             if self.failure.repairable and self.tries:
                 if done == self.tries:

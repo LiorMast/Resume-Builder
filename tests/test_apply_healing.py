@@ -102,6 +102,14 @@ def test_a_try_that_ends_unsure_stops_the_repair(tmp_path):
     assert got["status"] == "unsure" and len(context.driver.opened) == 2 and kinds(client) == ["steps", ""]
 
 
+def test_a_try_nobody_answered_ends_the_repair_and_keeps_its_cause(tmp_path):
+    asks = FakeSession(KNOWN, challenges=["login"] * 1000)
+    got, client, context = heal(tmp_path, [FakeSession(KNOWN, **BROKEN), asks], [steps(cause="No Submit there.")],
+                                attended=True)
+    assert (got["status"], got["error"]) == ("failed", runner.TIMED_OUT) and len(context.driver.opened) == 2
+    assert kinds(client) == ["steps"] and got["diagnosis"]["cause"] == "No Submit there."
+
+
 @pytest.mark.parametrize("sent, status, runs", [("no", "submitted", 2), ("unknown", "review", 1), ("yes", "unsure", 1)])
 def test_a_refused_form_is_sent_again_only_when_it_was_clearly_not_sent(tmp_path, sent, status, runs):
     refused = FakeSession(KNOWN, submit_result="error", errors=["Phone"])

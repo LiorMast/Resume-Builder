@@ -72,7 +72,16 @@
       const title = card.querySelector(".ep-careers-job-title").textContent;
       document.querySelector(".ep-careers-apply-dialog")?.remove();
       const html = document.getElementById("dialog").innerHTML.replaceAll("TITLE", title).replace("ROLE", role);
-      setTimeout(() => document.body.insertAdjacentHTML("beforeend", html), 10);
+      setTimeout(() => {
+        document.body.insertAdjacentHTML("beforeend", html);
+        // a number typed with its country code is refused beside the form's own +972; a form it takes just closes
+        document.querySelector(".ep-careers-form-fields").addEventListener("submit", (e) => {
+          e.preventDefault();
+          if (document.getElementById("career-phone").value.trim().startsWith("+"))
+            document.querySelector(".ep-careers-form-status").textContent = "Please enter a valid US or Israel phone number.";
+          else document.querySelector(".ep-careers-apply-dialog").remove();
+        });
+      }, 10);
     });
   }
 </script>

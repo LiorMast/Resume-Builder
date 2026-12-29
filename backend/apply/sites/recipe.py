@@ -74,6 +74,10 @@ class Recipe:
         """"confirmed", "error" or "" (nothing seen yet); `before` is the page text from just before Submit."""
         raise NotImplementedError
 
+    def errors(self, frame: Frame) -> list[str]:
+        """What the form says is wrong with it."""
+        return browser.form_errors(frame)
+
     def enter_code(self, page: Page, code: str) -> None:
         found = browser.code_input(page)
         if found is None:

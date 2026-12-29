@@ -49,16 +49,6 @@ def plugin_sent(page: Page) -> bool:
     return False
 
 
-def shows_errors(page: Page) -> bool:
-    for frame in page.frames:
-        try:
-            if browser.form_errors(frame):
-                return True
-        except PlaywrightError:
-            continue
-    return False
-
-
 class Generic(Recipe):
     key = "generic"
     name = "Any other page"
@@ -86,4 +76,13 @@ class Generic(Recipe):
     def outcome(self, page: Page, before: str = "") -> str:
         if confirmed(browser.page_text(page), before) or plugin_sent(page):
             return "confirmed"
-        return "error" if shows_errors(page) else ""
+        return "error" if self._shows_errors(page) else ""
+
+    def _shows_errors(self, page: Page) -> bool:
+        for frame in page.frames:
+            try:
+                if self.errors(frame):
+                    return True
+            except PlaywrightError:
+                continue
+        return False

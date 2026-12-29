@@ -206,6 +206,14 @@ def test_successfactors_matches_its_job_pages_and_its_own_site():
     assert pick_recipe("https://careers.quality-ai.com/job/QA-Tester/62327144/", []).key == "successfactors"
 
 
+def test_alljobs_matches_a_jobs_own_page():
+    recipe = pick_recipe("https://www.alljobs.co.il/Search/UploadSingle.aspx?JobID=8961586", [])
+    assert recipe.key == "alljobs" and recipe.matches("https://alljobs.co.il/search/uploadsingle.aspx?jobid=8961586&x=1")
+    assert not recipe.matches("https://www.alljobs.co.il/SearchResultsGuest.aspx?position=235")
+    assert not recipe.matches("https://www.alljobs.co.il/Search/UploadSingle.aspx")
+    assert not recipe.matches("https://www.example.com/Search/UploadSingle.aspx?JobID=8961586")
+
+
 def test_gotfriends_asks_only_for_the_resume():
     from backend.apply import bank
     from backend.apply.answers import resolve
