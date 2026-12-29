@@ -416,13 +416,30 @@ def test_detect_seniority(title, level):
 
 
 @pytest.mark.parametrize("text, years", [
+    ("At least five years of experience", [5]), ("minimum of five (5) years experience", [5]),
+    ("Seven to ten years of professional experience", [7]), ("Five or more years closing deals", [5]),
+    ("ניסיון של שלוש שנים לפחות", [3]), ("למעלה משלוש שנות ניסיון", [3]), ("ניסיון של כחמש שנים", [5]),
+    ("ניסיון של שתי שנות פיתוח", [2]), ("at least three years in support, two years of experience in a SOC", [3, 2]),
+    # not what the posting asks for
+    ("best places to work for, four years in a row", []), ("Over the past seven years, we have grown", []),
+    ("חברה הקיימת מזה שמונה שנים", []), ("ניסיון רב. הוקמה לפני שלוש שנים", []),
+    ("At least one year remaining until graduation", []), ("At least 2 years of studies remaining", []),
+])
+def test_years_written_as_words(text, years):
+    assert D.detect_years(text) == years
+
+
+@pytest.mark.parametrize("text, years", [
     ("At least 3 years of experience", 3), ("3-5 years", 3), ("5+ yrs in Java; 2 years Go", 2),
-    ("ניסיון של 4 שנים לפחות", 4), ("3+ שנות ניסיון", 3), ("ניסיון של שנתיים לפחות", 2),
+    ("ניסיון של 4 שנים לפחות", 4), ("3+ שנות ניסיון", 3), ("1-3 שנות ניסיון", 1),
+    ("1 עד 3 שנות ניסיון", 1), ("ניסיון של שנתיים לפחות", 2),
     ("ניסיון של שנה בפיתוח", 1), ("no number here", None), ("100 years of history", None),
     ("8 to 12 years of experience", 8), ("10–15+ years in transit", 10), ("12 — 15 years", 12),
     ("At least 25 years old", None), ("Must be 21 years old; 2+ years driving", 2),
     ("Earnix builds on more than 25 years of experience in AI", None), ("20+ years of sales leadership", 20),
     ("0-2 years of experience", 0), ("0–3 years", 0), ("1,000 years", None), ("1.5 years until graduation", None),
+    ("החברה הקימה סייט בארץ לפני כ7 שנים", None), ("founded 2 years ago; 4 years of Java", 4),
+    ("8+ overall years of experience", 8),
 ])
 def test_detect_min_years(text, years):
     assert D.detect_min_years(text) == years
@@ -505,6 +522,18 @@ def test_role_titles_match_hebrew_gender_forms_and_spacing():
     assert F.matched_role(fullstack, PROFILE) == "Full stack"
     java = P.Job(id="m", source="manual", company="", title="JavaScript Engineer", url="")
     assert F._any_phrase(java.title, ["Java"]) == ""
+
+
+@pytest.mark.parametrize("written, title", [
+    ("מפתח אוטומציה", "דרוש.ה מפתח.ת בדיקות אוטומציה"),   # a dot instead of a slash, and one more word
+    ("בודקי תוכנה", "דרושים/ות בודקי/ות מערכות תוכנה"),   # plural
+    ("תומך Help Desk", "תומכ/ת Help Desk"),               # not a final letter before the ending
+    ("איש תמיכה", "איש/אשת תמיכה"),
+    ("מפתח .NET", "מפתח /ת \u200e.NET ג'וניור"),          # an invisible text-direction mark
+])
+def test_role_titles_match_hebrew_titles_however_spelled(written, title):
+    roles = {"roles": [{"name": "Role", "titles": [written]}]}
+    assert F.matched_role(P.Job(id="m", source="manual", company="", title=title, url=""), roles) == "Role"
 
 
 def test_role_titles_match_with_one_extra_word_inside():
@@ -636,7 +665,17 @@ def test_level_from_years_when_title_states_none():
     job = P.finish(P.Job(id="y", source="manual", company="", title="Software Engineer", url="",
                          description="5+ years of Java"), NOW)
     assert job.seniority == "senior"
-    assert [D.level_from_years(n) for n in (None, 0, 1, 3, 6)] == ["", "junior", "junior", "mid", "senior"]
+    assert [D.level_from_years(n) for n in (None, 0, 2, 3, 4, 5)] == ["", "junior", "junior", "mid", "mid", "senior"]
+
+
+@pytest.mark.parametrize("text, min_years, level", [
+    ("2+ years of Python", 2, "junior"), ("ניסיון של שנתיים לפחות", 2, "junior"),
+    ("5+ years as a Software Engineer. 1-2 years with LLMs", 1, "senior"),
+    ("ניסיון של 3 שנים בבדיקות. ניסיון של שנתיים ב-SQL", 2, "mid"),
+])
+def test_level_comes_from_the_most_years_a_posting_asks_for(text, min_years, level):
+    job = P.finish(P.Job(id="y", source="manual", company="", title="Software Engineer", url="", description=text), NOW)
+    assert (job.min_years, job.seniority) == (min_years, level)
 
 
 @pytest.mark.parametrize("title, years, level", [

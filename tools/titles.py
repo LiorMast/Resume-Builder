@@ -14,7 +14,7 @@ MAX_LENGTH = 60
 
 _INVISIBLE = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # text-direction marks
 _BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
-_GENDER = re.compile(r"(?<=[֐-׿])\s*[/.]\s*(?:ית|ת|ה)(?![֐-׿])")  # בודק/ת, מפתח.ת, דרוש /ה
+_GENDER = re.compile(r"(?<=[֐-׿])\s*[/.]\s*(?:ית|ות|ת|ה)(?![֐-׿])")  # בודק/ת, מפתח.ת, דרוש /ה, בודקי/ות
 _SEPARATORS = re.compile(r"[-–—_/|,()\[\]]+")
 
 # Where a posting's title breaks into pieces: Hebrew text, a dash beside a space, and , | : !

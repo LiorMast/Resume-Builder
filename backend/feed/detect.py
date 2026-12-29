@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from tools.titles import comparable
+
 SENIORITY = ("student", "junior", "mid", "senior", "lead", "executive")
 WORK_MODELS = ("remote", "hybrid", "onsite")
 EMPLOYMENT = ("full_time", "part_time", "contract", "temporary", "internship")
@@ -54,10 +56,22 @@ _EMPLOYMENT_RX = [
     ("temporary", _rx(r"temporary", r"temp", r"זמני(?:ת)?", r"פרויקטלי(?:ת)?")),
     ("full_time", _rx(r"full[- ]time", r"משרה מלאה")),
 ]
-_YEARS_RX = re.compile(  # "3+ years", "0-2 yrs", "8 to 12 years" (the lower bound); not "21 years old", "100", "1.5"
-    r"(?<!\d)(?<!\d\.)(?:"
-    r"(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s*\d{1,2})?\s*(?:\+\s*)?(?:years?|yrs?)\b(?!\s+old)"
-    r"|(\d{1,2})\s*\+?\s*שנ(?:ות|ים)(?:\s+ניסיון)?)", re.I)
+# "3+ years", "0-2 yrs", "8 to 12 years", "1-3 שנות" (the lower bound); not "21 years old", "7 years ago", "100", "1.5"
+# or "1 year of studies remaining"
+_YEARS_RX = re.compile(
+    r"(?<!\d)(?<!\d\.)(?<!לפני )(?<!לפני כ)(?<!לפני כ-)(\d{1,2})\s*(?:\+|(?:-|–|—|to|עד)\s*\d{1,2})?\s*(?:\+\s*)?"
+    r"(?:(?:overall\s+)?(?:years?|yrs?)\b(?!\s+(?:old|ago|(?:\w+\s+){0,2}(?:remaining|studies|graduation)))"
+    r"|שנ(?:ות|ים))", re.I)
+NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "twelve": 12, "fifteen": 15, "twenty": 20,
+    "שתי": 2, "שלוש": 3, "ארבע": 4, "חמש": 5, "שש": 6, "שבע": 7, "שמונה": 8, "תשע": 9, "עשר": 10,
+}
+_NUMBER_WORD = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
+_WORD_YEARS_RX = re.compile(  # the number of "five years", "five (5) years", "seven to ten years", "כחמש שנים"
+    rf"(?<![\w-])[ומכלב]?({_NUMBER_WORD})(?:\s*\(\d{{1,2}}\))?(?:\s+or\s+more)?"
+    rf"(?=(?:\s*(?:-|–|—|to|עד)\s*(?:{_NUMBER_WORD}))?\s+(?:overall\s+)?(?:years?|yrs?|שנים|שנות)(?!\w))", re.I)
+_ASKS_RX = re.compile(r"experience|at least|minimum|or more|ניסיון|נסיון|לפחות|ומעלה", re.I)
 
 
 def detect_seniority(title: str) -> str:
@@ -68,23 +82,23 @@ def detect_seniority(title: str) -> str:
     return ""
 
 
-def level_from_years(min_years: int | None) -> str:
+def level_from_years(years: int | None) -> str:
     """A level for a title that states none, from the years the posting asks for."""
-    if min_years is None:
+    if years is None:
         return ""
-    return "junior" if min_years <= 1 else "mid" if min_years <= 4 else "senior"
+    return "junior" if years <= 2 else "mid" if years <= 4 else "senior"
 
 
 _ARCHITECT_RX = _rx(r"architect", r"ארכיטקט(?:/ית)?")
 
 
-def detect_level(title: str, min_years: int | None) -> str:
-    """The level the title states, else one from the years asked for. "Architect" counts as a lead unless the posting
-    asks for 0 years ("0-2 years") and the title states no other level."""
+def detect_level(title: str, years: int | None) -> str:
+    """The level the title states, else one from the most years asked for. "Architect" counts as a lead unless the
+    posting asks for 0 years ("0-2 years") and the title states no other level."""
     level = detect_seniority(title)
-    if min_years == 0 and level and not detect_seniority(_ARCHITECT_RX.sub("", title)):
+    if years == 0 and level and not detect_seniority(_ARCHITECT_RX.sub("", title)):
         level = ""
-    return level or level_from_years(min_years)
+    return level or level_from_years(years)
 
 
 def detect_work_model(text: str) -> str:
@@ -111,12 +125,25 @@ _YEARS_HE_WORDS = [(re.compile(r"(?<![֐-׿])[ו]?שנתיים(?![֐-׿])"), 2),
 MAX_YEARS = 20  # no posting asks for more; larger numbers are company age ("builds on 25 years of experience")
 
 
+def _words_to_digits(text: str) -> str:
+    """The text with "five years" as "5 years", where it asks for experience: years in words are as often about the
+    company ("four years in a row")."""
+    def digits(m: re.Match) -> str:
+        asks = _ASKS_RX.search(text, max(0, m.start() - 30), m.end() + 50)
+        return str(NUMBER_WORDS[m[1].lower()]) if asks else m[0]
+    return _WORD_YEARS_RX.sub(digits, text)
+
+
+def detect_years(text: str) -> list[int]:
+    """Every 'N years' requirement the posting names, in digits or words ("5+ years in Java, two years in Go": 5, 2)."""
+    found = [int(n) for n in _YEARS_RX.findall(_words_to_digits(text))]
+    found += [n for rx, n in _YEARS_HE_WORDS if rx.search(text)]
+    return [n for n in found if n <= MAX_YEARS]
+
+
 def detect_min_years(text: str) -> int | None:
     """The smallest 'N years' requirement the posting names (None when it names none)."""
-    found = [int(a or b) for a, b in _YEARS_RX.findall(text)]
-    found += [n for rx, n in _YEARS_HE_WORDS if rx.search(text)]
-    found = [n for n in found if n <= MAX_YEARS]
-    return min(found) if found else None
+    return min(detect_years(text), default=None)
 
 
 # ---------------------------------------------------------------- category (from the title)
@@ -371,11 +398,12 @@ def _norm_company(name: str) -> str:
     return re.sub(r"[^\w֐-׿]+", " ", name).strip()
 
 
+_FINAL_LETTERS = str.maketrans("ךםןףץ", "כמנפצ")
+
+
 def _norm_title(title: str) -> str:
-    t = title.lower()
-    t = re.sub(r"/(?:ת|ית|ה)\b", "", t)          # Hebrew gender forms: מפתח/ת -> מפתח
-    t = re.sub(r"[\-–—_/|,()\[\]]+", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    """A title for comparing: `comparable`, in lower case and without final letters, as תומכ/ת leaves תומכ, not תומך."""
+    return comparable(title).lower().translate(_FINAL_LETTERS)
 
 
 def _norm_place(location: str) -> str:

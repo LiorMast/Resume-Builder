@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 from backend.feed.detect import _HEB_CHAR, EMPLOYMENT, LEVEL_WORDS_RX, SENIORITY, WORK_MODELS, _norm_title
 from backend.feed.pool import Job, iso, now_utc, parse_time
@@ -78,36 +79,46 @@ def suggest_titles(role: str, titles: list[TitleGroup]) -> list[str]:
 
 
 # ---------------------------------------------------------------- filtering
-def _phrase_rx(phrase: str, extra_word: bool = False) -> re.Pattern | None:
-    """The phrase as whole words, or with `extra_word` also with one more word somewhere inside it ("Software Engineer"
-    in "Software Networking Engineer")."""
+def _phrase_pattern(phrase: str, extra_word: bool) -> str:
     words = [re.escape(w) for w in _norm_title(phrase).split()]
     if not words:
-        return None
+        return ""
     alts = [r"\s*".join(words)]
     if extra_word:
         alts += [r"\s*".join(words[:i]) + r"\W+\S+\s+" + r"\s*".join(words[i:]) for i in range(1, len(words))]
     body = "|".join(alts)
     if _HEB_CHAR.search(phrase):
-        return re.compile(rf"(?<![֐-׿\w])[והבלמשכ]?(?:{body})(?![֐-׿\w])", re.I)
-    return re.compile(rf"(?<![\w#+.])(?:{body})(?![\w#+])", re.I)
+        return rf"(?<![֐-׿\w])[והבלמשכ]?(?:{body})(?![֐-׿\w])"
+    return rf"(?<![\w#+.])(?:{body})(?![\w#+])"
 
 
-def _any_phrase(text: str, phrases: list[str], extra_word: bool = False) -> str:
-    norm = _norm_title(text)
-    for p in phrases:
-        rx = _phrase_rx(p, extra_word)
-        if rx and rx.search(norm):
-            return p
-    return ""
+@lru_cache(maxsize=512)
+def _phrases_rx(phrases: tuple[str, ...], extra_word: bool = False) -> re.Pattern | None:
+    """Any of the phrases as whole words, or with `extra_word` also with one more word somewhere inside it ("Software
+    Engineer" in "Software Networking Engineer"). Cached: every job of the pool is checked against the same few."""
+    patterns = [p for phrase in phrases if (p := _phrase_pattern(phrase, extra_word))]
+    return re.compile("|".join(patterns), re.I) if patterns else None
+
+
+def _any_phrase(text: str, phrases: list[str]) -> str:
+    """The first of the phrases the text has ('' when it has none)."""
+    norm = _norm_title(text) if phrases else ""
+    return next((p for p in phrases if (rx := _phrases_rx((p,))) and rx.search(norm)), "")
+
+
+@lru_cache(maxsize=512)
+def _role_rx(titles: tuple[str, ...]) -> re.Pattern | None:
+    """A role's titles, whatever level they name."""
+    return _phrases_rx(tuple(LEVEL_WORDS_RX.sub(" ", t) for t in titles), extra_word=True)
 
 
 def matched_role(job: Job, profile: dict) -> str:
     """Name of the first active role whose title list matches the job title, give or take one word inside ('' when
     none)."""
+    title = _norm_title(job.title)
     for role in profile.get("roles", []):
-        phrases = [LEVEL_WORDS_RX.sub(" ", p) for p in (role.get("name", ""), *role.get("titles", []))]
-        if role.get("active", True) and _any_phrase(job.title, phrases, extra_word=True):
+        rx = _role_rx((role.get("name", ""), *role.get("titles", []))) if role.get("active", True) else None
+        if rx and rx.search(title):
             return role.get("name", "")
     return ""
 

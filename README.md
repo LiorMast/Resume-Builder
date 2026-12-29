@@ -243,12 +243,14 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   Tick postings (the ticks stay over pages and filters) to send them all as a batch (**Batches**, under Applications).
   One already sent or in progress is left out, and named.
 - **Job search setup**: the roles you're looking for (with titles in English and Hebrew suggested from the title dictionary; level words such as
-  "Junior" are ignored when matching titles, since the level is a filter of its own, and a job title may have one more
-  word inside: "Software Engineer" finds "Software Networking Engineer"), what to rule out (levels, work
-  models, job types, a from–to range of years asked, languages), and the companies to follow with their board names
-  (and, for reference, a link to each one's careers page). Until you save your own list, the feed follows about 125
-  companies hiring in Israel whose boards are public (`backend/feed/companies.json`). Keyword tags are found when
-  postings are saved, so after a change to the keyword dictionary the scores catch up at the next fetch.
+  "Junior" are ignored when matching titles, since the level is a filter of its own (a title that states none gets it
+  from the most years the posting asks for, in digits or in words: up to 2 is junior, 3 or 4 is mid), and a job title
+  may have one more word inside: "Software Engineer" finds "Software Networking Engineer"; a Hebrew title is found
+  however its gender ending is written: "תומך" finds "תומכ/ת" and "תומך.ת"), what to rule out (levels, work models,
+  job types, a from–to range of years asked, languages), and the companies to follow with their board names (and, for
+  reference, a link to each one's careers page). Until you save your own list, the feed follows about 125 companies
+  hiring in Israel whose boards are public (`backend/feed/companies.json`). Keyword tags are found when postings are
+  saved, so after a change to the keyword dictionary the scores catch up at the next fetch.
 - **Resumes**: every saved version with the job and posting link it was made for.
 - **Parts / Keywords**: the library, filterable, with fact-check statuses and keyword evidence.
 - **Profile**: the facts every resume is built from. Every job, service, degree, certificate and project is listed

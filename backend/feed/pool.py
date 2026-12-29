@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from backend.feed.detect import (_norm_company, _norm_place, _norm_title, detect_category, detect_employment,
                                  detect_country, detect_language, detect_level, detect_min_years, detect_place,
-                                 detect_work_model)
+                                 detect_work_model, detect_years)
 
 PRUNE_DAYS = 60
 
@@ -85,7 +85,8 @@ def finish(job: Job, seen: datetime | None = None, *, work_model: str = "", empl
     job.employment_type = employment or job.employment_type or detect_employment(text)
     if job.min_years is None:
         job.min_years = detect_min_years(job.description)
-    job.seniority = seniority or job.seniority or detect_level(job.title, job.min_years)
+    most_years = max(detect_years(job.description), default=job.min_years)
+    job.seniority = seniority or job.seniority or detect_level(job.title, most_years)
     return derive(job)
 
 
