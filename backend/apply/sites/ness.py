@@ -17,9 +17,7 @@ JOB_PATH = re.compile(r"/careers/job/(\d+)/?")
 THANKS_PATH = "/careers/thank-you"
 FORM = "#contactFrom"
 SAID = f"{FORM} .mainAcctErrorAlert, {FORM} .error-message"  # under a box; in place of the form when Ness takes no CVs
-# the status its server answered the CV with, 0 for no answer
-REPLY_JS = """() => performance.getEntriesByType("resource")
-  .filter((e) => e.name.endsWith("/api/Email/send-email")).at(-1)?.responseStatus ?? 0"""
+SENT_TO = "/api/Email/send-email"
 JOB_WAIT_MS = 15_000
 
 
@@ -63,7 +61,7 @@ class Ness(Generic):
 
     def errors(self, frame: Frame) -> list[str]:
         if urlsplit(frame.url).path == THANKS_PATH and not self._taken(frame):
-            status = frame.evaluate(REPLY_JS)
+            status = browser.reply_status(frame, SENT_TO)
             return [f"Ness's site thanked you, but its server {f'answered {status}' if status else 'did not answer'}: "
                     "your CV may not have arrived."]
         said = [text.strip() for text in frame.locator(SAID).filter(visible=True).all_inner_texts()]
@@ -71,4 +69,4 @@ class Ness(Generic):
 
     @staticmethod
     def _taken(frame: Frame) -> bool:
-        return 200 <= frame.evaluate(REPLY_JS) < 300
+        return 200 <= (browser.reply_status(frame, SENT_TO) or 0) < 300

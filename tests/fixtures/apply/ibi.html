@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- IBI's job page (www.ibi.co.il/career/...), trimmed: the site's language chooser, the job's form and a contact form
+     below it, both by Contact Form 7. Its script is stood in for by the one at the end, which behaves as it does: the
+     form's class and its message line say what became of it (nothing does when the server's answer is no JSON), and a form
+     that was sent may lead on to the site's thank-you page. -->
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>חשב/ת - IBI</title><style>.hidden-file-input-wrapper { display: none; }</style></head>
+<body>
+<header><select aria-label="בחר שפה"><option value="">עברית</option><option value="en">English</option></select></header>
+<h2>להגשת מועמדות</h2>
+<div class="wpcf7">
+  <form action="/career/accountant/#wpcf7-f141200-o1" method="post" class="wpcf7-form init" novalidate data-status="init">
+    <label><span>שם פרטי</span><input maxlength="400" aria-required="true" placeholder="* שם פרטי" type="text" name="first_name"></label>
+    <label><span>שם משפחה</span><input maxlength="400" aria-required="true" placeholder="* שם משפחה" type="text" name="last_name"></label>
+    <label><span>כתובת אימייל</span><input maxlength="400" aria-required="true" placeholder="* כתובת אימייל" type="email" name="email"></label>
+    <label><span>טלפון</span><input maxlength="10" aria-required="true" placeholder="* טלפון" type="tel" name="phone"></label>
+    <label><span>היכן ראית את פרסום המשרה?</span><select aria-required="true" name="job_source">
+      <option value="">* היכן ראית את פרסום המשרה?</option><option value="לינקדאין">לינקדאין</option><option value="אתר IBI">אתר IBI</option></select></label>
+    <span class="file-wrap"><span class="file-label">קורות חיים</span>
+      <span><input type="button" name="upld-btn" value="* צרף קובץ"></span>
+      <span class="hidden-file-input-wrapper"><input id="fileInput" accept=".pdf,.doc,.docx" aria-required="true" type="file" name="cv-file"></span></span>
+    <span><label><input type="checkbox" name="Privacy_Policy_Approval__c" value="true" checked><span>אני מאשר/ת שקראתי והבנתי את מדיניות הפרטיות</span></label></span>
+    <span><label><input type="checkbox" name="Mailing_Consent__c" value="מאושר" checked><span>אני מסכים/ה לקבלת הצעות שיווקיות</span></label></span>
+    <button type="submit" class="wpcf7-submit"><span>להגשת מועמדות</span></button>
+    <div class="wpcf7-response-output" aria-hidden="true"></div>
+  </form>
+</div>
+<div class="wpcf7">
+  <form action="/career/accountant/#wpcf7-f16527-o2" method="post" class="wpcf7-form init" novalidate>
+    <label><span>שם מלא</span><input aria-required="true" type="text" name="fullname"></label>
+    <button type="submit" class="wpcf7-submit"><span>שלחו טופס</span></button>
+  </form>
+</div>
+<script>
+  const form = document.querySelector(".wpcf7-form");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = new FormData(form), said = form.querySelector(".wpcf7-response-output");
+    window.sent = Object.fromEntries([...body].map(([k, v]) => [k, v.name ?? v]));
+    let reply;
+    try {
+      reply = await (await fetch("/wp-json/contact-form-7/v1/contact-forms/141200/feedback", { method: "POST", body })).json();
+    } catch { return; }
+    form.className = `wpcf7-form ${{ mail_sent: "sent", mail_failed: "failed", spam: "spam", validation_failed: "invalid" }[reply.status]}`;
+    said.textContent = reply.message;
+    if (reply.redirect) location.assign(reply.redirect);
+  });
+</script>
+</body>
+</html>

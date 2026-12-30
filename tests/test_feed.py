@@ -71,6 +71,18 @@ def test_greenhouse_unescapes_html_and_reads_fields():
     assert (j.seniority, j.work_model, j.min_years, j.language) == ("junior", "hybrid", 2, "en")
 
 
+def test_a_greenhouse_job_on_the_companys_site_is_applied_to_on_greenhouse():
+    def form(url):
+        listed = {"jobs": [{**GREENHOUSE["jobs"][0], "absolute_url": url}]}
+        [job] = B.parse_greenhouse(listed, "acme", "Acme", NOW)
+        assert job.url == url  # the posting's link stays the company's
+        return job.apply_url
+    assert form("https://www.acme.com/jobs/?gh_jid=101") == \
+        "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=101"
+    for own in ("https://boards.greenhouse.io/acme/jobs/101", "https://job-boards.eu.greenhouse.io/acme/jobs/101"):
+        assert form(own) == own
+
+
 def test_lever_uses_stated_workplace_and_commitment():
     j = fetched()["lever"]
     assert j.company == "Beta" and j.url.endswith("/abc")

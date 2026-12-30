@@ -218,12 +218,24 @@ def board_url(ats: str, board: str, start: int = 0, page: int = 0) -> str:
     raise ValueError(f"unknown source {ats!r}; expected one of {', '.join(ATS)}")
 
 
+# a job's form alone, on Greenhouse: a company that shows its Greenhouse jobs on its own site has its job page there send
+# back to that site
+GREENHOUSE_FORM = "https://job-boards.greenhouse.io/embed/job_app?for={board}&token={id}"
+
+
+def _greenhouse_form(url: str, board: str, job_id) -> str:
+    """Where a Greenhouse job is applied to: its page when that is Greenhouse's own, else its form there."""
+    own = (urllib.parse.urlsplit(url).hostname or "").endswith(".greenhouse.io")
+    return url if own else GREENHOUSE_FORM.format(board=board, id=job_id)
+
+
 def parse_greenhouse(data, board: str, company: str, seen: datetime) -> list[Job]:
     out = []
     for j in (data or {}).get("jobs", []):
         job = Job(id=f"greenhouse:{board}:{j.get('id')}", source="greenhouse",
                   company=j.get("company_name") or company, title=(j.get("title") or "").strip(),
-                  url=j.get("absolute_url") or "", apply_url=j.get("absolute_url") or "",
+                  url=j.get("absolute_url") or "",
+                  apply_url=_greenhouse_form(j.get("absolute_url") or "", board, j.get("id")),
                   location=((j.get("location") or {}).get("name") or "").strip(),
                   description=_text(j.get("content") or ""),
                   posted_at=iso(parse_time(j.get("first_published") or j.get("updated_at"))))

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Sela's job page (selacloud.com/careers/...), trimmed: the job's form and, in a popup, the site's contact form, both by
+     Elementor. Its script is stood in for by the one at the end, which behaves as it does: the answer goes under the form,
+     whatever way it was sent. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>AI Tools Operation Specialist - Sela Cloud</title></head>
+<body>
+<a href="#applay">Apply now</a>
+<form class="elementor-form" method="post" name="Event form">
+  <input type="hidden" name="form_id" value="e2d4173">
+  <div><label for="form-field-name">Name</label><input type="text" name="form_fields[name]" id="form-field-name" placeholder="First name*" required></div>
+  <div><label for="form-field-last">Last name</label><input type="text" name="form_fields[field_3995920]" id="form-field-last" placeholder="Last name*" required></div>
+  <div><label for="form-field-email">Email</label><input type="email" name="form_fields[email]" id="form-field-email" placeholder="Email*" required></div>
+  <div><label for="form-field-phone">Phone</label><input type="tel" name="form_fields[field_1df47b4]" id="form-field-phone" placeholder="Phone number*" required></div>
+  <div><label for="form-field-comments">Comments</label><input type="text" name="form_fields[field_05a4150]" id="form-field-comments" placeholder="Comments"></div>
+  <div><label for="form-field-cv">resume</label><input type="file" name="form_fields[field_8bb87ee][]" id="form-field-cv" required multiple></div>
+  <button type="submit"><span>Submit</span></button>
+  <div aria-hidden="true" style="position: absolute; left: -10000px"><input type="text" name="sfb_hp" tabindex="-1"></div>
+</form>
+<form class="elementor-form" method="post" name="Event form">
+  <div><label for="form-field-company">Company*</label><input type="text" name="form_fields[Company]" id="form-field-company" required></div>
+  <button type="submit"><span>Submit</span></button>
+</form>
+<script>
+  const form = document.querySelector("form");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = new FormData(form);
+    window.sent = Object.fromEntries([...body].map(([k, v]) => [k, v.name ?? v]));
+    const reply = await fetch("/?sfb-ajax=1", { method: "POST", body }).then((r) => r.ok ? r.json() : null).catch(() => null);
+    const said = reply?.success ? ["success", reply.data.message] : ["danger", "We could not send your registration. Please try again in a minute."];
+    form.insertAdjacentHTML("beforeend", `<div class="elementor-message elementor-message-${said[0]}" role="alert">${said[1]}</div>`);
+  });
+</script>
+</body>
+</html>

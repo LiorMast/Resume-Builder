@@ -252,6 +252,18 @@ def test_ness_matches_job_pages():
     assert pick_recipe(job, []).key == "ness"
 
 
+def test_sites_with_the_form_on_the_job_page_match_their_jobs():
+    for key, jobs, others in (
+            ("elbit", ["https://elbitsystemscareer.com/job/?jid=20414", "https://elbitsystemscareer.com/job?src=x&jid=20414"],
+             ["https://elbitsystemscareer.com/jobs", "https://elbitsystemscareer.com/job/?src=x"]),
+            ("ibi", ["https://www.ibi.co.il/career/accountant-nextage/", "https://ibi.co.il/career/qa?utm_source=x"],
+             ["https://www.ibi.co.il/career/", "https://www.ibi.co.il/thankyou/"]),
+            ("sela", ["https://selacloud.com/careers/5839/"], ["https://selacloud.com/careers/", "https://x.io/careers/dev/"]),
+            ("bylith", ["https://www.bylith.com/careers/position/14"], ["https://www.bylith.com/careers"])):
+        assert [pick_recipe(url, []).key for url in jobs] == [key] * len(jobs)
+        assert [pick_recipe(url, []).key for url in others] == ["generic"] * len(others)
+
+
 def test_ashby_matches_and_goes_to_the_application_tab():
     from backend.apply.sites import ashby
     recipe = ashby.Ashby()

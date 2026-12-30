@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!-- Bylith's job page (www.bylith.com/careers/position/...), trimmed. The site's script (Vue) is stood in for by the one at
+     the end, which behaves as it does: the phone takes digits only, a send that was answered shows the thank-you whatever
+     the answer was, and one that wasn't leaves the form as it is and says nothing. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title></title>
+<style>.unseen { display: none; } .cv { opacity: 0; width: 0; height: 0; visibility: hidden; position: absolute; }</style>
+</head>
+<body>
+<div class="text-title-9">Embedded Developer</div>
+<div id="view">
+  <div>Apply for this job</div>
+  <form>
+    <div><label><input class="bylith-input-field"><div><span class="bylith-input-field-label">Full name</span></div></label></div>
+    <div><label><input class="bylith-input-field"><div><span class="bylith-input-field-label">E-Mail</span></div></label></div>
+    <div><label><input class="bylith-input-field"><div><span class="bylith-input-field-label">Phone number</span></div></label></div>
+    <div><label><input class="bylith-input-field"><div><span class="bylith-input-field-label">Portfolio / Website</span></div></label></div>
+    <div><label><textarea class="bylith-input-field" rows="3"></textarea><div><span class="bylith-input-field-label">Add anything you want to share (Optional)</span></div></label></div>
+    <div><label><button class="button-secondary" type="button"><span>Attach Resume/CV</span></button><input class="cv" name="bylith-input-file" type="file"></label></div>
+    <div><div><button class="button-primary light"><span>Apply for this job</span></button></div>
+      <div class="unseen"><button class="button-primary light"><span>Apply for this job</span></button></div></div>
+  </form>
+</div>
+<script>
+  const form = document.querySelector("form"), file = form.querySelector("[type=file]");
+  const [name, email, phone, portfolio, message] = form.querySelectorAll(".bylith-input-field");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    form.querySelectorAll(".error").forEach((x) => x.remove());
+    const wrong = [[name, !name.value && "Full name field is required."], [email, !email.value && "E-Mail field is required."],
+      [phone, !phone.value ? "Phone number field is required." : /^[0-9]*$/.test(phone.value) ? ""
+        : "Phone number field may only contain numeric characters."],
+      [file, !file.files.length && "CV field is required."]].filter(([, text]) => text);
+    for (const [box, text] of wrong) box.closest("div").insertAdjacentHTML("beforeend", `<p class="error">${text}</p>`);
+    if (wrong.length) return;
+    const body = new FormData();
+    body.append("cv", file.files[0], file.files[0].name);
+    const id = location.pathname.split("/").pop();
+    for (const [k, v] of Object.entries({ name: name.value, email: email.value, phone: phone.value,
+      portfolio: portfolio.value, message: message.value, career_id: id })) if (v) body.append(k, v);
+    window.sent = Object.fromEntries([...body].map(([k, v]) => [k, v.name || v]));
+    try {
+      await fetch("https://www.monolith.co.il/site/apisite/careers/apply", { method: "POST", body });
+      document.getElementById("view").innerHTML = "<div>Thanks you!</div><div>We've received your Submission<br> We will contact you soon!</div>";
+    } catch { /* as the site: nothing */ }
+  });
+</script>
+</body>
+</html>

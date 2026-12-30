@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- Elbit's job page (elbitsystemscareer.com/job/?jid=...), trimmed. The site's script (React, Material UI) is stood in for
+     by the one at the end, which behaves as it does: the job and its form come a moment after the page, a job that isn't in
+     its list shows "Job not found", Submit waits for the privacy box, and the answer shows for 6 seconds in an alert, the
+     form emptied under it whether or not it went through. The boxes' ids are made up by React, and can change. -->
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><title>Elbit Systems</title></head>
+<body>
+<div id="view"><h6>טוען פרטי המשרה...</h6></div>
+<div id="snackbar"></div>
+<template id="job">
+  <h1>מהנדס.ת תוכנה</h1>
+  <form class="MuiBox-root">
+    <div><label for="_r_9_" id="_r_9_-label">שם מלא<span aria-hidden="true"> *</span></label>
+      <input aria-invalid="false" id="_r_9_" required type="text" value=""></div>
+    <div><label for="_r_a_" id="_r_a_-label">מספר טלפון<span aria-hidden="true"> *</span></label>
+      <input aria-invalid="false" id="_r_a_" required type="tel" value=""></div>
+    <div><label for="_r_b_" id="_r_b_-label">אימייל<span aria-hidden="true"> *</span></label>
+      <input aria-invalid="false" id="_r_b_" required type="email" value=""></div>
+    <div><p>העלאת קורות חיים *</p>
+      <div><input id="resume-input" accept=".pdf,.doc,.docx" type="file" style="display: none">
+        <p>גרור קובץ לכאן או לחץ לבחירה</p></div></div>
+    <label><input type="checkbox"><span><a href="/elbit_privacy_policy.pdf" target="_blank">מדיניות פרטיות</a></span></label>
+    <button type="submit" disabled>הגש מועמדות</button>
+  </form>
+</template>
+<script>
+  const say = (kind, text) => {
+    const box = document.getElementById("snackbar");
+    box.innerHTML = `<div class="MuiAlert-root MuiAlert-color${kind} MuiAlert-filled" role="alert">${text}</div>`;
+    setTimeout(() => { box.innerHTML = ""; }, 6000);
+  };
+  setTimeout(() => {
+    const view = document.getElementById("view");
+    if (!JOB_LISTED) {
+      view.innerHTML = "<h6>שגיאה בטעינת המשרה</h6><p>Job not found</p><button>חזור</button>";
+      return;
+    }
+    view.replaceChildren(document.getElementById("job").content.cloneNode(true));
+    const form = view.querySelector("form"), [name, phone, email, file, privacy] = form.querySelectorAll("input");
+    const button = form.querySelector("button");
+    privacy.addEventListener("change", () => { button.disabled = !privacy.checked; });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!file.files.length) return say("Error", "אנא העלה קובץ קורות חיים");
+      const body = new FormData();
+      for (const [k, v] of Object.entries({ jobId: new URLSearchParams(location.search).get("jid"), fullName: name.value,
+        phoneNumber: phone.value, email: email.value, resumeFile: file.files[0], cmd: "submit-application" })) body.append(k, v);
+      window.sent = Object.fromEntries([...body].map(([k, v]) => [k, v.name || v]));
+      const reply = await fetch("https://niloo-server.herokuapp.com/actions-elbit", { method: "POST", body }).catch(() => null);
+      if (reply?.ok) say("Success", "המועמדות נשלחה בהצלחה!"); else say("Error", "שגיאה בשליחת המועמדות");
+      form.reset();
+      button.disabled = true;
+    });
+  }, 400);
+</script>
+</body>
+</html>

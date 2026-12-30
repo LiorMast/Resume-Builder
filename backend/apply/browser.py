@@ -396,6 +396,17 @@ def read_values(frame: Frame) -> list[dict]:
     return frame.evaluate(_VALUES_JS)
 
 
+# None while nothing was asked there, or it has not been answered yet; 0 when no answer came
+_REPLY_JS = """(end) => performance.getEntriesByType("resource")
+  .filter((e) => new URL(e.name).pathname.endsWith(end)).at(-1)?.responseStatus ?? null"""
+
+
+def reply_status(frame: Frame, path_end: str) -> int | None:
+    """The HTTP status the frame's page last got from an address whose path ends so: 0 for no answer, None when there
+    was nothing to answer yet. For sites that thank you whatever their server said."""
+    return frame.evaluate(_REPLY_JS, path_end)
+
+
 _HTML_JS = r"""() => {
 const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");

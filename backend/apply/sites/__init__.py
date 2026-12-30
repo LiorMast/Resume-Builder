@@ -12,11 +12,14 @@ from pathlib import Path
 from backend import store
 from backend.apply.sites.alljobs import AllJobs
 from backend.apply.sites.ashby import Ashby
+from backend.apply.sites.bylith import Bylith
 from backend.apply.sites.comeet import Comeet
+from backend.apply.sites.elbit import Elbit
 from backend.apply.sites.entrypoint import Entrypoint
 from backend.apply.sites.generic import Generic
 from backend.apply.sites.gotfriends import GotFriends
 from backend.apply.sites.greenhouse import Greenhouse
+from backend.apply.sites.ibi import IBI
 from backend.apply.sites.jobvite import Jobvite
 from backend.apply.sites.lever import Lever
 from backend.apply.sites.linkedin import LinkedIn
@@ -24,6 +27,7 @@ from backend.apply.sites.matrix import Matrix
 from backend.apply.sites.ness import Ness
 from backend.apply.sites.recipe import Recipe
 from backend.apply.sites.recorded import Recorded
+from backend.apply.sites.sela import Sela
 from backend.apply.sites.smartrecruiters import SmartRecruiters
 from backend.apply.sites.successfactors import SuccessFactors
 from backend.apply.sites.workday import Workday
@@ -32,7 +36,8 @@ __all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_ca
            "pick_recipe", "save_recorded", "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
-                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), AllJobs(), Ness(), LinkedIn()]
+                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), AllJobs(), Ness(), Elbit(), IBI(),
+                         Sela(), Bylith(), LinkedIn()]
 GENERIC = Generic()
 
 

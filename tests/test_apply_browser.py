@@ -1499,6 +1499,165 @@ def test_ness_is_not_filled_before_its_job_is_there(page, monkeypatch):
         _ness_session(page, monkeypatch, loads=False)
 
 
+# ---- sites with the form on the job's own page (backend/apply/sites/job_form.py)
+ELBIT_JOB = "https://elbitsystemscareer.com/job/?jid=20414"
+IBI_JOB = "https://www.ibi.co.il/career/accountant/"
+SELA_JOB = "https://selacloud.com/careers/ai-tools-operation-specialist/"
+BYLITH_JOB = "https://www.bylith.com/careers/position/14"
+JOB_PAGES = {ELBIT_JOB: "elbit.html", IBI_JOB: "ibi.html", SELA_JOB: "sela.html", BYLITH_JOB: "bylith.html"}
+JOB_ANSWERS = {
+    ELBIT_JOB: {"name": "Dana Levi", "phone": "+972-50-123-4567", "email": "dana@example.com", "resume": "{{resume}}",
+                "privacy": "Yes"},
+    IBI_JOB: {"first_name": "Dana", "last_name": "Levi", "email": "dana@example.com", "phone": "+972-50-123-4567",
+              "job_source": "לינקדאין", "cv-file": "{{resume}}", "Privacy_Policy_Approval__c": "Yes",
+              "Mailing_Consent__c": "No"},
+    SELA_JOB: {"form_fields[name]": "Dana", "form_fields[field_3995920]": "Levi", "form_fields[email]": "dana@example.com",
+               "form_fields[field_1df47b4]": "+972-50-123-4567", "form_fields[field_8bb87ee][]": "{{resume}}"},
+    BYLITH_JOB: {"full_name": "Dana Levi", "e_mail": "dana@example.com", "phone_number": "+972-50-123-4567",
+                 "bylith-input-file": "{{resume}}"}}
+
+
+def _job_page(page, monkeypatch, url, reply=None, listed=True, wait=1):
+    """The runner's session on a job page whose server answers a send with `reply`: (status, body), None for no answer."""
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    monkeypatch.setattr(driver, "OUTCOME_WAIT", wait)
+    body = (FORM.parent / JOB_PAGES[url]).read_text().replace("JOB_LISTED", str(listed).lower())
+
+    def serve(route):
+        if route.request.url == url:
+            route.fulfill(content_type="text/html", body=body)
+        elif route.request.method == "POST" and reply:
+            route.fulfill(status=reply[0], body=json.dumps(reply[1]), content_type="application/json",
+                          headers={"Access-Control-Allow-Origin": "*"})
+        elif route.request.is_navigation_request():
+            route.fulfill(content_type="text/html", body="<h1>תודה</h1>")
+        else:
+            route.abort()
+    page.route("**/*", serve)
+    return driver.PlaywrightSession(sites.pick_recipe(url, []), page, url)
+
+
+def _job_filled(page, monkeypatch, tmp_path, url, reply=None, **kw):
+    session = _job_page(page, monkeypatch, url, reply, **kw)
+    cv = tmp_path / "Dana_Levi_CV.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    session.fill(session.questions(), [{"qid": k, "value": v} for k, v in JOB_ANSWERS[url].items()], {"{{resume}}": cv})
+    return session
+
+
+@pytest.mark.parametrize("url, asked", [
+    # its ids are React's own and can change between two visits: each box goes by what it takes
+    (ELBIT_JOB, [("name", "name", True), ("phone", "phone", True), ("email", "email", True), ("resume", "resume", True),
+                 ("privacy", "privacy", True)]),
+    (IBI_JOB, [("first_name", "first_name", True), ("last_name", "last_name", True), ("email", "email", True),
+               ("phone", "phone", True), ("job_source", "job_source", True), ("cv-file", "resume", True),
+               ("Privacy_Policy_Approval__c", "Privacy_Policy_Approval__c", True),
+               ("Mailing_Consent__c", "Mailing_Consent__c", False)]),
+    (SELA_JOB, [("form_fields[name]", "form_fields[name]", True),
+                ("form_fields[field_3995920]", "form_fields[field_3995920]", True),
+                ("form_fields[email]", "form_fields[email]", True),
+                ("form_fields[field_1df47b4]", "form_fields[field_1df47b4]", True),
+                ("form_fields[field_05a4150]", "form_fields[field_05a4150]", False),
+                ("form_fields[field_8bb87ee][]", "resume", True)]),
+    (BYLITH_JOB, [("full_name", "", True), ("e_mail", "", True), ("phone_number", "", True),
+                  ("portfolio_website", "", False), ("add_anything_you_want_to_share_optional", "", False),
+                  ("bylith-input-file", "resume", True)])])
+def test_a_job_page_asks_only_its_own_form_and_marks_what_it_needs(page, monkeypatch, url, asked):
+    questions = _job_page(page, monkeypatch, url).questions()
+    assert [(q["id"], q["name"], q["required"]) for q in questions] == asked
+
+
+@pytest.mark.parametrize("url, reply, sent", [
+    (ELBIT_JOB, {"success": True}, {"jobId": "20414", "fullName": "Dana Levi", "phoneNumber": "+972-50-123-4567",
+                                    "email": "dana@example.com", "resumeFile": "Dana_Levi_CV.pdf",
+                                    "cmd": "submit-application"}),
+    (IBI_JOB, {"status": "mail_sent", "message": "ההודעה נשלחה"},  # its phone box keeps 10 characters only
+     {"first_name": "Dana", "last_name": "Levi", "email": "dana@example.com", "phone": "0501234567",
+      "job_source": "לינקדאין", "cv-file": "Dana_Levi_CV.pdf", "Privacy_Policy_Approval__c": "true"}),
+    (SELA_JOB, {"success": True, "data": {"message": "Your submission was successful."}},
+     {"form_id": "e2d4173", "form_fields[name]": "Dana", "form_fields[field_3995920]": "Levi",
+      "form_fields[email]": "dana@example.com", "form_fields[field_1df47b4]": "+972-50-123-4567",
+      "form_fields[field_05a4150]": "", "form_fields[field_8bb87ee][]": "Dana_Levi_CV.pdf", "sfb_hp": ""}),
+    (BYLITH_JOB, {}, {"cv": "Dana_Levi_CV.pdf", "name": "Dana Levi", "email": "dana@example.com", "phone": "0501234567",
+                      "career_id": "14"})])
+def test_a_job_page_sends_the_application_and_sees_it_arrive(page, tmp_path, monkeypatch, url, reply, sent):
+    session = _job_filled(page, monkeypatch, tmp_path, url, (200, reply))
+    assert not session.already_sent()
+    assert session.submit() == "confirmed" and session.errors == []
+    assert page.evaluate("window.sent") == sent
+
+
+@pytest.mark.parametrize("url, name", [(ELBIT_JOB, "Elbit"), (IBI_JOB, "IBI"), (BYLITH_JOB, "Bylith")])
+@pytest.mark.parametrize("reply, says", [((500, {}), "answered 500"), (None, "did not answer")])
+def test_a_send_the_sites_server_did_not_take_is_left_for_you_to_check(page, tmp_path, monkeypatch, url, name, reply, says):
+    session = _job_filled(page, monkeypatch, tmp_path, url, reply)
+    assert session.submit() == ""  # not "error": it may have arrived all the same, and must not go out twice
+    assert f"{name}'s server {says}: your application may not have arrived." in session.errors
+
+
+def test_the_servers_answer_is_known_on_a_page_that_loads_hundreds_of_things(page, tmp_path, monkeypatch):
+    """The browser keeps a page's first 250 requests: IBI's trackers make more, and its answer came after them."""
+    session = _job_filled(page, monkeypatch, tmp_path, IBI_JOB, (500, {}))
+    page.evaluate("Promise.all([...Array(260).keys()].map((i) => fetch('/tracker/' + i).catch(() => 0)))")
+    assert session.submit() == "" and "IBI's server answered 500" in " ".join(session.errors)
+
+
+def test_elbits_success_message_is_seen_though_it_goes_away(page, tmp_path, monkeypatch):
+    session = _job_filled(page, monkeypatch, tmp_path, ELBIT_JOB, (200, {"success": True}), wait=20)
+    started = time.monotonic()
+    assert session.submit() == "confirmed" and time.monotonic() - started < 6
+
+
+def test_elbit_asking_for_its_list_of_jobs_is_no_send(page, monkeypatch):
+    """Without its jobs.json the page asks the same address for the jobs that it sends applications to."""
+    session = _job_page(page, monkeypatch, ELBIT_JOB, (200, []))
+    page.evaluate("fetch('https://niloo-server.herokuapp.com/actions-elbit', {method: 'POST', body: '{}'})")
+    page.wait_for_timeout(300)
+    assert not session.already_sent()
+
+
+def test_ibi_sees_its_thank_you_page(page, tmp_path, monkeypatch):
+    session = _job_filled(page, monkeypatch, tmp_path, IBI_JOB,
+                          (200, {"status": "mail_sent", "message": "", "redirect": "/תודה/"}))
+    assert session.submit() == "confirmed"
+    page.wait_for_url("**/%D7%AA%D7%95%D7%93%D7%94/")
+    assert session.outcome() == "confirmed"
+
+
+@pytest.mark.parametrize("status", ["mail_failed", "spam"])
+def test_ibi_says_why_its_form_was_not_sent(page, tmp_path, monkeypatch, status):
+    session = _job_filled(page, monkeypatch, tmp_path, IBI_JOB, (200, {"status": status, "message": "ההודעה לא נשלחה"}))
+    assert session.submit() == "error" and session.errors == ["ההודעה לא נשלחה"]
+
+
+def test_bylith_says_what_its_form_misses(page, monkeypatch):
+    session = _job_page(page, monkeypatch, BYLITH_JOB)
+    assert session.submit() == "error"
+    assert session.errors == ["Full name field is required.", "E-Mail field is required.",
+                              "Phone number field is required.", "CV field is required."]
+
+
+@pytest.mark.parametrize("url", [IBI_JOB, SELA_JOB, BYLITH_JOB])
+def test_a_job_page_that_is_gone_says_the_job_is_closed(page, url):
+    page.route("**/*", lambda route: route.fulfill(status=404, content_type="text/html", body="<h1>Page not found</h1>"))
+    with pytest.raises(browser.DeadEnd, match="no longer posted"):
+        sites.pick_recipe(url, []).open(page, url)
+
+
+def test_an_elbit_job_that_is_not_listed_says_it_is_closed(page, monkeypatch):
+    with pytest.raises(browser.DeadEnd, match="no longer posted"):
+        _job_page(page, monkeypatch, ELBIT_JOB, listed=False)
+
+
+def test_a_job_page_whose_form_never_shows_is_no_closed_job(page, monkeypatch):
+    from backend.apply.sites import job_form
+    monkeypatch.setattr(job_form, "FORM_WAIT_MS", 500)
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<h1>Bylith</h1>"))
+    with pytest.raises(browser.FillError, match="did not load") as failed:
+        sites.pick_recipe(BYLITH_JOB, []).open(page, BYLITH_JOB)
+    assert not isinstance(failed.value, browser.DeadEnd)
+
+
 def test_ashby_reads_each_field_entry(page):
     from backend.apply.sites import ashby
     page.route("**/*", lambda route: route.abort())

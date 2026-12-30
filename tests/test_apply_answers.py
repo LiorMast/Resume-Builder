@@ -1,6 +1,6 @@
 """Answering a form's questions from the field bank, without AI: matching order, Hebrew, options, provenance."""
 from backend.apply import bank
-from backend.apply.answers import match_option, normalize, resolve, unknown
+from backend.apply.answers import israeli_number, match_option, normalize, resolve, unknown
 
 PROFILE = {"basics": {"name": "Dana Levi", "email": "d@x.io", "phone": "050-1234567", "location": {"city": "Haifa"},
                       "profiles": [{"network": "LinkedIn", "url": "https://linkedin.com/in/d"}]}}
@@ -156,3 +156,9 @@ def test_a_phone_number_goes_beside_the_country_code_the_form_holds():
     assert national_number("+972-52-123-4567", "Israel (+972)") == "521234567"
     assert national_number("052-1234567", "Israel (+972)") == "0521234567"
     assert national_number("+972-52-123-4567", "") == "972521234567"
+
+
+def test_an_israeli_number_is_dialled_with_a_zero():
+    for number in ("+972-50-123-4567", "+972 (0)50 1234567", "050-123-4567", "0501234567"):
+        assert israeli_number(number) == "0501234567"
+    assert israeli_number("+1 (415) 555-0100") == "14155550100"  # another country's keeps its code

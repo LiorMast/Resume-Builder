@@ -20,7 +20,7 @@ HTML_CHARS = 120_000       # of the pages, all frames together
 SHOT_SIZE = (1500, 7500)   # pictures are made to fit: a form's full length can be far taller than a model takes
 MAX_TOKENS = 32_000
 HERE = Path(__file__).parent
-BUILDS_ON = ("sites/recipe.py", "sites/generic.py", "browser.py")  # what a rewritten recipe can use
+BUILDS_ON = ("sites/recipe.py", "sites/generic.py", "sites/job_form.py", "browser.py")  # what a rewritten recipe can use
 
 
 @dataclass

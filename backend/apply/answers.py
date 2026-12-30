@@ -72,6 +72,11 @@ def national_number(value: str, country: str) -> str:
     return digits.removeprefix(code.group(1)) if code and value.strip().startswith("+") else digits
 
 
+def israeli_number(value: str) -> str:
+    """A phone number's digits as dialled in Israel (+972 52… → 052…); another country's number keeps its code."""
+    return re.sub(r"\D", "", re.sub(r"^\s*\+972[\s()-]*0?", "0", value))
+
+
 def _wordings(field: dict) -> list[str]:
     return [normalize(field["label"]), *(normalize(a) for a in field["aliases"])]
 

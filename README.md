@@ -162,11 +162,12 @@ tail -f ~/.local/share/resume-builder/logs/apply.log
   Classic. [themes/README.md](themes/README.md) has the details.
 - **Applications**: **Send application** on a job saves the resume shown as a version and has the app fill the job's
   application form and send it in a browser of its own, while you move on to the next posting. Greenhouse, Comeet,
-  Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix, Entrypoint, AllJobs and Ness forms
-  are built in, forms that run over several pages included (set a job's **Application form link** when the posting lives
-  elsewhere). Workday and SuccessFactors are signed in to before applying, with the password Chrome saved: sign in once
-  at each company with **Sign in to a site**, and let Chrome save it. AllJobs asks you to sign in yourself. Any other
-  site needs a recorded macro. A box that signs you up for marketing, newsletters or a talent pool is never ticked.
+  Ashby, Lever, SmartRecruiters, Jobvite, Workday, SuccessFactors, GotFriends, Matrix, Entrypoint, AllJobs, Ness, Elbit,
+  IBI, Sela and Bylith forms are built in, forms that run over several pages included (set a job's **Application form
+  link** when the posting lives elsewhere). Workday and SuccessFactors are signed in to before applying, with the
+  password Chrome saved: sign in once at each company with **Sign in to a site**, and let Chrome save it. AllJobs asks
+  you to sign in yourself. Any other site needs a recorded macro. A box that signs you up for marketing, newsletters or
+  a talent pool is never ticked.
   **LinkedIn Easy Apply** is built in too, but LinkedIn's terms forbid automation and it can restrict an account it
   suspects, so use it rarely. There the app works on at most 2 applications in 24 hours, only in a window you can see,
   with the mouse, wheel and keys at an unhurried person's pace (allow several minutes). It never sends without your

@@ -76,6 +76,16 @@ def test_comeet_iframe():
         "https://www.comeet.com/jobs/acme/A1.00B/backend-developer/C4.F21"
 
 
+def test_a_page_linking_many_comeet_jobs_gives_its_own_or_none():
+    """Cognyte's page of a closed job lists its other jobs: the first of those is not the job applied to."""
+    page = ('<a href="https://www.comeet.com/jobs/acme/A1.00B/account-manager/EB.47E">1</a>'
+            '<a href="https://www.comeet.com/jobs/acme/A1.00B/dev/AC.C6D">2</a>')
+    for own in ("https://acme.com/careers/ac.c6d/dev/", "https://acme.com/careers/dev-ac-c6d"):
+        assert resolve_apply_url(job(own), [], lambda url: page) == "https://www.comeet.com/jobs/acme/A1.00B/dev/AC.C6D"
+    for other in ("https://acme.com/careers/03.969/manager/", "https://acme.com/careers/"):
+        assert resolve_apply_url(job(other), [], lambda url: page) == other
+
+
 def test_workday_job_link_on_a_careers_page():
     """A company's careers page (Palo Alto's, on Radancy) links its job to Workday, beside a general sign-up link."""
     page = ('<a href="https://paloaltonetworks.wd5.myworkdayjobs.com/en-US/panwexternalcareers/introduceYourself?c=1">'
