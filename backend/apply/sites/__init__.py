@@ -21,6 +21,7 @@ from backend.apply.sites.jobvite import Jobvite
 from backend.apply.sites.lever import Lever
 from backend.apply.sites.linkedin import LinkedIn
 from backend.apply.sites.matrix import Matrix
+from backend.apply.sites.ness import Ness
 from backend.apply.sites.recipe import Recipe
 from backend.apply.sites.recorded import Recorded
 from backend.apply.sites.smartrecruiters import SmartRecruiters
@@ -31,7 +32,7 @@ __all__ = ["BUILTIN", "GENERIC", "Recipe", "delete_recorded", "distrust", "is_ca
            "pick_recipe", "save_recorded", "source", "trust"]
 
 BUILTIN: list[Recipe] = [Greenhouse(), Comeet(), Ashby(), Lever(), GotFriends(), Matrix(), Entrypoint(),
-                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), AllJobs(), LinkedIn()]
+                         SmartRecruiters(), Jobvite(), Workday(), SuccessFactors(), AllJobs(), Ness(), LinkedIn()]
 GENERIC = Generic()
 
 

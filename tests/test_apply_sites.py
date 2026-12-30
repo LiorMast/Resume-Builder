@@ -243,6 +243,15 @@ def test_entrypoint_matches_its_careers_page_with_a_job_number():
     assert pick_recipe("https://www.entrypoint.co.il/en/careers#5712", []).key == "entrypoint"
 
 
+def test_ness_matches_job_pages():
+    from backend.apply.sites import ness
+    recipe = ness.Ness()
+    job = "https://www.ness-tech.co.il/careers/job/43925"
+    assert recipe.matches(job) and recipe.matches("https://ness-tech.co.il/careers/job/43925/?utm_source=x")
+    assert not recipe.matches("https://www.ness-tech.co.il/careers/") and not recipe.matches("https://x.io/careers/job/1")
+    assert pick_recipe(job, []).key == "ness"
+
+
 def test_ashby_matches_and_goes_to_the_application_tab():
     from backend.apply.sites import ashby
     recipe = ashby.Ashby()

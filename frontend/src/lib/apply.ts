@@ -76,7 +76,7 @@ export function canApprove(questions: Question[], answers: Answer[], edits: Answ
 const SITE_LABEL: Record<string, string> = {
   greenhouse: 'Greenhouse', comeet: 'Comeet', ashby: 'Ashby', lever: 'Lever', smartrecruiters: 'SmartRecruiters',
   jobvite: 'Jobvite', workday: 'Workday', successfactors: 'SuccessFactors', gotfriends: 'GotFriends', matrix: 'Matrix',
-  entrypoint: 'Entrypoint', alljobs: 'AllJobs', generic: 'Any other page',
+  entrypoint: 'Entrypoint', alljobs: 'AllJobs', ness: 'Ness', generic: 'Any other page',
 }
 /** The site an application runs on, named by its recipe; a recorded macro by the name you gave it (from GET /recipes). */
 export function siteLabel(recipe: string, recipes?: Recipes): string {

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- A Ness job page (www.ness-tech.co.il/careers/job/...), trimmed: the job, which comes a moment after the page, and the
+     form beside it (a name, an email and the CV). The site's script (an Angular app) is stood in for by the one at the
+     end, which behaves as it does: the mail names the job only once the job is there, a 500 puts a message in the form's
+     place, and any other reply, a refusal included, leads to the thank-you page. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Data Engineer</title>
+<style>.file-upload__input { position: relative; width: 0; height: 100%; opacity: 0; }</style>
+</head>
+<body>
+<header><button class="btn-menu-cv">שליחת קורות חיים</button></header>
+<div id="view">
+  <div class="job-description">
+    <div class="description"><app-loader-icon></app-loader-icon></div>
+    <div class="resume-card"><app-send-cv><main>
+      <form novalidate id="contactFrom" name="contactFrom" role="form" aria-labelledby="contact" method="post"
+            enctype="multipart/form-data" target="ifrm" action="https://www.ness-tech.co.il/careers/apiapi/upload">
+        <fieldset>
+          <h4>הגשת מועמדות</h4><legend id="contact">הגשת מועמדות</legend>
+          <input type="hidden" id="subject" name="subject" value=""><input type="hidden" id="Hidden1" name="body" value="">
+          <div class="input-unit">
+            <label for="mainFirstName"><span class="labelName">שם מלא</span></label>
+            <input id="mainFirstName" name="fullname" type="text" placeholder="שם מלא">
+            <span class="mainAcctErrorAlert" hidden>נשמח לדעת מה שמך</span>
+          </div>
+          <div class="input-unit">
+            <label for="mainFormEmail"><span class="labelName">מייל</span></label>
+            <input id="mainFormEmail" name="email" type="email" value="" placeholder="מייל">
+            <span class="mainAcctErrorAlert" hidden>יש לציין כתובת מייל תקנית</span>
+          </div>
+          <div class="file-upload">
+            <label for="mainFormFile" class="file-upload__label"><span class="path">העלאת קובץ קורות חיים</span></label>
+            <input id="mainFormFile" type="file" name="file-upload" accept=".pdf, .doc, .docx" class="file-upload__input">
+            <span class="mainAcctErrorAlert" hidden>קבצי Doc, DocX או PDF יתקבלו בברכה</span>
+          </div>
+          <div tabindex="0" class="input-unit popUpbtnWrap">
+            <button type="submit" class="popUpbtn"><span>שליחה</span></button>
+          </div>
+          <p>*עם שליחת קורות החיים הנני מאשר כי ידוע לי שקורות החיים שלי ישמרו במאגרי המידע של חברת נס א.ט בע"מ</p>
+        </fieldset>
+      </form>
+    </main></app-send-cv></div>
+  </div>
+</div>
+
+<script>
+  const view = document.getElementById("view"), form = document.getElementById("contactFrom");
+  let job = "";
+  if (JOB_LOADS) setTimeout(() => {
+    job = location.pathname.split("/").pop();
+    view.querySelector(".description").innerHTML = `<div id="desc" tabindex="0"><h2>Data Engineer</h2>
+      <ul><li><span>מספר משרה: ${job}</span></li><li><span>אזור המרכז</span></li></ul></div>`;
+  }, 600);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const boxes = [...form.querySelectorAll("input:not([type=hidden])")];
+    for (const box of boxes) box.parentElement.querySelector(".mainAcctErrorAlert").hidden = !!box.value;
+    if (boxes.some((box) => !box.value)) return;
+    window.sent = { subject: job && `הגשת מועמדות למשרה מספר ${job}`, name: boxes[0].value, email: boxes[1].value,
+                    cv: boxes[2].files[0].name };
+    const reply = await fetch("/careers/api/Email/send-email", { method: "POST", body: new FormData(form) }).catch(() => null);
+    if (reply?.status === 500) {
+      form.querySelector("fieldset").innerHTML = `<div class="error-container"><div class="error-message"><div>
+        <span>היי,</span> זמנית לא ניתן לשלוח קורות חיים,<br>מומלץ לנסות שוב מאוחר יותר.</div></div></div>`;
+      return;
+    }
+    history.pushState(null, "", "/careers/thank-you");
+    view.innerHTML = `<main><section class="section-thank-you"><h1 class="title">קיבלנו את קורות החיים ששלחת!</h1>
+      <a href="/careers/">חזרה לחיפוש משרות</a></section></main>`;
+  });
+</script>
+</body>
+</html>

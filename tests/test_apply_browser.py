@@ -1420,6 +1420,85 @@ def test_alljobs_presses_nothing_when_the_edit_form_is_not_offered(page, monkeyp
     assert page.evaluate("window.log") == []
 
 
+NESS_JOB = "https://www.ness-tech.co.il/careers/job/43925"
+NESS_ANSWERS = {"fullname": "Dana Levi", "email": "dana@example.com", "file-upload": "{{resume}}"}
+
+
+def _ness_session(page, monkeypatch, reply=200, loads=True):
+    """The runner's session on a Ness job page, whose server answers a send with `reply` (None: not at all)."""
+    from backend.apply.sites import ness
+    monkeypatch.setattr(browser.random, "uniform", lambda a, b: 0)
+    monkeypatch.setattr(driver, "OUTCOME_WAIT", 1)
+    body = (FORM.parent / "ness.html").read_text().replace("JOB_LOADS", str(loads).lower())
+
+    def serve(route):
+        if route.request.url == NESS_JOB:
+            route.fulfill(content_type="text/html", body=body)
+        elif route.request.url.endswith("/api/Email/send-email") and reply:
+            route.fulfill(status=reply, body="{}")
+        else:
+            route.abort()
+    page.route("**/*", serve)
+    return driver.PlaywrightSession(ness.Ness(), page, NESS_JOB)
+
+
+def _ness_filled(page, monkeypatch, tmp_path, reply=200):
+    session = _ness_session(page, monkeypatch, reply)
+    cv = tmp_path / "Dana_Levi_CV.pdf"
+    cv.write_bytes(b"%PDF-1.4")
+    session.fill(session.questions(), [{"qid": k, "value": v} for k, v in NESS_ANSWERS.items()], {"{{resume}}": cv})
+    return session
+
+
+def test_ness_needs_all_it_asks_and_knows_its_upload_is_the_resume(page, monkeypatch):
+    questions = _ness_session(page, monkeypatch).questions()
+    assert [(q["id"], q["name"], q["label"], q["kind"], q["required"]) for q in questions] == [
+        ("fullname", "fullname", "שם מלא", "text", True), ("email", "email", "מייל", "text", True),
+        ("file-upload", "resume", "העלאת קובץ קורות חיים", "file", True)]
+
+
+def test_ness_sends_the_cv_for_the_job_and_sees_it_arrive(page, tmp_path, monkeypatch):
+    session = _ness_filled(page, monkeypatch, tmp_path)
+    assert not session.already_sent()
+    assert session.submit() == "confirmed" and session.errors == []
+    assert page.evaluate("window.sent") == {"subject": "הגשת מועמדות למשרה מספר 43925", "name": "Dana Levi",
+                                            "email": "dana@example.com", "cv": "Dana_Levi_CV.pdf"}
+
+
+@pytest.mark.parametrize("reply, says", [(413, "answered 413"), (None, "did not answer")])
+def test_ness_thanking_you_for_a_cv_its_server_did_not_take_is_no_confirmation(page, tmp_path, monkeypatch, reply, says):
+    session = _ness_filled(page, monkeypatch, tmp_path, reply)
+    assert session.submit() == "" and page.url.endswith("/thank-you")
+    assert len(session.errors) == 1 and says in session.errors[0]
+
+
+def test_ness_says_when_it_takes_no_cvs(page, tmp_path, monkeypatch):
+    session = _ness_filled(page, monkeypatch, tmp_path, reply=500)
+    assert session.submit() == "error"
+    assert len(session.errors) == 1 and "זמנית לא ניתן לשלוח קורות חיים" in session.errors[0]
+
+
+def test_ness_says_what_its_form_misses(page, monkeypatch):
+    session = _ness_session(page, monkeypatch)
+    assert session.submit() == "error"
+    assert session.errors == ["נשמח לדעת מה שמך", "יש לציין כתובת מייל תקנית", "קבצי Doc, DocX או PDF יתקבלו בברכה"]
+
+
+def test_a_closed_ness_job_says_so(page):
+    from backend.apply.sites import ness
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<h1>משרות</h1>"
+               if route.request.url.endswith("/careers/") else "<script>location.replace('/careers/')</script>"))
+    with pytest.raises(browser.DeadEnd, match="no longer posted"):
+        ness.Ness().open(page, NESS_JOB)
+
+
+def test_ness_is_not_filled_before_its_job_is_there(page, monkeypatch):
+    from backend.apply.sites import ness
+    monkeypatch.setattr(ness, "JOB_WAIT_MS", 1000)
+    with pytest.raises(browser.FillError, match="did not load"):  # its mail would not say which job the CV is for
+        _ness_session(page, monkeypatch, loads=False)
+
+
 def test_ashby_reads_each_field_entry(page):
     from backend.apply.sites import ashby
     page.route("**/*", lambda route: route.abort())
